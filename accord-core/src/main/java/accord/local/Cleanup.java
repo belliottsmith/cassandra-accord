@@ -409,8 +409,12 @@ public enum Cleanup
         return EXPUNGE;
     }
 
+    /**
+     * PARTIAL input may be missing the participants (or have stale ones), so cannot establish there is nothing left
+     * to answer for; partial cleanup must never be more aggressive than full cleanup, so retain the record.
+     */
     private static Cleanup expungeIfFull(Input input, TxnId txnId)
     {
-        return input.isPartial() ? TRUNCATE : EXPUNGE;
+        return input.isPartial() ? NO : EXPUNGE;
     }
 }

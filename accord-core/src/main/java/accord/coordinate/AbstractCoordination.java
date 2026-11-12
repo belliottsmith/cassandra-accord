@@ -283,6 +283,50 @@ public abstract class AbstractCoordination<P extends Participants<?>, Result, Re
         node.send(to, send, tracing);
     }
 
+    /**
+     * Send a replacement request to a node whose reply settled the original request without answering it (e.g. a nack
+     * that is final, or a refusal that will not be followed by another reply), so that the node's reply to the
+     * replacement is counted in its place. The original callback is cancelled, if still registered, so that it cannot
+     * later report a failure for a request that has been superseded.
+     * <p>
+     * Must be invoked from within the coordinator's executive context (i.e. from a callback), which this method briefly
+     * closes to replies so that the replacement's reply cannot be processed before it is recorded.
+     */
+    void resend(Node.Id to, Request send)
+    {
+        int toIndex = nodes.find(to);
+        Invariants.require(toIndex >= 0, "%s", this);
+        if (permitLocalDelivery() && to.equals(node.id()))
+        {
+            // a local delivery registers no callback and reports its own timeout directly to us, which we cannot cancel,
+            // so we cannot safely replace it; send the replacement request one-way, as before
+            node.send(to, send, tracing);
+            return;
+        }
+
+        // a non-final reply leaves the original callback registered, and it can no longer be answered, so cancel it;
+        // a cancelled callback reports neither success nor failure, so it cannot be double counted (a final reply
+        // has already cleared our state for this node, so there is nothing left to cancel)
+        if (expectingReply.get(toIndex))
+        {
+            Object cancel = replyState[toIndex];
+            if (cancel != null)
+                ((Cancellable) cancel).cancel();
+        }
+
+        // record that we are waiting before sending, so that a quorum is never observed as undecided with nothing inflight
+        expectingReply.set(toIndex);
+        unsafeToReply = true;
+        try
+        {
+            replyState[toIndex] = node.send(to, send, executor, this, tracing);
+        }
+        finally
+        {
+            unsafeToReply = false;
+        }
+    }
+
     @Override
     public final void onSuccess(Node.Id from, Reply reply)
     {
