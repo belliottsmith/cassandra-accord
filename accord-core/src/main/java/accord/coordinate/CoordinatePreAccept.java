@@ -39,7 +39,7 @@ import accord.primitives.Timestamp;
 import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.topology.Topologies;
-import accord.topology.TopologyMismatch;
+import accord.topology.TopologyIncompatible;
 import accord.utils.SortedListMap;
 import accord.utils.ThrowableSafety;
 
@@ -133,7 +133,7 @@ abstract class CoordinatePreAccept<T> extends AbstractCoordinatePreAccept<T, Pre
     }
 
     @Override
-    void onNewEpochTopologyMismatch(TopologyMismatch mismatch)
+    void onNewEpochTopologyMismatch(TopologyIncompatible mismatch)
     {
         /**
          * We cannot execute the transaction because the execution epoch's topology no longer contains all of the
@@ -169,6 +169,12 @@ abstract class CoordinatePreAccept<T> extends AbstractCoordinatePreAccept<T, Pre
     }
 
     abstract void onPreAccepted(Topologies topologies, SortedListMap<Id, PreAcceptOk> oks);
+
+    // the tracker counts medium path votes regardless of whether txnId permits the medium path
+    boolean hasMediumPathAccepted()
+    {
+        return txnId.hasMediumPath() && tracker.hasMediumPathAccepted();
+    }
 
     @Override
     public AbstractTracker<?> tracker()

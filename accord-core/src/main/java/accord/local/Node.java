@@ -736,7 +736,7 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
     private int computeBestDefaultTxnIdFlags(Routables<?> keys, long epoch)
     {
         ActiveEpochs epochs = topology().active();
-        if (!epochs.hasEpoch(epoch) || !usePrivilegedCoordinator())
+        if (!epochs.hasEpoch(epoch) || !usePrivilegedCoordinator() || mayIntersectMultipleLocalStores(keys))
             return defaultMediumPath().bit();
 
         TxnId.FastPath fastPath = ensurePermitted(epochs.selectFastPath(keys, epoch));
@@ -753,11 +753,20 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
         long epoch = epoch(Long.MIN_VALUE, keys, kind);
         long now = uniqueNow();
         fastPath = ensurePermitted(fastPath);
-        if (fastPath != Unoptimised && (!epochs.hasEpoch(epoch) || !epochs.supportsPrivilegedFastPath(keys, epoch)))
+        if (fastPath != Unoptimised && (mayIntersectMultipleLocalStores(keys) || !epochs.hasEpoch(epoch) || !epochs.supportsPrivilegedFastPath(keys, epoch)))
             fastPath = Unoptimised;
 
         Cardinality cardinality = cardinality(domain, keys);
         return newTxnId(epoch, now, kind, domain, cardinality, fastPath.bits | mediumPath.bit(), id);
+    }
+
+    /**
+     * The privileged coordinator commits to each local CommandStore independently, so a recovery or invalidation may
+     * promise one store but not another; until this is supported a privileged coordinator may involve only one store.
+     */
+    private static boolean mayIntersectMultipleLocalStores(Routables<?> keys)
+    {
+        return keys.size() > 1;
     }
 
     public AsyncChain<Result> coordinate(Txn txn)

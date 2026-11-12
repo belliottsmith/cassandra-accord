@@ -105,7 +105,7 @@ class PendingEpochs
     void remoteReadyToCoordinate(Node.Id node, long epoch)
     {
         Invariants.requireArgument(epoch > 0);
-        PendingEpoch pending = getOrCreateIfPermitted(epoch);
+        PendingEpoch pending = getIfExistsOrCreateIfPermitted(epoch);
         if (pending != null)
             pending.remoteReadyToCoordinate(node);
     }
@@ -116,7 +116,7 @@ class PendingEpochs
      */
     Ranges closed(Ranges ranges, long epoch)
     {
-        PendingEpoch pending = getOrCreateIfPermitted(epoch);
+        PendingEpoch pending = getIfExistsOrCreateIfPermitted(epoch);
         if (pending != null)
             return pending.closed(ranges);
         return ranges;
@@ -128,7 +128,7 @@ class PendingEpochs
      */
     Ranges retired(Ranges ranges, long epoch)
     {
-        PendingEpoch pending = getOrCreateIfPermitted(epoch);
+        PendingEpoch pending = getIfExistsOrCreateIfPermitted(epoch);
         if (pending != null)
             return pending.retired(ranges);
         return ranges;
@@ -151,16 +151,48 @@ class PendingEpochs
         return isEmpty() ? 0 : epochs[start].epoch;
     }
 
+    /**
+     * As getOrCreateIfPermitted, but also returns an existing epoch that is no longer permitted because it is being
+     * activated, so that any state we record is copied to its ActiveEpoch on publication.
+     */
+    private PendingEpoch getIfExistsOrCreateIfPermitted(long epoch)
+    {
+        PendingEpoch existing = ifExists(epoch);
+        if (existing != null)
+            return existing;
+
+        return isPermitted(epoch) ? create(epoch) : null;
+    }
+
     PendingEpoch getOrCreateIfPermitted(long epoch)
     {
         if (!isPermitted(epoch))
             return null;
 
+        PendingEpoch existing = ifExists(epoch);
+        return existing != null ? existing : create(epoch);
+    }
+
+    private PendingEpoch create(long epoch)
+    {
         if (isEmpty())
         {
             append(new PendingEpoch(epoch, manager));
             return epochs[start];
         }
+
+        long maxEpoch = maxEpoch();
+        Invariants.require(epoch > maxEpoch);
+        for (long addEpoch = maxEpoch + 1; addEpoch <= epoch; addEpoch++)
+            append(new PendingEpoch(addEpoch, manager));
+
+        return epochs[end - 1];
+    }
+
+    PendingEpoch ifExists(long epoch)
+    {
+        if (isEmpty())
+            return null;
 
         long minEpoch = atIndex(0).epoch;
         if (epoch < minEpoch)
@@ -174,11 +206,7 @@ class PendingEpochs
         if (i < size())
             return atIndex(i);
 
-        long maxEpoch = maxEpoch();
-        for (long addEpoch = maxEpoch + 1; addEpoch <= epoch; addEpoch++)
-            append(new PendingEpoch(addEpoch, manager));
-
-        return epochs[end - 1];
+        return null;
     }
 
     PendingEpoch getOrCreateOrMin(long epoch)

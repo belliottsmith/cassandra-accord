@@ -590,7 +590,7 @@ public final class ActiveEpochs implements Iterable<ActiveEpoch>
         return atLeast(select, sinceEpoch, Long.MAX_VALUE, ignore -> Ranges.EMPTY, HasChangedReplication.INSTANCE);
     }
 
-    public Topologies forEpochAtLeast(Unseekables<?> select, long epoch, SelectShards selectShards) throws TopologyMismatch
+    public Topologies forEpochAtLeast(Unseekables<?> select, long epoch, SelectShards selectShards) throws TopologyIncompatible
     {
         ActiveEpoch e = ifExists(epoch);
         if (e == null)

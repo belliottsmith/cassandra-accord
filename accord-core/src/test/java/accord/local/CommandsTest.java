@@ -22,7 +22,7 @@ import accord.api.Key;
 import accord.api.RoutingKey;
 import accord.coordinate.Preempted;
 import accord.coordinate.Timeout;
-import accord.topology.TopologyMismatch;
+import accord.topology.TopologyIncompatible;
 import accord.impl.InMemoryCommandStore;
 import accord.impl.PrefixedIntHashKey;
 import accord.impl.basic.Cluster;
@@ -106,7 +106,7 @@ class CommandsTest
                         {
                             node.agent().onException(new AssertionError("Expected TopologyMismatch exception, but txn was success"));
                         }
-                        else if (!(failure instanceof TopologyMismatch))
+                        else if (!(failure instanceof TopologyIncompatible))
                         {
                             if (failure instanceof Timeout || failure instanceof Preempted)
                             {

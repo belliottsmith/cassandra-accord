@@ -19,7 +19,6 @@
 package accord.messages;
 
 import java.util.Collection;
-
 import javax.annotation.Nullable;
 
 import accord.api.Result;
@@ -29,8 +28,8 @@ import accord.local.CommandSummaries.IsDep;
 import accord.local.CommandSummaries.SummaryStatus;
 import accord.local.Commands;
 import accord.local.DepsCalculator.SynchronousDepsCalculator;
-import accord.local.LoadKeys;
 import accord.local.FindKeys;
+import accord.local.LoadKeys;
 import accord.local.Node.Id;
 import accord.local.SafeCommand;
 import accord.local.SafeCommandStore;
@@ -58,9 +57,7 @@ import accord.utils.UnhandledEnum;
 import accord.utils.async.Cancellable;
 
 import static accord.local.CommandSummaries.SummaryStatus.ACCEPTED;
-import static accord.local.CommandSummaries.SummaryStatus.APPLIED;
 import static accord.local.CommandSummaries.SummaryStatus.NOT_DIRECTLY_WITNESSED;
-import static accord.local.CommandSummaries.SummaryStatus.STABLE;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Ok;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Reject;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Retired;
@@ -253,12 +250,12 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
         Timestamp timestamp = ok1.status == PreAccepted ? Timestamp.max(ok1.executeAt, ok2.executeAt) : ok1.executeAt;
 
         return new RecoverOk(
-        txnId, ok1.status, ok1.accepted, timestamp,
-        deps, earlierWait, earlierNoWait, laterNoVote,
-        ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath,
-        Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
-        ok1.supersedingRejects | ok2.supersedingRejects,
-        ok1.writes, ok1.result
+            txnId, ok1.status, ok1.accepted, timestamp,
+            deps, earlierWait, earlierNoWait, laterNoVote,
+            ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath /* a node's fast path vote is node-wide, requiring all stores to agree */,
+            Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
+            ok1.supersedingRejects | ok2.supersedingRejects  /* any superseding vote is enough to reject the transaction */,
+            ok1.writes, ok1.result
         );
     }
 
@@ -337,6 +334,9 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
     class Visitor implements CommandSummaries.SupersedingCommandVisitor, AutoCloseable
     {
         final boolean selfVotedFastPath;
+        // transactions we must wait for, and ones we do not need to wait for;
+        // the latter is optional but overrides a minority of lagging decisions on other replicas
+        // TODO (desired): optionally exclude nowait on e.g. first recovery attempt to save effort/space
         Deps.Builder simpleWait, simpleNoWait;
         Deps.Builder supersedingCoordRejects;
         boolean supersedingRejects;
@@ -389,8 +389,19 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 {
                     default: throw new UnhandledEnum(dep);
                     case IS_PROPOSED_OR_STABLE_DEP:
-                        if (status == STABLE || status == APPLIED)
-                            ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                        switch (status)
+                        {
+                            case INVALIDATED:
+                            case STABLE:
+                                ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                                break;
+
+                            case ACCEPTED:
+                            case COMMITTED:
+                                if (testExecuteAt.compareTo(txnId) > 0)
+                                    ensureSimpleWait().add(keyOrRange, testTxnId);
+                                break;
+                        }
                         break;
 
                     case IS_NOT_PROPOSED_OR_STABLE_DEP:
@@ -410,7 +421,6 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                         switch (status)
                         {
                             case INVALIDATED:
-                                // TODO (desired): optionally exclude these and other normally-unnecessary entries on e.g. first recovery attempt
                                 ensureSimpleNoWait().add(keyOrRange, testTxnId);
                                 break;
 

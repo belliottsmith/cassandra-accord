@@ -390,9 +390,9 @@ public class Topology
         return forSubset(subsetFor(include));
     }
 
-    public Topology select(Routables<?> select) throws TopologyMismatch
+    public Topology select(Routables<?> select) throws TopologyIncompatible
     {
-        return forSubset(subsetFor(select, TopologyMismatch::new));
+        return forSubset(subsetFor(select, TopologyIncompatible::new));
     }
 
     public Topology selectIfExists(Routables<?> select)

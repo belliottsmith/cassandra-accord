@@ -26,28 +26,27 @@ import accord.primitives.Txn;
 import static accord.topology.SelectShards.ALL;
 import static accord.topology.SelectShards.LIVE;
 
-public final class TopologyMismatch extends TopologyException
+// the topologies do not have the ranges required for the operation (e.g. they have been removed)
+public final class TopologyIncompatible extends TopologyException
 {
-    public TopologyMismatch(String message)
+    public TopologyIncompatible(String message)
     {
         super(message);
     }
 
-    private TopologyMismatch(String message, Throwable cause)
+    private TopologyIncompatible(String message, Throwable cause)
     {
         super(message, cause);
     }
 
     @Override
-    public TopologyMismatch rethrowable()
+    public TopologyIncompatible rethrowable()
     {
-        return new TopologyMismatch(getMessage(), this);
+        return new TopologyIncompatible(getMessage(), this);
     }
 
-    private enum Mismatch { NOT_KNOWN, PENDING_REMOVAL }
-
     @Nullable
-    public static TopologyMismatch checkForMismatch(long epoch, ActiveEpochs active, Routables<?> keysOrRanges, Txn.Kind kind) throws TopologyException
+    public static TopologyIncompatible check(long epoch, ActiveEpochs active, Routables<?> keysOrRanges, Txn.Kind kind) throws TopologyException
     {
         ActiveEpoch e = active.get(epoch);
         Topology topology = e.get(kind.isSyncPoint() ? ALL : LIVE);
@@ -60,6 +59,6 @@ public final class TopologyMismatch extends TopologyException
         else
             message = String.format("Txn attempted to access keys or ranges that are being removed in epoch %d (%s)", topology.epoch(), keysOrRanges.without(e.all.ranges));
 
-        return new TopologyMismatch(message);
+        return new TopologyIncompatible(message);
     }
 }

@@ -204,6 +204,7 @@ public class LatestDeps extends ReducingRangeMap<LatestDeps.LatestEntry>
 
             int c = a.known.phase.compareTo(b.known.phase);
             if (c == 0 && a.known.phase.tieBreakWithBallot) c = a.ballot.compareTo(b.ballot);
+            if (c == 0) c = a.known.compareTo(b.known); // e.g. so DepsFromCoordinator supersedes DepsUnknown regardless of order
             if (c < 0)
             {
                 T tmp = a;

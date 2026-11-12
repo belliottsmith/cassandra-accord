@@ -67,7 +67,7 @@ public class ReadTxnData extends ReadData
     @Override
     protected boolean mayFastExecute()
     {
-        return true;
+        return partialTxn != null && executeAt != null;
     }
 
     @Override
