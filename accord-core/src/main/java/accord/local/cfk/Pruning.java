@@ -108,7 +108,14 @@ public class Pruning
             @Override
             public LoadingPruned merge(LoadingPruned replacing, TxnId update)
             {
-                return new LoadingPruned(update, SortedArrays.linearUnion(replacing.witnessedBy, witnessedBy, cachedTxnIds()), replacing.isVisible | isVisible);
+                TxnId[] witnessedBy = this.witnessedBy;
+                if (update.is(UNSTABLE))
+                {
+                    if (witnessedByUnstable == null)
+                        witnessedByUnstable = new TxnId[] { witnessedBy[0].addFlag(UNSTABLE) };
+                    witnessedBy = witnessedByUnstable;
+                }
+                return new LoadingPruned(replacing, SortedArrays.linearUnion(replacing.witnessedBy, witnessedBy, cachedTxnIds()), replacing.isVisible | isVisible);
             }
         }
 
