@@ -79,7 +79,12 @@ public final class ActiveEpoch
         this.quorumReady = addedRanges;
     }
 
-    ActiveEpoch(Node.Id node, Topology all, SimpleBitSet shardQuorumReady, SimpleBitSet receivedNodeReady, QuorumTracker quorumReadyTracker, Ranges addedRanges, Ranges removedRanges, EpochReady epochReady, Ranges quorumReady, Ranges closed, Ranges retired)
+    /**
+     * Rebuild an existing epoch around a rewritten (e.g. hard-removal adjusted) topology. The readiness tracker is
+     * rebuilt over the new topology, and the ready reports received so far are replayed into it, so that readiness is
+     * judged against the current quorum rather than the one in place when this epoch was first published.
+     */
+    ActiveEpoch(Node.Id node, Topology all, SimpleBitSet shardQuorumReady, SimpleBitSet receivedNodeReady, TopologySorter sorter, Ranges addedRanges, Ranges removedRanges, EpochReady epochReady, Ranges quorumReady, Ranges closed, Ranges retired)
     {
         this.self = node;
         this.all = Invariants.requireArgument(all, !all.isSubset());
@@ -87,13 +92,27 @@ public final class ActiveEpoch
         this.local = all.forNode(node).trim();
         this.shardQuorumReady = shardQuorumReady;
         this.receivedNodeReady = receivedNodeReady;
-        this.quorumReadyTracker = quorumReadyTracker;
+        this.quorumReadyTracker = all.isEmpty() ? null : new QuorumTracker(new Topologies.Single(sorter, all));
         this.addedRanges = addedRanges;
         this.removedRanges = removedRanges;
         this.epochReady = epochReady;
         this.quorumReady = quorumReady;
         this.closed = closed;
         this.retired = retired;
+        replayNodeReady();
+    }
+
+    /**
+     * Replay the ready reports we have already received into the current tracker, so that rewriting the topology
+     * does not discard readiness.
+     */
+    private void replayNodeReady()
+    {
+        if (quorumReadyTracker == null)
+            return;
+
+        for (int i = receivedNodeReady.nextSetBit(0) ; i >= 0 ; i = receivedNodeReady.nextSetBit(i + 1))
+            recordReady(all.nodes.get(i));
     }
 
     boolean isQuorumReady()
@@ -144,6 +163,17 @@ public final class ActiveEpoch
             return false;
 
         receivedNodeReady.set(index);
+        recordReady(node);
+        return true;
+    }
+
+    private void recordReady(Node.Id node)
+    {
+        // a hard removed replica is externally guaranteed never to reply; any report we have received from it was
+        // sent before it was removed, so it must not count towards the (possibly smaller) quorum that now applies
+        if (all.hardRemoved.contains(node))
+            return;
+
         if (quorumReadyTracker.recordSuccess(node) == Success)
         {
             quorumReady = all.ranges.mergeTouching();
@@ -160,7 +190,6 @@ public final class ActiveEpoch
                 }
             }
         }
-        return true;
     }
 
     // returns those ranges that weren't already closed, so that they can be propagated to lower epochs
