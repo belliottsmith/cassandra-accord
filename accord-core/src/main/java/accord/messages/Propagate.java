@@ -355,6 +355,20 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
                 if (!found.definition().isKnown())
                     break;
 
+                // precommit may have raised our promise above Ballot.ZERO, which would reject preaccept;
+                // but as executeAt is decided we are not voting, so we may define the command at our current promise
+                Command precommitted = safeCommand.current();
+                if (!precommitted.promised().equals(Ballot.ZERO) && precommitted.executeAt() != null)
+                {
+                    if (safeStore.ranges().coordinates(txnId).intersects(scope) && Route.isFullRoute(scope))
+                    {
+                        if (tracing != null)
+                            tracing.trace(safeStore.commandStore(), "Defining");
+                        Commands.recover(safeStore, safeCommand, participants, txnId, partialTxn, precommitted.promised());
+                    }
+                    break;
+                }
+
             case PreAccepted:
                 // only preaccept if we coordinate the transaction
                 if (safeStore.ranges().coordinates(txnId).intersects(scope) && Route.isFullRoute(scope))
