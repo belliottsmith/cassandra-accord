@@ -58,6 +58,7 @@ import accord.api.Journal;
 import accord.api.LocalListeners;
 import accord.api.MessageSink;
 import accord.api.ProgressLog;
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.RemoteListeners;
 import accord.api.Result;
 import accord.api.RoutingKey;
@@ -753,7 +754,7 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
         long epoch = epoch(Long.MIN_VALUE, keys, kind);
         long now = uniqueNow();
         fastPath = ensurePermitted(fastPath);
-        if (fastPath != Unoptimised && (mayIntersectMultipleLocalStores(keys) || !epochs.hasEpoch(epoch) || !epochs.supportsPrivilegedFastPath(keys, epoch)))
+        if (fastPath != Unoptimised && ((mayIntersectMultipleLocalStores(keys) && !Faults.privilegedMultiShard) || !epochs.hasEpoch(epoch) || !epochs.supportsPrivilegedFastPath(keys, epoch)))
             fastPath = Unoptimised;
 
         Cardinality cardinality = cardinality(domain, keys);

@@ -35,6 +35,7 @@ import accord.api.DataStore;
 import accord.api.LocalListeners;
 import accord.api.ProgressLog;
 import accord.api.ProtocolModifiers;
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.RoutingKey;
 import accord.local.CommandStores.RangesForEpoch;
 import accord.local.CommandStores.RangesForEpochSupplier;
@@ -428,11 +429,8 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
 
     public void updateMaxConflicts(Command prev, Command updated, boolean force)
     {
-        SaveStatus oldSaveStatus = prev == null ? SaveStatus.Uninitialised : prev.saveStatus();
-        SaveStatus newSaveStatus = updated.saveStatus();
-        // a re-Accept may propose a later executeAt without changing status, so we must also compare executeAt
-        if (newSaveStatus.status.equals(oldSaveStatus.status) && oldSaveStatus.known.definition().isKnown() && !force
-            && Objects.equals(prev.executeAt(), updated.executeAt()))
+        if (prev != null && prev.saveStatus == updated.saveStatus && prev.saveStatus.known.isDefinitionKnown() && !force
+            && (Faults.reacceptKeepsMaxConflicts || Objects.equals(prev.executeAt, updated.executeAt)))
             return;
 
         TxnId txnId = updated.txnId();
