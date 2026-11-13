@@ -255,6 +255,8 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
         return new RecoverOk(
         txnId, ok1.status, ok1.accepted, timestamp,
         deps, earlierWait, earlierNoWait, laterNoVote,
+        // a node's fast path vote is node-wide: PreAccept merges witnessedAt across our CommandStores into one reply, which the
+        // coordinator counts for every shard we replicate; so a reject for any shard was a reject for all, and we report it as such
         ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath,
         Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
         ok1.supersedingRejects | ok2.supersedingRejects,

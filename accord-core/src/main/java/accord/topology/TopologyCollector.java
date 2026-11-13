@@ -18,6 +18,7 @@
 
 package accord.topology;
 
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.TopologySorter;
 import accord.local.Node;
 import accord.primitives.Routables;
@@ -199,7 +200,11 @@ abstract class TopologyCollector<C, K, T, E extends Exception>
         @Override
         public Boolean one(ActiveEpoch e, Routables<?> routables)
         {
-            return e.local.ranges.containsAll(routables) && e.local.foldl(routables, this, true);
+            if (!e.local.ranges.containsAll(routables) || !e.local.foldl(routables, this, true))
+                return false;
+
+            // as BestFastPath, we cannot safely support fast decisions across multiple local shards
+            return Faults.privilegedMultiShard || e.local.foldl(routables, (s, count, i) -> count + 1, 0) <= 1;
         }
 
         @Override

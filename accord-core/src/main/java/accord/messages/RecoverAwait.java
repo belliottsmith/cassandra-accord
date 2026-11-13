@@ -27,6 +27,7 @@ import accord.local.SafeCommand;
 import accord.local.SafeCommandStore;
 import accord.primitives.Ballot;
 import accord.primitives.Known.KnownDeps;
+import accord.primitives.PartialDeps;
 import accord.primitives.Participants;
 import accord.primitives.TxnId;
 import accord.topology.Topologies;
@@ -87,8 +88,11 @@ public class RecoverAwait extends Await
             return;
         }
 
+        // as BeginRecovery, an UNSTABLE dependency (first found by the Accept round) does not witness recoverId
         Participants<?> participants = scope.intersecting(command.participants().owns(), Minimal);
-        if (!command.partialDeps().participants(recoverId).containsAll(participants))
+        PartialDeps deps = command.partialDeps();
+        int index = deps.indexOf(recoverId);
+        if (index < 0 || !deps.isStable(index) || !deps.participants(index).containsAll(participants))
         {
             rejects = true;
             node.reply(replyTo, replyContext, RecoverAwaitOk.Reject, null, tracing());
