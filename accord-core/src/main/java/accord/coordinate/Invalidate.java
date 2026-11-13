@@ -199,7 +199,7 @@ public class Invalidate extends AbstractCoordination<Participants<?>, Outcome, I
                     Status witnessedByInvalidation = maxNotTruncated.maxKnowledgeStatus.status;
                     if (!witnessedByInvalidation.hasBeen(AcceptedMedium))
                     {
-                        // a shard may be final only by virtue of a (truncated) decision, without a promise; in which case we cannot relay what we witnessed
+                        // a shard may be final via a truncated decision without a promise, in which case we cannot relay what we witnessed
                         if (Faults.invalidateRequiresPromises)
                             Invariants.require(tracker.all(InvalidationShardTracker::isPromised));
                         if (!scope.containsAll(fullRoute) || !tracker.all(InvalidationShardTracker::isPromised))

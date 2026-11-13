@@ -293,8 +293,8 @@ public class KnownMap extends ReducingRangeMap<KnownMap.MinAndMaxKnown>
         if (required.isSatisfiedBy(validForAll))
             return expect;
 
-        Known all = this.validForAll;
-        return expect.slice(matchingRanges(known -> required.isSatisfiedBy(all.atLeast(known.max))), Minimal);
+        // note: with(validForAll) has already merged validForAll into every value
+        return expect.slice(matchingRanges(known -> required.isSatisfiedBy(known.max)), Minimal);
     }
 
     public static class Builder extends AbstractBoundariesBuilder<RoutingKey, MinAndMaxKnown, KnownMap>

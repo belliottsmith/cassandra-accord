@@ -411,8 +411,8 @@ public enum Cleanup
     }
 
     /**
-     * PARTIAL input may be missing the participants (or have stale ones), so cannot establish there is nothing left
-     * to answer for; partial cleanup must never be more aggressive than full cleanup, so retain the record.
+     * PARTIAL input cannot show there is nothing left to answer for, and must never be cleaned up more aggressively
+     * than FULL input, so is retained.
      */
     private static Cleanup expungeIfFull(Input input, TxnId txnId)
     {

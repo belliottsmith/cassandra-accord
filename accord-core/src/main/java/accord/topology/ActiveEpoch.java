@@ -80,9 +80,8 @@ public final class ActiveEpoch
     }
 
     /**
-     * Rebuild an existing epoch around a rewritten (e.g. hard-removal adjusted) topology. The readiness tracker is
-     * rebuilt over the new topology, and the ready reports received so far are replayed into it, so that readiness is
-     * judged against the current quorum rather than the one in place when this epoch was first published.
+     * Rebuild an epoch for a rewritten (e.g. hard removal adjusted) topology, replaying the ready reports received
+     * so far into a new tracker so readiness is judged against the new quorum.
      */
     ActiveEpoch(Node.Id node, Topology all, SimpleBitSet shardQuorumReady, SimpleBitSet receivedNodeReady, TopologySorter sorter, Ranges addedRanges, Ranges removedRanges, EpochReady epochReady, Ranges quorumReady, Ranges closed, Ranges retired)
     {
@@ -102,10 +101,6 @@ public final class ActiveEpoch
         replayNodeReady();
     }
 
-    /**
-     * Replay the ready reports we have already received into the current tracker, so that rewriting the topology
-     * does not discard readiness.
-     */
     private void replayNodeReady()
     {
         if (quorumReadyTracker == null)
@@ -169,8 +164,7 @@ public final class ActiveEpoch
 
     private void recordReady(Node.Id node)
     {
-        // a hard removed replica is externally guaranteed never to reply; any report we have received from it was
-        // sent before it was removed, so it must not count towards the (possibly smaller) quorum that now applies
+        // the (smaller) quorum that now applies assumes hard removed replicas have failed, so their reports do not count
         if (all.hardRemoved.contains(node))
             return;
 

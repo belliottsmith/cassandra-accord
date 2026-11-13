@@ -1549,14 +1549,7 @@ public class CommandsForKey extends CommandsForKeyUpdate
             if (!txn.is(testKind)) continue;
             if (!txn.isManaged()) continue;
 
-            while (nextPruned != null && nextPruned.compareTo(txn) < 0)
-            {
-                if (nextPruned.isVisible && nextPruned.is(testKind))
-                    visitor.visit(p1, p2, NOT_DIRECTLY_WITNESSED, NotDurable, key, nextPruned.plainTxnId());
-
-                if (loadingPruned.hasNext()) nextPruned = loadingPruned.next();
-                else nextPruned = null;
-            }
+            nextPruned = visitLoadingPrunedBefore(txn, nextPruned, loadingPruned, testKind, visitor, p1, p2);
 
             switch (txn.status())
             {
@@ -1624,14 +1617,8 @@ public class CommandsForKey extends CommandsForKeyUpdate
         }
 
         // visit any remaining loadingPruned that were not reached by a matching byId entry above
-        while (!Faults.visitSkipsTrailingLoadingPruned && nextPruned != null && nextPruned.compareTo(startedBefore) < 0)
-        {
-            if (nextPruned.isVisible && nextPruned.is(testKind))
-                visitor.visit(p1, p2, NOT_DIRECTLY_WITNESSED, NotDurable, key, nextPruned.plainTxnId());
-
-            if (loadingPruned.hasNext()) nextPruned = loadingPruned.next();
-            else nextPruned = null;
-        }
+        if (!Faults.visitSkipsTrailingLoadingPruned)
+            visitLoadingPrunedBefore(startedBefore, nextPruned, loadingPruned, testKind, visitor, p1, p2);
 
         if (end <= prunedBeforeById)
         {
@@ -1654,6 +1641,23 @@ public class CommandsForKey extends CommandsForKeyUpdate
             if (best.executeAt.epoch() <= startedBefore.epoch() && !best.equals(startedBefore))
                 visitor.visit(p1, p2, best.summaryStatus(), best.durability(), key, best.plainTxnId());
         }
+    }
+
+    /**
+     * Visit the visible {@code loadingPruned} entries before {@code before}, starting with {@code next}
+     * @return the first entry not visited, or null if none remain
+     */
+    private <P1, P2> LoadingPruned visitLoadingPrunedBefore(Timestamp before, @Nullable LoadingPruned next, Iterator<LoadingPruned> loadingPruned,
+                                                            Kinds testKind, ActiveCommandVisitor<P1, P2> visitor, P1 p1, P2 p2)
+    {
+        while (next != null && next.compareTo(before) < 0)
+        {
+            if (next.isVisible && next.is(testKind))
+                visitor.visit(p1, p2, NOT_DIRECTLY_WITNESSED, NotDurable, key, next.plainTxnId());
+
+            next = loadingPruned.hasNext() ? loadingPruned.next() : null;
+        }
+        return next;
     }
 
     public boolean hasUniqueHlcAndIsReadyToExecute(TxnId txnId, Timestamp executeAt, Deps deps)

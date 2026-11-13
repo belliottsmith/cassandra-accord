@@ -583,9 +583,8 @@ public class RedundantBefore extends ReducingRangeMap<RedundantBefore.Bounds>
         }
 
         /**
-         * We will not execute {@code txnId} for a range we have marked stale until at least {@code txnId}: the range
-         * must be bootstrapped again, after which {@code txnId} will be pre-bootstrap. Like pre-bootstrap
-         * transactions, such transactions therefore no longer touch the range.
+         * A range stale until at least {@code txnId} must be bootstrapped again, after which {@code txnId} is
+         * pre-bootstrap; so, like pre-bootstrap transactions, {@code txnId} no longer touches the range.
          */
         boolean isStale(TxnId txnId)
         {

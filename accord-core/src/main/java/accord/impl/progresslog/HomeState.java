@@ -213,8 +213,9 @@ abstract class HomeState extends BaseTxnState
                     tracing.trace(safeStore.commandStore(), "DurableBefore records %s; terminating home state", min);
                 command = safeCommand.incidentalUpdate(command.updateDurability(command.durability().mergeMax(Durability.get(None, min, min, true))));
                 setHomeDone(owner);
-                // incidentalUpdate does not notify the progress log, so ensure we fetch the outcome if we need it
+                // incidentalUpdate does not notify the progress log, so fetch the outcome here if we need it
                 owner.maybeFetch(safeStore, command, (TxnState) this);
+                maybeRemove(owner);
                 return;
             }
         }
