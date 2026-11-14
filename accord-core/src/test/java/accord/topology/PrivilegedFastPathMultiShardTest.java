@@ -46,8 +46,8 @@ import static accord.primitives.TxnId.FastPath.Unoptimised;
 import static accord.primitives.TxnId.MediumPath.TrackStable;
 
 /**
- * Node.nextTxnId(Txn, FastPath, MediumPath) must not grant a privileged coordinator fast path to a transaction spanning
- * multiple local shards, as Node.nextTxnId(Txn) (via BestFastPath) does not.
+ * Neither Node.nextTxnId(Txn) (via BestFastPath) nor Node.nextTxnId(Txn, FastPath, MediumPath) may grant a privileged
+ * coordinator fast path to a transaction spanning multiple keys or local shards.
  */
 public class PrivilegedFastPathMultiShardTest
 {
@@ -78,6 +78,12 @@ public class PrivilegedFastPathMultiShardTest
     void singleShard()
     {
         check(Keys.of(IntKey.key(10)), true);
+    }
+
+    @Test
+    void multiKeySingleShard()
+    {
+        check(Keys.of(IntKey.key(10), IntKey.key(20)), false);
     }
 
     @Test

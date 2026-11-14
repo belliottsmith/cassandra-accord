@@ -22,6 +22,7 @@ import java.util.Collection;
 
 import javax.annotation.Nullable;
 
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
 import accord.local.Command;
 import accord.local.CommandSummaries;
@@ -59,6 +60,7 @@ import accord.utils.async.Cancellable;
 
 import static accord.local.CommandSummaries.SummaryStatus.ACCEPTED;
 import static accord.local.CommandSummaries.SummaryStatus.APPLIED;
+import static accord.local.CommandSummaries.SummaryStatus.COMMITTED;
 import static accord.local.CommandSummaries.SummaryStatus.NOT_DIRECTLY_WITNESSED;
 import static accord.local.CommandSummaries.SummaryStatus.STABLE;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Ok;
@@ -391,8 +393,11 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 {
                     default: throw new UnhandledEnum(dep);
                     case IS_PROPOSED_OR_STABLE_DEP:
+                        // TODO (expected): unlike NOT_ELIGIBLE, we do not report INVALIDATED as simpleNoWait; confirm whether we should
                         if (status == STABLE || status == APPLIED)
                             ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                        else if ((status == ACCEPTED || status == COMMITTED) && testExecuteAt.compareTo(txnId) > 0 && !Faults.recoverSkipsUnstableEarlierDep)
+                            ensureSimpleWait().add(keyOrRange, testTxnId); // not yet stable, and may execute after us: wait for it to decide its deps
                         break;
 
                     case IS_NOT_PROPOSED_OR_STABLE_DEP:

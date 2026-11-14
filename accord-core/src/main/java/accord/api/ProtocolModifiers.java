@@ -562,8 +562,12 @@ public class ProtocolModifiers
             boolean partialCleanupTruncates;
             // Propagate throws on InsufficientEpochs or Rejected commit outcomes, rather than retrying
             boolean propagateThrowsOnRetryableCommit;
-            // Node.nextTxnId(Txn, FastPath, MediumPath) grants a privileged coordinator fast path across multiple local shards
+            // Node.nextTxnId(Txn, FastPath, MediumPath) grants a privileged coordinator fast path across multiple keys or local shards
             boolean privilegedMultiShard;
+            // LatestDeps keeps only the coordinatedDeps of the entry that wins a reduction, dropping those of a DepsFromCoordinator entry
+            boolean latestDepsDropsCoordinatorDeps;
+            // BeginRecovery does not wait on an earlier, proposed but not stable, dependency that may execute after us
+            boolean recoverSkipsUnstableEarlierDep;
 
             /**
              * Enable the faults named (comma separated) in {@code accord.faults}
@@ -603,6 +607,8 @@ public class ProtocolModifiers
             partialCleanupTruncates = spec.partialCleanupTruncates;
             propagateThrowsOnRetryableCommit = spec.propagateThrowsOnRetryableCommit;
             privilegedMultiShard = spec.privilegedMultiShard;
+            latestDepsDropsCoordinatorDeps = spec.latestDepsDropsCoordinatorDeps;
+            recoverSkipsUnstableEarlierDep = spec.recoverSkipsUnstableEarlierDep;
         }
 
         public static final boolean txnInstability, txnDiscardPreAcceptDeps;
@@ -613,6 +619,7 @@ public class ProtocolModifiers
         public static final boolean persistInsufficientEpochsIsFinal, retiredDrainIgnoresEmpty;
         public static final boolean readyToExecuteSkipsNewest, visitSkipsTrailingLoadingPruned;
         public static final boolean partialCleanupTruncates, propagateThrowsOnRetryableCommit, privilegedMultiShard;
+        public static final boolean latestDepsDropsCoordinatorDeps, recoverSkipsUnstableEarlierDep;
 
         public static boolean discardPreAcceptDeps(TxnId txnId)
         {
