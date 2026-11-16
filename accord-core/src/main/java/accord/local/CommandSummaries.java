@@ -30,6 +30,7 @@ import accord.local.RedundantBefore.Bounds;
 import accord.local.cfk.CommandsForKey;
 import accord.primitives.PartialDeps;
 import accord.primitives.Participants;
+import accord.primitives.Range;
 import accord.primitives.Ranges;
 import accord.primitives.SaveStatus;
 import accord.primitives.Status;
@@ -55,6 +56,7 @@ import static accord.local.CommandSummaries.SummaryStatus.NOTACCEPTED;
 import static accord.local.CommandSummaries.SummaryStatus.PREACCEPTED;
 import static accord.local.FindKeys.DECLARED;
 import static accord.local.MaxDecidedRX.forDeps;
+import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Known.KnownDeps.NoDeps;
 import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.SaveStatus.PreAcceptedPrivCoord;
@@ -311,10 +313,16 @@ public interface CommandSummaries
             if (cfk == null || cfk.size() == 0)
                 return false;
 
-            return isRelevant(cfk.key(), cfk.get(cfk.size() - 1), cfk.minUndecidedManaged());
+            return isRelevant(cfk.key(), cfk.get(cfk.size() - 1));
         }
 
-        public boolean isRelevant(RoutingKey key, TxnId last, TxnId minUndecided)
+        /**
+         * Whether we must load a key whose latest transaction is {@code last}.
+         * <p>
+         * Note that we do not need to consider any undecided transaction: we skip a key only if a quorum has applied
+         * {@code last}, and so every transaction of the key, which must then be decided at a quorum.
+         */
+        public boolean isRelevant(RoutingKey key, TxnId last)
         {
             // NOTE: we CANNOT safely filter on first element, as we may have pruned dependencies we need to witness
             //  and that will be populated on the receiving replicas as necessary - that is,
@@ -325,15 +333,39 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return true;
 
-            if (minUndecided != null)
-                return true;
-
             // TODO (expected): can we improve our inferences to avoid looping?
-            if (decidedRx != null && decidedRx.excludeDecided(last))
+            if (decidedRx == null || !decidedRx.excludeDecided(last))
+            {
+                DecidedRX decidedRx = maxDecidedRX.forDeps(key, primaryTxnId);
+                if (decidedRx == null || decidedRx.includeDecided(last))
+                    return true;
+            }
+
+            // Every transaction of the key is decided by an earlier sync point, but skipping the key omits them all
+            // from our dependencies, which may mislead their recovery (see DepsCalculator.MinDependencyCalculator.include).
+            // We cannot see their durability here, so skip only if a quorum has applied them all.
+            return !redundantBefore.status(last, null, key).all(QUORUM_APPLIED);
+        }
+
+        /**
+         * Whether we must load any key in {@code range}, given no transaction of any key in the range is later than
+         * {@code maxLast}. As {@link #isRelevant(RoutingKey, TxnId)}, except {@code maxLast} may bound transactions of
+         * any kind, so we treat it as though it is not a sync point (which is decided by an earlier sync point only if
+         * it precedes its hlc bound).
+         */
+        public boolean isRelevant(Range range, TxnId maxLast)
+        {
+            if (maxLast.equals(TxnId.NONE) || maxLast.compareTo(minTxnId) < 0)
                 return false;
 
-            DecidedRX decidedRx = maxDecidedRX.forDeps(key, primaryTxnId);
-            return decidedRx == null || decidedRx.includeDecided(last);
+            if (maxDecidedRX == null)
+                return true;
+
+            DecidedRX decidedRx = maxDecidedRX.forDeps(range, primaryTxnId);
+            if (decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0)
+                return true;
+
+            return !redundantBefore.status(maxLast, null, Ranges.of(range)).all(QUORUM_APPLIED);
         }
 
         public boolean shouldRecordFutureRx(TxnId txnId, SummaryStatus status)
