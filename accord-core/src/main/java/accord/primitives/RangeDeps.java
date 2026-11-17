@@ -612,7 +612,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
         int end = txnIdsToRanges[txnIdx];
         for (int i = start ; i < end ; ++i)
         {
-            int c = ranges[i].compareTo(key);
+            int c = ranges[txnIdsToRanges[i]].compareTo(key);
             if (c == 0) return true;
             if (c > 0) return false;
         }
@@ -1127,6 +1127,23 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
                 lists = cachedInts().resize(lists, listOffset, listOffset + (listOffset /2) + count);
             System.arraycopy(rangesToTxnIds, start, lists, listOffset, count);
             listOffset += count;
+        }
+
+        @Override
+        public void close()
+        {
+            // headers and lists come from (and are resized via) the int cache; getRangesToTxnIds copies out of them
+            if (headers != null)
+            {
+                cachedInts().forceDiscard(headers);
+                headers = null;
+            }
+            if (lists != null)
+            {
+                cachedInts().forceDiscard(lists);
+                lists = null;
+            }
+            super.close();
         }
 
         public int[] getRangesToTxnIds()

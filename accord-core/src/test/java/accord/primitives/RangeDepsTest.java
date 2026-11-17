@@ -192,6 +192,14 @@ public class RangeDepsTest
                 Ranges ranges = Ranges.of(generate.generateRanges(random, random.nextInt(10) + 1));
                 Assertions.assertEquals(canonicalSlice(ranges), testSlice(ranges));
             }
+            TxnId[] txnIds = canonical.keySet().toArray(new TxnId[0]);
+            for (int i = 0; i < 10; i++)
+            {
+                TxnId txnId = txnIds[random.nextInt(txnIds.length)];
+                Range range = random.nextBoolean() ? test.range(random.nextInt(test.rangeCount())) : generate.generateRanges(random, 1)[0];
+                for (RoutableKey key : new RoutableKey[] { range.start(), range.end() })
+                    Assertions.assertEquals(canonical.get(txnId).contains(key), test.intersects(txnId, key), txnId + " " + key);
+            }
         }
     }
 
