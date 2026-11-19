@@ -326,13 +326,15 @@ public class Topology
             return Topology.EMPTY.withEpoch(epoch);
 
         SortedArrayList<Id> nodeIds = new SortedArrayList<>(new Id[] { node });
-        if (isSubset())
-        {
-            // nodeLookup is shared with the superset, so restrict the node's shards to those in this subset
-            NodeInfo subsetInfo = info.forSubset(supersetIndexes);
-            return new Topology(global(), epoch, shards, ranges, removed, hardRemoved, stale, nodeIds, nodeLookup, subsetInfo.ranges, subsetInfo.supersetIndexes);
-        }
-        return new Topology(global(), epoch, shards, ranges, removed, hardRemoved, stale, nodeIds, nodeLookup, info.ranges, info.supersetIndexes);
+        if (!isSubset())
+            return new Topology(global(), epoch, shards, ranges, removed, hardRemoved, stale, nodeIds, nodeLookup, info.ranges, info.supersetIndexes);
+
+        // nodeLookup is shared with the superset, so intersect with our supersetIndexes rather than slicing NodeInfo
+        int[] newSubset = SortedArrays.linearIntersection(supersetIndexes, 0, supersetIndexes.length, info.supersetIndexes, 0, info.supersetIndexes.length, ArrayBuffers.cachedInts());
+        Ranges newRanges = newSubset == info.supersetIndexes ? info.ranges
+                         : newSubset == supersetIndexes ? subsetOfRanges
+                         : ranges.select(newSubset);
+        return new Topology(global(), epoch, shards, ranges, removed, hardRemoved, stale, nodeIds, nodeLookup, newRanges, newSubset);
     }
 
     public Topology trim()
