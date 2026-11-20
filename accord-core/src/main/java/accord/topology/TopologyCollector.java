@@ -133,10 +133,6 @@ abstract class TopologyCollector<C, K, T, E extends Exception>
             if (!e.local.ranges.containsAll(routables) || !e.local.foldl(routables, this, true))
                 return Unoptimised;
 
-            // as merge, nor across multiple keys (which foldl does not reveal, as it visits each shard once)
-            if (routables.size() > 1)
-                return Unoptimised;
-
             return e.local.foldl(routables, (s, v, i) -> merge(v, s.bestFastPath()), null);
         }
 
@@ -207,8 +203,8 @@ abstract class TopologyCollector<C, K, T, E extends Exception>
 
             // the number of shards, or -1 if we are missing from the fast path of any
             int shards = e.local.foldl(routables, this, 0);
-            // as BestFastPath, we cannot safely support fast decisions across multiple keys or local shards
-            return shards >= 0 && ((shards <= 1 && routables.size() <= 1) || Faults.privilegedMultiShard);
+            // as BestFastPath.merge, we cannot safely support fast decisions across multiple local shards
+            return shards >= 0 && (shards <= 1 || Faults.privilegedMultiShard);
         }
 
         @Override
