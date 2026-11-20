@@ -157,9 +157,11 @@ class PendingEpochs
      */
     private PendingEpoch getIfExistsOrCreateIfPermitted(long epoch)
     {
-        if (!isPermitted(epoch) && !isEmpty() && epoch >= minEpoch() && epoch <= maxEpoch())
-            return atIndex((int) (epoch - minEpoch()));
-        return getOrCreateIfPermitted(epoch);
+        PendingEpoch existing = ifExists(epoch);
+        if (existing != null)
+            return existing;
+
+        return isPermitted(epoch) ? create(epoch) : null;
     }
 
     PendingEpoch getOrCreateIfPermitted(long epoch)
@@ -167,12 +169,28 @@ class PendingEpochs
         if (!isPermitted(epoch))
             return null;
 
+        PendingEpoch existing = ifExists(epoch);
+        return existing != null ? existing : create(epoch);
+    }
+
+    private PendingEpoch create(long epoch)
+    {
         if (isEmpty())
         {
             append(new PendingEpoch(epoch, manager));
             return epochs[start];
         }
 
+        long maxEpoch = maxEpoch();
+        Invariants.require(epoch > maxEpoch);
+        for (long addEpoch = maxEpoch + 1; addEpoch <= epoch; addEpoch++)
+            append(new PendingEpoch(addEpoch, manager));
+
+        return epochs[end - 1];
+    }
+
+    PendingEpoch ifExists(long epoch)
+    {
         long minEpoch = atIndex(0).epoch;
         if (epoch < minEpoch)
         {
@@ -185,11 +203,7 @@ class PendingEpochs
         if (i < size())
             return atIndex(i);
 
-        long maxEpoch = maxEpoch();
-        for (long addEpoch = maxEpoch + 1; addEpoch <= epoch; addEpoch++)
-            append(new PendingEpoch(addEpoch, manager));
-
-        return epochs[end - 1];
+        return null;
     }
 
     PendingEpoch getOrCreateOrMin(long epoch)

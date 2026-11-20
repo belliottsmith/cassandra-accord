@@ -255,14 +255,12 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
         Timestamp timestamp = ok1.status == PreAccepted ? Timestamp.max(ok1.executeAt, ok2.executeAt) : ok1.executeAt;
 
         return new RecoverOk(
-        txnId, ok1.status, ok1.accepted, timestamp,
-        deps, earlierWait, earlierNoWait, laterNoVote,
-        // a node's fast path vote is node-wide: PreAccept merges witnessedAt across our CommandStores into one reply, which the
-        // coordinator counts for every shard we replicate; so a reject for any shard was a reject for all, and we report it as such
-        ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath,
-        Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
-        ok1.supersedingRejects | ok2.supersedingRejects,
-        ok1.writes, ok1.result
+            txnId, ok1.status, ok1.accepted, timestamp,
+            deps, earlierWait, earlierNoWait, laterNoVote,
+            ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath /* a node's fast path vote is node-wide, requiring all stores to agree */,
+            Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
+            ok1.supersedingRejects | ok2.supersedingRejects  /* any superseding vote is enough to reject the transaction */,
+            ok1.writes, ok1.result
         );
     }
 
@@ -341,6 +339,9 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
     class Visitor implements CommandSummaries.SupersedingCommandVisitor, AutoCloseable
     {
         final boolean selfVotedFastPath;
+        // transactions we must wait for, and ones we do not need to wait for;
+        // the latter is optional but overrides a minority of lagging decisions on other replicas
+        // TODO (desired): optionally exclude nowait on e.g. first recovery attempt to save effort/space
         Deps.Builder simpleWait, simpleNoWait;
         Deps.Builder supersedingCoordRejects;
         boolean supersedingRejects;
@@ -393,11 +394,19 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 {
                     default: throw new UnhandledEnum(dep);
                     case IS_PROPOSED_OR_STABLE_DEP:
-                        // TODO (expected): unlike NOT_ELIGIBLE, we do not report INVALIDATED as simpleNoWait; confirm whether we should
-                        if (status == STABLE || status == APPLIED)
-                            ensureSimpleNoWait().add(keyOrRange, testTxnId);
-                        else if ((status == ACCEPTED || status == COMMITTED) && testExecuteAt.compareTo(txnId) > 0 && !Faults.recoverSkipsUnstableEarlierDep)
-                            ensureSimpleWait().add(keyOrRange, testTxnId); // not yet stable, and may execute after us: wait for it to decide its deps
+                        switch (status)
+                        {
+                            case INVALIDATED:
+                            case STABLE:
+                                ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                                break;
+
+                            case ACCEPTED:
+                            case COMMITTED:
+                                if (testExecuteAt.compareTo(txnId) > 0)
+                                    ensureSimpleWait().add(keyOrRange, testTxnId);
+                                break;
+                        }
                         break;
 
                     case IS_NOT_PROPOSED_OR_STABLE_DEP:
@@ -417,7 +426,6 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                         switch (status)
                         {
                             case INVALIDATED:
-                                // TODO (desired): optionally exclude these and other normally-unnecessary entries on e.g. first recovery attempt
                                 ensureSimpleNoWait().add(keyOrRange, testTxnId);
                                 break;
 

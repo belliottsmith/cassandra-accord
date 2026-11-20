@@ -313,7 +313,7 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
             return updateDurability(safeStore, safeCommand, participants);
         }
 
-        Ballot defineAt = Ballot.ZERO;
+        Ballot promised = Ballot.ZERO;
         switch (propagate.status)
         {
             default: throw UnhandledEnum.invalid(propagate);
@@ -354,8 +354,7 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
                 }
                 break;
 
-            case Committed:
-                // TODO (expected): we can propagate Committed as Stable if we have any other Stable result AND a quorum of committedDeps
+            case Committed: // not actually propagated, but for completeness/future-proofing
             case PreCommitted:
                 if (tracing != null)
                     tracing.trace(safeStore.commandStore(), "Pre-committing");
@@ -364,26 +363,27 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
                 if (!found.definition().isKnown())
                     break;
 
-                // precommit may have raised our promise, which would reject a Ballot.ZERO preaccept;
-                // executeAt is decided so this is not a vote, and we may define the command at our promise
-                Command precommitted = safeCommand.current();
-                if (precommitted.executeAt() != null)
-                    defineAt = precommitted.promised();
+                // if our ballot is non-zero we will fail to preaccept below, so must call recover
+                promised = safeCommand.current().promised();
 
             case PreAccepted:
                 // only define if we coordinate the transaction
-                if (safeStore.ranges().coordinates(txnId).intersects(scope) && Route.isFullRoute(scope))
+                if (needsDefinition(safeStore))
                 {
                     if (tracing != null)
-                        tracing.trace(safeStore.commandStore(), "Pre-accepting");
-                    if (defineAt.equals(Ballot.ZERO)) Commands.preaccept(safeStore, safeCommand, participants, txnId, partialTxn, null, false);
-                    else Commands.recover(safeStore, safeCommand, participants, txnId, partialTxn, defineAt);
+                        tracing.trace(safeStore.commandStore(), "Preaccepting");
+                    Commands.recover(safeStore, safeCommand, participants, txnId, partialTxn, promised);
                 }
                 break;
         }
 
         updateFetchResult(found, participants.owns());
         return updateDurability(safeStore, safeCommand, participants);
+    }
+
+    private boolean needsDefinition(SafeCommandStore safeStore)
+    {
+        return safeStore.ranges().coordinates(txnId).intersects(scope) && Route.isFullRoute(scope);
     }
 
     @Override

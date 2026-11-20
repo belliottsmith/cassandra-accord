@@ -278,7 +278,10 @@ class Bootstrap
             {
                 minEpoch = Math.max(minEpoch, success.epoch());
                 minHlc = Math.max(minHlc, success.hlc());
-                withQuorumBound(attempt, refusing);
+                node.withEpochAtLeast(minEpoch, null, (success2, fail2) -> {
+                    if (fail2 != null) commandStore.agent().ownershipEvents().onFailedBootstrap(attempt, "MaxConflict", allValid, () -> withMaxConflict(attempt + 1, refusing), doNotRetry(fail), fail);
+                    else withQuorumBound(attempt, refusing);
+                });
             }
         });
     }
