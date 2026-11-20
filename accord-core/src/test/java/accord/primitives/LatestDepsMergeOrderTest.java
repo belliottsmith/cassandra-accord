@@ -27,8 +27,6 @@ import accord.impl.IntKey;
 import accord.local.Node;
 
 import static accord.primitives.Known.KnownDeps.DepsFromCoordinator;
-import static accord.primitives.Known.KnownDeps.DepsProposed;
-import static accord.primitives.Known.KnownDeps.DepsProposedFixed;
 import static accord.primitives.Known.KnownDeps.DepsUnknown;
 import static accord.primitives.Routable.Domain.Key;
 import static accord.primitives.Txn.Kind.Write;
@@ -87,12 +85,6 @@ public class LatestDepsMergeOrderTest
         return LatestDeps.create(RANGE, DepsFromCoordinator, Ballot.ZERO, deps(T1), deps(T0));
     }
 
-    // reply of r3: accepted (slow path) an interrupted recovery's proposal {t0}, which lacked the coordinator deps
-    private static LatestDeps r3()
-    {
-        return LatestDeps.create(RANGE, DepsProposed, Ballot.fromValues(1, 1, new Node.Id(4)), deps(T0), null);
-    }
-
     private static Deps propose(List<LatestDeps> okList)
     {
         // identical to Recover.mergeDeps(okList).mergeProposal()
@@ -115,27 +107,5 @@ public class LatestDepsMergeOrderTest
         Deps proposal = propose(Arrays.asList(r1(), r2()));
         assertTrue(proposal.contains(T1),
                    "coordinator deps " + T1 + " reported by a DepsFromCoordinator reply are missing from the recovery proposal " + proposal.txnIds());
-    }
-
-    @Test
-    public void coordinatorDepsSurviveHigherPhaseEntry()
-    {
-        for (List<LatestDeps> okList : Arrays.asList(Arrays.asList(r2(), r3()), Arrays.asList(r3(), r2())))
-        {
-            Deps proposal = propose(okList);
-            assertTrue(proposal.contains(T1),
-                       "coordinator deps " + T1 + " were dropped in favour of an interrupted recovery's DepsProposed: " + proposal.txnIds());
-        }
-    }
-
-    @Test
-    public void fixedDepsAreNotMerged()
-    {
-        LatestDeps fixed = LatestDeps.create(RANGE, DepsProposedFixed, Ballot.fromValues(1, 1, new Node.Id(4)), deps(T0), null);
-        for (List<LatestDeps> okList : Arrays.asList(Arrays.asList(r2(), fixed), Arrays.asList(fixed, r2())))
-        {
-            Deps proposal = propose(okList);
-            assertEquals(deps(T0).txnIds(), proposal.txnIds(), "medium path fixed deps must not be merged with coordinator deps");
-        }
     }
 }

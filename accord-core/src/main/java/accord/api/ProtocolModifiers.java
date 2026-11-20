@@ -564,8 +564,6 @@ public class ProtocolModifiers
             boolean propagateThrowsOnRetryableCommit;
             // Node.nextTxnId(Txn, FastPath, MediumPath) grants a privileged coordinator fast path across multiple keys or local shards
             boolean privilegedMultiShard;
-            // LatestDeps keeps only the coordinatedDeps of the entry that wins a reduction, dropping those of a DepsFromCoordinator entry
-            boolean latestDepsDropsCoordinatorDeps;
             // BeginRecovery does not wait on an earlier, proposed but not stable, dependency that may execute after us
             boolean recoverSkipsUnstableEarlierDep;
 
@@ -607,7 +605,6 @@ public class ProtocolModifiers
             partialCleanupTruncates = spec.partialCleanupTruncates;
             propagateThrowsOnRetryableCommit = spec.propagateThrowsOnRetryableCommit;
             privilegedMultiShard = spec.privilegedMultiShard;
-            latestDepsDropsCoordinatorDeps = spec.latestDepsDropsCoordinatorDeps;
             recoverSkipsUnstableEarlierDep = spec.recoverSkipsUnstableEarlierDep;
         }
 
@@ -619,7 +616,7 @@ public class ProtocolModifiers
         public static final boolean persistInsufficientEpochsIsFinal, retiredDrainIgnoresEmpty;
         public static final boolean readyToExecuteSkipsNewest, visitSkipsTrailingLoadingPruned;
         public static final boolean partialCleanupTruncates, propagateThrowsOnRetryableCommit, privilegedMultiShard;
-        public static final boolean latestDepsDropsCoordinatorDeps, recoverSkipsUnstableEarlierDep;
+        public static final boolean recoverSkipsUnstableEarlierDep;
 
         public static boolean discardPreAcceptDeps(TxnId txnId)
         {
