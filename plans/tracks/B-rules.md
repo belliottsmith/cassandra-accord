@@ -751,6 +751,36 @@ director (no `-director`) as a third process.
 (If ParallelBench's worker mode needs `-liveness-detects` or `-unrewarded` to match the baseline's arguments, please
 use the baseline's exact arguments plus `-conformance true`.)
 
+**Summary for the user: Open question 1 (the narrower wait set W), 2026-11-25.**
+- *What the paper requires.* When a replica answers a recovery of T, it lists in W every earlier conflicting transaction
+  that is not yet decided, in any phase, pre-accepted ones included (optimised W, R l.41). The recovery waits for all
+  of them before proposing T at t0. Lean says this "makes the medium path safe"; the TLA+ spec has the same W.
+- *What the implementation does.* It lists earlier pre-accepted transactions only if either transaction has a
+  privileged coordinator. Otherwise it lists only accepted ones that may execute after T (the older, unoptimised W).
+  The privileged case is now checked by RR8. The unprivileged case is common (`optimised-W-not-awaited`: ~22,600
+  times in 8 x 30s of controls) and has never led to a failure.
+- *Why it may still be safe.* The implementation's recovery never commits on the medium path: it commits like the
+  slow path, with deps merged from a quorum. Any earlier transaction known to a quorum member is then in T's deps (RD4
+  checks this), so if that transaction later commits on the medium path, T still orders after it; seen 10 times,
+  always with the dep present. The open case is an earlier transaction unknown to every member of the recovery
+  quorum. W could not list it either, so its safety rests on quorum intersection, as on the slow path. *Why it might
+  not be:* the paper's proof uses the optimised W for the medium path in general, and no note I found says the
+  narrower W is permitted. A medium-path commit of the earlier transaction, interleaved with T's recovery, might
+  rely on it in a way I have not seen.
+- *What would settle it, and the cost:*
+  - (1) **A question to the authors** ("is the unoptimised W sufficient when recoveries commit only on the slow path,
+    and medium-path commits happen only at ballot 0?"): ~1 hour to write; their time; the most decisive.
+  - (2) **A TLC check** with `protocol/imdea-accord/tla+/AccordSpec.tla`: drop the pre-accepted clause from W (one
+    line, l.337-341) and check the spec's invariants. ~1-2 hours to set up, then hours to a day of CPU at the spec's
+    bounds (3 processes, 2 shards, 3 commands): a coordinator request. Caveat: the spec's medium path follows the
+    paper (PreCommit/Submit), not the implementation, so a counterexample may not apply to the implementation, and
+    none at small bounds is evidence, not proof.
+  - (3) **A targeted schedule**: an earlier transaction X pre-accepted at a minority, T's recovery quorum avoiding
+    X's voters, then X committing on the medium path. Make `optimised-W-not-awaited-then-medium-commit-without-dep`
+    fatal and search with R's anchors and compositions once A has implemented them. ~2-4 hours of work plus a few
+    CPU-hours. It tests the implementation itself, but only the interleavings we think of.
+  - Suggested order: (1) now, (3) when R's model lands, (2) only if (1) is slow or unclear.
+
 ## Open questions
 
 1. **Optimised W vs the implementation (possible medium-path divergence).** *Update (increment 2):* made concrete.

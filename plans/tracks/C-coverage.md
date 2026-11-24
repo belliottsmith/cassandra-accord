@@ -205,6 +205,43 @@ Earlier: all minimum-size intersections are common, except C-qi-3, which these r
 use full electorates (no `-electorates`). Request 6's configuration (`-electorates 0.7`) will count it. Open
 question answered: the cases are measured against the ground truth (votes cast), as the proofs reason.
 
+### C-rr-4a's three multi-shard mechanisms against R's delivery model (for Tracks R and A; 2026-11-25)
+
+Checked against `track-R:plans/tracks/R-interleaving.md` (sections 2.4, 3.1, 4.4, 4.7). The target state (above):
+an earlier multi-shard T', committed in one shard and only accepted in the other, is re-proposed by a recovery
+with commit-round deps. A later conflicting T, still pre-accepted at a replica R that holds the re-proposal, is
+then recovered with R in its quorum.
+
+1. **Per-shard delivery of a decision: expressed.** Per-shard cuts and fates (4.7, as today) plus per-shard levels
+   with `perShardChance`. For example, T'/CM#0's catch-up drawn QUORUM in shard A and NONE in shard B leaves T' decided
+   in one shard only. One caveat: without `perShardChance`, later shards reuse shard 0's draw, so this split needs
+   that chance to be nonzero in the default weights (section 10).
+2. **A recovery quorum that straddles the decision: expressed.** These are the composition levels ONE and QUORUM-1
+   (2.4, "a recovery straddling a decision"), which are per shard (4.7), and cut ranks over `DECIDED(X)` /
+   `WITNESS(P)` (3.1). An anchor naming a shard (`T'/CM#0:del:QUORUM:0`, 4.4/4.7, already motivated by C-rr-4a)
+   starts T''s recovery once shard 0 has the decision and shard 1 does not. Mechanisms 1 and 2 together give
+   conditions (2)-(3) of C-rr-4a by construction, rather than by chance.
+3. **A recovery of a later transaction aimed at the re-proposal: lacking, in two places.**
+   - (a) *Anchor.* 4.4 anchors recoveries on their own transaction's rounds ("X's rounds"), and coordinators of Y on
+     another transaction's rounds. It has no recovery of X anchored on Y's *recovery* rounds (e.g. T's recovery
+     on `T'.R1/AC#0:del:ONE`). The key syntax already names such rounds, so this is a matter of the start gene's
+     allowed targets.
+   - (b) *Cut role.* The predicates of 3.1 give knowledge of X (`VOTED`, `ACCEPTED`, `DECIDED`) but of Y only `VOTED(Y)`
+     and `ORDER`. T's recovery cut wants "holds Y accepted by Y's recovery, and X still undecided": either
+     `ACCEPTED(Y, latest)`, or `WITNESS(P)` with P = Y's recovery Accept if P may be a round of another
+     transaction. Please state whether P in `WITNESS(P)` and in compositions ranges over other transactions' rounds
+     ("all pairs" in 2.4 suggests yes). If so, (b) needs only a default role `WITNESS(Y.R/AC) & VOTED(X) &
+     !DECIDED(X)`.
+   - Both are general (a recovery overlapping another transaction's re-proposal at chosen protocol points). Neither is
+     specific to any fault.
+4. **Not delivery, but needed:** multi-shard workloads (condition (1)), now in the mix via `-keys 2`. Also the
+   timestamp order t0' < t0 < ts' (T' starts before T, but is accepted after a conflict later than T). R's
+   coordinator anchors for Y (`T0/PA#0:del:ONE`) can produce that order; the default weights decide how often.
+
+Measure: C-rr-4a per CPU-hour (it is counted by `-conformance true`; the example names the earlier transaction), at
+`-keys 2`. The baseline is 7-10 per 30s on `control` with the schedule director (`bench/BC-rr4a`), and 0 at `-keys 1`
+by construction.
+
 ### Why C-rr-4a is unreached (2026-11-21; short checks in `bench/BC-rr4a`)
 
 **The counter is fine; the absence is real.** `control`, schedule director, 1 x 30s, loop seed 26, at `0131b32e`:
