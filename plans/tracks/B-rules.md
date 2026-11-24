@@ -4,6 +4,13 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Request 11 read** (2026-11-24, at `732fec3a`, loop seed 28; `bench/BC-fp6-*`): **accepted: zero `conformance`
+  detections, and no non-clean trial of any kind**, 64/64 trials x 600s (`@control`, 8 configs x 2 trials per arm):
+  schedule `-keys 1` 9.5M runs, schedule `-keys 2` 8.0M, Scenario `-keys 1` 11.3M, Scenario `-keys 2` 9.7M; 38.5M
+  runs in all. This is the first clean false-positive run at track-A's new defaults and with multi-key controls. It
+  covers every rule including RR8 (after the no-op fix `d1174e86`) and RR7 (after `732fec3a`). The `control-epochs`
+  bootstrap exception (Request 7, 10) did not recur at this seed. The oracle at `732fec3a` is ready to merge.
+  **Next:** step 4 below (multi-shard generator proposals), and the open questions 1-6 as before.
 - **Open question 7 resolved** (2026-11-24, `732fec3a`): the RR7 Scenario detections were **legitimate behaviour,
   so RR7 (b) was too strong**: an oracle fix, no finding. The read's t0 votes were cast (1, 5, 6, 7) but only one
   reached its coordinator. The coordinator proposed invalidation itself at ballot 0, and a recovery committed it. The
@@ -620,7 +627,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 ## Requests
 
 **Status of requests (2026-11-21).** 1, 2, 3, 5, 7, 8, 9 done (8 read under Results, 9 in `C-coverage.md`);
-4 cancelled; 6 superseded by 9. **Request 10** done (read under Results). **Request 11** (below) is ready at `732fec3a`.
+4 cancelled; 6 superseded by 9. **Request 10** done (read under Results). **Request 11** done: clean (Status).
 
 **Status of requests (2026-11-20).** 1, 2, 3, 5, 7 done; 4 cancelled; 6 superseded by 9 for case counts.
 Request 8 is next and should run at this branch's merge of `bench-merge1` (or at `07c983be` itself: same code),
