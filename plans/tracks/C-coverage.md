@@ -4,6 +4,12 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `B-r
 
 ## Status
 
+- **2026-11-29 (B increment 6):** a proof case not in the enumeration yet: Invariant `inv:stbl-ms-t`'s proof, case
+  (c) slow path, "q sends RecoverOK after AcceptOK" (proof.tex l.473-499): the recovery of id' waits for the slow-path
+  transaction id, reported in W at ballot b_q, to commit at a ballot > b_q, whose deps are then final. RA2 (B-rules.md
+  Decision 15) checks the implementation's side of it; its diagnosis observations count the sub-case where the
+  commit is below a higher accept (`ra2-commit-below-a-higher-accept`, ~6e-4 per run with `recover-await-committed`,
+  0 on controls, where RA2 is never reached). Not yet counted as a case on controls (proposed id C-stbl-c, next).
 - **Request 9 read** (`bench/BC-cases2`, at `07c983be`, 2026-11-21; Results, "Request 9"): case counts per mode
   (schedule director directed and guided, and Scenario directed; `@control,@tuned`, 1 x 120s each). Rarest by
   rate: C-rec-8c, C-rec-8b, C-rec-9, C-rec-6b (thousands per CPU-hour at most, outside guided); **C-rr-4a never
