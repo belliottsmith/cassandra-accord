@@ -4,6 +4,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-11-29 (afternoon)**, while queue 43 runs Requests 12/13 at `9cccc36f`/`5ca9d6c4`: Track C's
+  **C-stbl-c** counter (`06159f72`, conformance-only; Fingerprints identical; the six tests pass): on short controls
+  (`bench/BC-ctl26`, 0 detections) C-stbl-c ~1,400-2,400 and the boundary sub-case C-stbl-c-bc ~300-430 per
+  4 CPU-minutes (C-coverage.md, Status). Open questions without benchmarks: 3 sharpened by reading (the
+  implementation's report depends on the entry having deps, not on the vote; l.97-100 do need non-coordinators' WP,
+  so the divergence stands; settling it is a small targeted run, later); 8 new: drafts of the question to the authors
+  (Open question 1) and of the elision remark (Open question 5). **Second sighting** (reading `CommandsForKey`'s
+  recovery eligibility, filtered): effect lines of two fault switches (names unknown) were still visible after their
+  `activatedIf` lines were removed; I stopped reading there. Filtering `activatedIf` lines is not enough: their
+  effect lines survive. **Next:** read queue 43 (Requests 12/13) when the coordinator resumes me.
+
 - **Increment 6** (2026-11-29, fresh session on the cleaned history; Results, "Increment 6"): the user's two decisions.
   (A) **RA1_AWAIT_SUPERSEDED** (general) and **RA2_AWAIT_STABLE** (fault-motivated: `recover-await-committed`),
   RecoverAwait replies checked at the replying replica's stores. RA2 fires on `recover-await-committed` in **~1.1e-2 of
@@ -998,6 +1009,20 @@ use the baseline's exact arguments plus `-conformance true`.)
    its vote is not t0 (`depends` was unknown in the examples), making the rule unobservable there. I lean to "the
    implementation records less, and its counting compensates elsewhere", but have not established it. RR6 is
    restricted to replicas that voted t0.
+   *Update (2026-11-29, reading only).* (i) The mechanism: the implementation's eligibility for this report
+   (`CommandsForKey`'s recovery visit) depends on whether the replica's entry for the later transaction has deps at
+   all (`hasDeps()`); a pre-accepted entry without deps is `NOT_ELIGIBLE` unless it is the coordinator's own
+   (`SELF_COORD`). It does not test the vote. So the examples (the oracle saw no deps at the replica) are entries
+   holding no coordinator deps, consistent with "the implementation records less". (ii) My earlier argument was
+   imprecise: l.97-100 use *every* member's WP_q (q in Q∩S), with the later transaction's shard coordinator outside Q,
+   at the boundary count. A replica's own non-t0' vote for id' does not rule out id''s fast path (other electors), so
+   the paper does need q to report id' there. The divergence therefore stands, sharper: at the boundary, a recovery
+   whose only evidence of id' would be such a replica may count one reject fewer than the paper. Whether the
+   implementation compensates (its `extraRejects` counts an unwitnessed coordinator outside Q as a reject) is the
+   open part; settling it needs a targeted run (the observation made fatal at the boundary, then id' fast-committing
+   without id), i.e. a small request once Track A/R can place a later privileged transaction's PreAccept so. (A
+   sighting while reading this code: the filtered print still showed effect lines of two fault switches, names unknown
+   to me; I stopped reading `CommandsForKey` there.)
 4. **Guided mode with random keys fails (pre-existing, not mine).** `FaultBench -configs control -modes guided
    -director schedule` without `-keys` throws `IllegalArgumentException: Cannot cross genomes with different keys`
    (FaultBench.trial, crossover), with or without `-conformance`; the baselines always pass `-keys 1`, so it does not
@@ -1060,3 +1085,19 @@ use the baseline's exact arguments plus `-conformance true`.)
    - The coordinator's ballot-0 self-invalidation is not in the pseudocode (where only recoveries propose no-ops), but
      it is safe for the same reason: only the original coordinator commits at ballot 0 on the fast path, and it has
      given up. Not a finding.
+8. **Drafts for the user (2026-11-29; Open questions 1 and 5; no benchmark needed).**
+   - *Question to the authors (Open question 1):* "In the optimised recovery (alg_recovery.tex l.41), W includes
+     earlier conflicting transactions that are only pre-accepted; Lean's `recW` says this is what makes the medium
+     path safe. Accord's implementation waits for earlier pre-accepted transactions only when either transaction has
+     a privileged coordinator; otherwise it uses the unoptimised W (accepted, t0' < t0 < ts'). Its recoveries never
+     commit on the medium path (they commit like the slow path, with deps merged from a quorum, and the medium path is
+     used only at ballot 0 by the original coordinator). Is the unoptimised W sufficient under those two
+     restrictions? If not, which interleaving breaks Invariant inv:stbl-ms-t or Agreement?"
+   - *Remark for the divergence notes and the authors (Open question 5):* "Transitive dependency elision lets a
+     replica that pre-accepted id (t0 vote) receive a later transaction's deps without id, so its BeginRecovery reply
+     rejects id's fast path although id was fast-committed, contrary to Prop. prop:cond-S. It is safe only because
+     elision requires id to be durably committed (`dependencyElision() == IF_DURABLY_COMMITTED`, the default): every
+     recovery quorum then meets a replica reporting the commit, which is adopted before rejects are considered. With
+     `DependencyElision.ALWAYS` a fast commit reaching fq + |Q| - n replicas could be elided and a recovery quorum of
+     the others would invalidate a committed transaction. Suggest documenting that the default is load-bearing, or
+     asserting it."

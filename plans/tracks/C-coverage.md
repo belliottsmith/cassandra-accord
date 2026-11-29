@@ -9,7 +9,23 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `B-r
   transaction id, reported in W at ballot b_q, to commit at a ballot > b_q, whose deps are then final. RA2 (B-rules.md
   Decision 15) checks the implementation's side of it; its diagnosis observations count the sub-case where the
   commit is below a higher accept (`ra2-commit-below-a-higher-accept`, ~6e-4 per run with `recover-await-committed`,
-  0 on controls, where RA2 is never reached). Not yet counted as a case on controls (proposed id C-stbl-c, next).
+  0 on controls, where RA2 is never reached). **Counted since `06159f72`** (enumeration rows C-stbl-c, -b, -bc;
+  `RecoveryConformance.stableDepsCases`, at RD3's check of each t0 proposal after a wait). Short controls
+  (`bench/BC-ctl26`, `@control` 1 x 30s, loop seed 34, `-conformance true`; 0 detections in all 24 trials):
+
+  | arm | C-rec-8a | C-stbl-c | C-stbl-c-b | C-stbl-c-bc |
+  |---|---|---|---|---|
+  | schedule `-keys 1` | 3,757 | 1,810 | 1,669 | 429 |
+  | schedule `-keys 2` | 2,074 | 1,419 | 1,329 | 314 |
+  | Scenario `-keys 1` | 3,644 | 2,433 | 931 | 394 |
+
+  So the case is not rare: about half of the t0 proposals after a wait rest on the dep clause, and the boundary
+  shape (a commit below a higher ballot of the awaited transaction, read at the decision) is reached ~300-430 times
+  per 4 CPU-minutes on controls. The implementation is correct there because it waits for Stable (RA2 never reached
+  on controls). Caveat: -bc is a superset of the harmful shape (it does not require the lower commit's deps to differ
+  from the final ones, e.g. a Stable record at b_0 re-committed unchanged at b_1 counts). So Track U's rarity of
+  `recover-await-committed`'s harm is not that the case is unreached; it is the further conditions after it (U R6
+  steps 5-7: the re-proposal's deps lacking T_L, and the awaiting replica still holding the stale commit).
 - **Request 9 read** (`bench/BC-cases2`, at `07c983be`, 2026-11-21; Results, "Request 9"): case counts per mode
   (schedule director directed and guided, and Scenario directed; `@control,@tuned`, 1 x 120s each). Rarest by
   rate: C-rec-8c, C-rec-8b, C-rec-9, C-rec-6b (thousands per CPU-hour at most, outside guided); **C-rr-4a never
@@ -64,6 +80,9 @@ Q∩S not reporting a t0 vote (plus the WP extra).
 | C-rec-8c | wait inconclusive ⇒ retry at a new ballot (implementation only) | pkt (new BeginRecovery) | `RECOVER_AWAITED_UNKNOWN_RETRY` |
 | C-rec-8d | late RecoverOK outside Q decides (l.133-139) | — | not implemented (permitted) |
 | C-rec-9 | awaited via WP of a privileged coordinator's own reply (W_all's `(id', 0)` term, l.109) | replies | `RECOVER_AWAIT_COORD_REJECTS`, `RECOVER_RELIES_ON_COORD_VOTE` |
+| C-stbl-c | C-rec-8a, and some awaited earlier transaction executes after t0, so t0 rests on l.126's dep clause (proof of Inv. `inv:stbl-ms-t`, case (c) slow path) | replies + awaited records at the decision | none (new, `RecoveryConformance.stableDepsCases`) |
+| C-stbl-c-b | C-stbl-c, and that transaction was itself accepted at a ballot > 0 (b_q may exceed its first commit's ballot) | as above | none (new) |
+| C-stbl-c-bc | C-stbl-c-b, and a replica holds a commit of it below the highest ballot it is accepted or committed at (the boundary RA2 guards: only a commit at cbal >= b_q carries the final deps) | as above | none (new) |
 
 ### BeginRecovery reply (R l.20-53)
 
