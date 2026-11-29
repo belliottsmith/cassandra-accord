@@ -1396,6 +1396,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **12:58, queue 43 gate:** Request 12's schedule lines clean (@control 2 x 600s, keys 1 and 2, conformance with
   RA1/RA2). Request 13 running.
 
+- **16:32, queue 43 Request 13 (BC increment 6; @tuned + @heldout2, 4 x 120s, seed 33, detections of 64 each):**
+  TUNED base (no conformance) 19, prev (oracle before RA1/RA2) 26, **new 30**, hard 19; HELDOUT2 47 / 54 / 53 / 54.
+  Per TUNED config: **recover-await-committed 0 -> 4/4 with RA2** (new only); recover-accept-skip-wait 0 -> 4/4 with any
+  conformance (RD3, general, so also hard); privileged-skip-earlier-wait 1 -> 4/4 with RR8 (hard 1); rejected-no-medium-
+  path 4/4 except hard 0 (ReplicaAgreement's REJECTED check is its only detector); privileged-coord-wp 1/4 except new
+  0 (noise). **Hard mode loses nothing out of sample** (HELDOUT2 54 = prev 54): the fault-motivated features help only
+  their own faults. Request 12's Scenario lines running.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
