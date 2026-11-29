@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schedule director: run viewer</title>
+<link rel="stylesheet" href="explainer.css">
+<script src="glossary.js"></script>
+<script src="explainer.js"></script>
+<script src="traces/index.js"></script>
+</head>
+<body>
+<header>
+  <h1>Run viewer</h1>
+  <label>trace <select id="traceSelect"></select></label>
+  <label class="dim" style="color:#cfe0ff">or open a .json trace <input type="file" id="traceFile" accept=".json"></label>
+  <a href="glossary.html">glossary and cheat sheet</a>
+  <span class="dim" style="color:#cfe0ff">keys: <span class="kbd">←</span>/<span class="kbd">→</span> decision, <span class="kbd">shift</span>+arrows round event, <span class="kbd">n</span> next of the chosen flow</span>
+</header>
+<div id="stamp" class="dim" style="padding:3px 14px;background:#e8ebf0"></div>
+<div id="viewer">
+  <div id="left">
+    <div class="panel" id="run"><h2>Run</h2><div id="runBody">Choose a trace.</div></div>
+    <div class="panel"><h2>Cheat sheet: one decision</h2><div id="cheat"></div></div>
+  </div>
+  <div id="center">
+    <div class="panel" id="nav">
+      <button id="prevEvent" title="shift+←">◀◀ round event</button>
+      <button id="prev" title="←">◀ decision</button>
+      <span id="pos"></span>
+      <button id="next" title="→">decision ▶</button>
+      <button id="nextEvent" title="shift+→">round event ▶▶</button>
+      <label>flow <select id="flowSelect"><option value="">(any)</option></select></label>
+      <button id="nextFlow" title="n">next of flow ▶</button>
+      <label><input type="checkbox" id="showMeasurement"> measurement notes</label>
+      <input type="range" id="slider" min="0" max="0" value="0">
+    </div>
+    <div class="panel"><h2>Decision</h2><div id="decision"></div></div>
+    <div class="panel"><h2>Cluster at this decision</h2>
+      <div class="legend dim"><span class="chip current">this decision</span><span class="chip window">decided (window)</span><span class="chip pending">pending (age)</span><span class="chip inflight">in flight, not yet decided</span></div>
+      <div id="cluster"></div>
+    </div>
+    <div class="panel" id="timeline"><h2>Round events per flow (x: the decision at which each opened; click to jump)</h2><div id="timelineBody"></div></div>
+  </div>
+  <div id="right">
+    <div class="panel"><h2>Explanation</h2><div id="explain"><span class="dim">Click any underlined term, gene or message.</span></div></div>
+    <div class="panel"><h2>Round events opened here</h2><div id="events"></div></div>
+    <div class="panel"><h2>Window and pending set</h2><div id="lists"></div></div>
+  </div>
+</div>
+<script src="viewer.js"></script>
+</body>
+</html>

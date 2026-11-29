@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Schedule director: glossary and cheat sheet</title>
+<link rel="stylesheet" href="explainer.css">
+<script src="glossary.js"></script>
+<script src="explainer.js"></script>
+</head>
+<body>
+<header><h1>Schedule director: glossary and cheat sheet</h1><a href="index.html">run viewer</a></header>
+<div id="stamp" class="dim" style="padding:3px 14px;background:#e8ebf0"></div>
+<main class="glossary">
+  <p>Core concepts first; each entry says what a mechanism is, how it is randomised, and links to the parameters
+  (defaults read from the code), <code>plans/parameters.md</code> (rationale, who decided, evidence), the design notes
+  and the code. Generated from <code>explainer/glossary.md</code> by <code>ExplainerSite</code>.</p>
+  <div id="toc" class="toc"></div>
+  <div id="entries"></div>
+</main>
+<script>
+(function () {
+  var g = window.GLOSSARY;
+  if (!g) { document.getElementById("entries").innerHTML = "<p>glossary.js is missing: run ExplainerSite.</p>"; return; }
+  document.getElementById("stamp").innerHTML = X.stamp();
+  var order = ["concept", "gene", "rule", "tail", "legacy", "measurement"];
+  var es = g.entries.slice().sort(function (a, b) {
+    var ka = a.id === "cheat-sheet" ? -1 : order.indexOf(a.kind), kb = b.id === "cheat-sheet" ? -1 : order.indexOf(b.kind);
+    return ka - kb;
+  });
+  document.getElementById("toc").innerHTML = es.map(function (e) {
+    return '<div><a href="#' + X.esc(e.id) + '">' + X.esc(e.title) + "</a> <span class=dim>" + X.esc(e.kind) + "</span></div>";
+  }).join("");
+  document.getElementById("entries").innerHTML = es.map(function (e) { return X.renderEntry(e, true); }).join("");
+  if (location.hash) { var t = document.getElementById(location.hash.slice(1)); if (t) t.scrollIntoView(); }
+})();
+</script>
+</body>
+</html>
