@@ -1577,6 +1577,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
             if (!committedWithoutSuperseding(wait, txnId))
                 fail(Rule.RD3_WAITS, "recovery of " + txnId + " at " + recovery.ballot + " proposed t0 though " + wait + ", reported to be awaited, is not committed anywhere without superseding it: " + LocalCommands.describe(nodes.values(), wait) + "; replies " + recovery.quorum);
         }
+        stableDepsCases(recovery, waits);
 
         // RD4 (l.128): Accept(b, t0, D) with D containing every reply's deps
         PathConformance.Round accept = path.accepts.get(new Key(txnId, recovery.ballot));
@@ -1810,6 +1811,44 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     }
 
     /** lenient: true if some replica has committed the transaction invalidated, before txnId, or depending on txnId (or truncated it) */
+    /**
+     * Track C's C-stbl-c cases (C-coverage.md): the proof of Invariant inv:stbl-ms-t, case (c), slow path, "q sends
+     * RecoverOK after AcceptOK" (proof.tex l.473-499), as a recovery proposing t0 after its wait reaches it:
+     *  - C-stbl-c: an awaited earlier transaction executes after t0 (ts' > t0), so the proposal rests on the recovered
+     *    transaction being in its final deps (l.126's dep clause), not on ts' < t0 or noop;
+     *  - C-stbl-c-b: as C-stbl-c, and that transaction was itself accepted at a ballot > 0 (re-proposed by a
+     *    recovery of its own), so b_q may exceed the ballot of its first commit;
+     *  - C-stbl-c-bc: as C-stbl-c-b, and some replica holds a commit of it below the highest ballot it is accepted or
+     *    committed at anywhere: the boundary where only a commit at cbal >= b_q (in the implementation: stable deps)
+     *    carries the final deps (RA2). States are read at the decision, so a commit overwritten before it is missed.
+     */
+    private void stableDepsCases(Recovery recovery, Deps waits)
+    {
+        TxnId txnId = recovery.txnId;
+        boolean c = false, b = false, bc = false;
+        String example = null;
+        for (int i = 0 ; i < waits.txnIdCount() ; ++i)
+        {
+            TxnId wait = waits.txnId(i);
+            if (wait.compareTo(txnId) > 0 || !isPlain(wait))
+                continue;
+            Timestamp executeAt = LocalCommands.decidedExecuteAt(nodes.values(), wait);
+            if (executeAt == null || executeAt.compareTo(txnId) < 0 || LocalCommands.isInvalidated(nodes.values(), wait))
+                continue;
+            c = true;
+            Ballot highest = highestBallot(wait);
+            if (highest == null || highest.equals(Ballot.ZERO))
+                continue;
+            b = true;
+            example = wait + " for " + txnId + " at " + recovery.ballot;
+            if (LocalCommands.anyMatch(nodes.values(), wait, cmd -> { Phase p = Phase.of(cmd.status()); return (p == Phase.COMMIT || p == Phase.STABLE) && cmd.acceptedOrCommitted() != null && cmd.acceptedOrCommitted().compareTo(highest) < 0; }))
+                bc = true;
+        }
+        if (c) observeCase("case:C-stbl-c", txnId + " at " + recovery.ballot);
+        if (b) observeCase("case:C-stbl-c-b", example);
+        if (bc) observeCase("case:C-stbl-c-bc", example);
+    }
+
     private boolean committedWithoutSuperseding(TxnId wait, TxnId txnId)
     {
         return null != LocalCommands.find(nodes.values(), wait, c -> {
