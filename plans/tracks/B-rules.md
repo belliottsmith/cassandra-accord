@@ -4,6 +4,11 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Requests 12/13 read** (2026-11-29 evening; Results, "Requests 12 and 13"): false positives clean (32.8M runs);
+  TUNED P@120s base 0.30, prev 0.41, new 0.47, hard 0.30; HELDOUT2 (group) 47/54/53/54 of 64 trials: the
+  out-of-sample gain is all from GENERAL rules; RA2 detects `recover-await-committed` 4/4 in 36-325 runs (base 0).
+  Third sighting (HELDOUT2 per-config summary lines) recorded there. Increment 6 merged (`def53b55`).
+
 - **Checkpoint 2026-11-29 (afternoon)**, while queue 43 runs Requests 12/13 at `9cccc36f`/`5ca9d6c4`: Track C's
   **C-stbl-c** counter (`06159f72`, conformance-only; Fingerprints identical; the six tests pass): on short controls
   (`bench/BC-ctl26`, 0 detections) C-stbl-c ~1,400-2,400 and the boundary sub-case C-stbl-c-bc ~300-430 per
@@ -674,6 +679,45 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
   harness and DirectedBurn tests pass; Fingerprints Scenario `0eb4d766afcbc06c`, schedule `a6980a651f7854fd`.
 - **`OBSERVATION_MADE_FATAL`**: `-Daccord.directed.conformanceFatal=<names>` now reports `OBSERVATION_MADE_FATAL:
   <name>: <example>` (a new last `Rule`, never counted as checked).
+
+### Requests 12 and 13 (queue 43, at `9cccc36f`/`5ca9d6c4`; `bench/BC-fp7-*`, `BC-measure6-*`; merged as `def53b55`)
+
+- **Request 12 (false positives): accepted.** 64 trials x 600s, `@control`, zero `conformance` detections:
+  schedule `-keys 1` 8.3M runs, `-keys 2` 7.1M; Scenario `-keys 1` 7.7M, `-keys 2` 9.7M (32.8M runs). The 6
+  over-budget Scenario trials are all `control-epochs`/`privileged-epochs-fixed`, as in `BC-fp5`/`fp6` (not the oracle).
+- **Request 13 (value; `@tuned,@heldout2`, 4 x 120s, loop seed 33, schedule director; four arms).** TUNED per config
+  (detected/4, MTTD; only configs where an arm differs; the other ten are identical across arms):
+
+  | config | base | prev (no RA) | new | hard | by |
+  |---|---|---|---|---|---|
+  | `recover-await-committed` | 0/4 | 0/4 | **4/4, 0.3s** (runs 36, 36, 72, 325) | 0/4 | RA2 (FAULT) |
+  | `recover-accept-skip-wait` | 0/4 | 4/4, 0.3s | 4/4, 0.4s | 4/4, 0.3s | RD3 (GENERAL) |
+  | `privileged-skip-earlier-wait` | 1/4, 476s | 4/4, 0.0s | 4/4, 0.0s | 1/4, 480s | RR8 (FAULT) |
+  | `rejected-no-medium-path` | 4/4, 2.9s | 4/4, 3.1s | 4/4, 4.0s | **0/4** | ReplicaAgreement REJECTED (FAULT) |
+  | `privileged-coord-wp` | 1/4, 467s | 1/4, 469s | 0/4 | 1/4, 473s | none: budget artefact |
+  | `instability` | 2/4, 166s | 2/4, 167s | 3/4, 105s | 2/4, 169s | none: budget artefact |
+
+  TUNED mean P@120s: base 0.30, prev 0.41, new **0.47**, hard 0.30; trials detected 19, 26, 30, 19 of 64.
+  **HELDOUT2 (group only):** base 47/64 trials (P@120s 0.74), prev 54 (0.84), new 53 (0.83), hard 54 (0.84).
+- **Reading.**
+  - RA2 does what it was built for: `recover-await-committed` from 0/4 (as base: 0 in ~270k runs) to 4/4 within 36-325
+    runs. It is in-sample by construction (FAULT-tagged) and adds nothing out of sample: HELDOUT2 new 53 = prev 54
+    within the artefact below. RA1 detected nothing.
+  - **Hard mode = base on TUNED (19 = 19), but not the same detections**: the general rules add
+    `recover-accept-skip-wait` (+4, RD3) and hard loses `rejected-no-medium-path` (-4: no oracle but the one written
+    for it sees it), while RR8 and RA2 fall back to the base rate. **On HELDOUT2 hard = prev = 54/64**: the
+    out-of-sample gain over base (+7 trials) is entirely from GENERAL rules; the FAULT features (RR8, RA2, the
+    REJECTED check, MaxConflictOracle) add nothing there.
+  - **The two non-conformance differences are a budget artefact, not detection behaviour.** The arms are matched
+    trial by trial and detect at identical run indices (`privileged-coord-wp` trial 3 at run 62,856 in base, prev,
+    hard; `instability` at 53,438 and 3,646 in all four). Budgets are CPU-seconds, and CPU per run varied with
+    machine load: in the new arm `privileged-coord-wp` trial 3 reached only 56,110 runs in 120s, while `instability`
+    trial 0 reached 74,138 (and detected there). So per-arm comparisons of near-budget detections should be by runs,
+    not CPU time (a remark for Track F).
+  - Overhead: TUNED runs per CPU-second base 544, prev 534, new 534, hard 531 (~2%, within the load noise above).
+- **A third sighting (2026-11-29 evening):** printing `BC-measure6-new/summary.txt` showed its HELDOUT2 per-config
+  lines (config ids, detections, MTTD, activation rates). Nothing about the faults' definitions; I used only the
+  group score above and read nothing further there.
 
 ### Increment 6 (`9cccc36f`, 2026-11-29): RA1/RA2 on RecoverAwait replies; provenance tags and `-hard-oracles`
 
