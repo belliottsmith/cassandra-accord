@@ -1352,6 +1352,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   coordinator; (3) drop/hold the undelivered PreAccept remainder of a crashed coordinator more often (DROP 0.15);
   (4) B/C: a conformance rule on RecoverAwait accepting at DepsCommitted (detects at F3, ~50,000x). (2)-(4) to the user.
 
+- **(11-29) the user:** abandon the rebase until the fixes patchset is reviewed; clean history on the current base;
+  then features: (3) per-message delivery chance, then meta-randomising each feature's chance; (2) recovery placement
+  rarely at the original coordinator; (4) the RecoverAwait conformance rule, plus a "hard" mode without fault-motivated
+  oracle assistance. **Done: history cleaned** (`c7937221`, tree identical; old history on
+  `directed-burntest-history-20261127`); track branches reset (PLAN section 2). A fresh on (3), (2); BC fresh on (4).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
