@@ -1280,6 +1280,25 @@ runs warm-up 300, keys 1 and 2, the re-baselining's narrow options; OperatorEffe
 If M1-M3 and the guards pass: default (generation 6), then the re-baselining (R35, below). If a guard fails: report,
 diagnose, no default.
 
+### Generation 6: re-baselining plan for (1) and (2) (prepared 2026-11-29; to apply after the user's decision, R35)
+1. Defaults: `Options.placeCoord = LOW` (and `late = SEQUENCE` with the chosen `fateWeights`, if decided); the old
+   values stay options (`late=ROUND`, `placeCoord=LEGACY`, the old fate weights). `Schedule.GENERATION = 6`; texts
+   begin `generation 6`; `-schedule-defaults 5` is rejected with the retired message (one generation, as decided on
+   2026-11-27). Texts: a missing `late`/`placeCoord` line still reads ROUND/LEGACY, so explicit texts keep replaying.
+2. Because the schedule's draws depend only on option values, a generation-5 genome run with the A35 arm's
+   `-schedule-params` is the same run as that genome under generation-6 defaults equal to them: A35's detections
+   (Reproducers -nearby, then replay without the fault) are the new KnownDetections entries directly; faults without
+   one get a directed search (2 x 300 s, as `discard-k2`).
+3. Fingerprints recorded (Scenario must stay 3b97ed3b913d544d), FeatureCoverage claims re-picked for the new
+   defaults (the late-sequence and place-coord-low items become the defaults' claims, their legacy values items),
+   the seven tests (DirectedBurnTest three times), BurnTest -s 1, glossary `fate`/`catch-up`/`composition` texts
+   say which model they belong to.
+4. recover-await-committed (item 4): U's reconstructed generation-5 schedules are explicit texts without `late` and
+   `placeCoord` lines, so they replay as ROUND/LEGACY under generation 6 too; an entry by text if KnownDetections
+   takes texts (else by genome, once a generation-6 reproducer is found).
+5. U and E re-establish the held-out fingerprints (`heldout/unseen/fingerprint.sh`, `heldout2/fingerprint.sh`); the
+   coordinator's measurement then equals A35's SP (or P) arm, so it need not be repeated.
+
 ### The single re-baselining: plan (prepared 2026-11-27; APPLIED 2026-11-27, see Status and R32)
 
 Applied last, in one series of commits on `track-A` (or a branch `track-A-rebase` from it), once the user has answered
