@@ -1358,6 +1358,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   oracle assistance. **Done: history cleaned** (`c7937221`, tree identical; old history on
   `directed-burntest-history-20261127`); track branches reset (PLAN section 2). A fresh on (3), (2); BC fresh on (4).
 
+- **09:55, the user refines (1):** per round's delivery, a sequence of cuts/fates chosen qualitatively, each occurring
+  at an approximately uniform point across the remaining slots (after the previous), rather than a uniform
+  per-message chance (more control over fates). A stopped and resumed with it (its edits kept).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
