@@ -291,6 +291,8 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         /** each replica's facts when the request was delivered to it */
         final Map<Id, Map<Integer, Map<TxnId, Fact>>> pre = new HashMap<>();
         final Map<Id, Ballot> prePromised = new HashMap<>();
+        /** Open question 3: later privileged transactions a replica pre-accepted (voting later than their t0) whose coordinator's deps lack us, but did not report as WP, by the replicas that omitted them */
+        final Map<TxnId, java.util.Set<Id>> unreportedWp = new HashMap<>();
 
         Recovery(TxnId txnId, Ballot ballot)
         {
@@ -1311,7 +1313,10 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
 
         check(Rule.RR6_COORD_REJECTS);
         if (unwitnessedLaterVote != null && !ok.supersedingRejects && !ok.supersedingCoordRejects.contains(unwitnessedLaterVote.txnId))
+        {
             observe("wp-not-reported-after-later-vote", from + " pre-accepted " + unwitnessedLaterVote + " (voting later than its t0) whose coordinator's deps lack " + txnId + "; not reported to BeginRecovery at " + ballot);
+            recovery(txnId, ballot).unreportedWp.computeIfAbsent(unwitnessedLaterVote.txnId, ignore -> new java.util.TreeSet<>()).add(from);
+        }
         unwitnessedLaterVote = null;
         if (!ok.supersedingRejects)
         {
@@ -1578,6 +1583,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
                 fail(Rule.RD3_WAITS, "recovery of " + txnId + " at " + recovery.ballot + " proposed t0 though " + wait + ", reported to be awaited, is not committed anywhere without superseding it: " + LocalCommands.describe(nodes.values(), wait) + "; replies " + recovery.quorum);
         }
         stableDepsCases(recovery, waits);
+        unreportedWpCases(recovery);
 
         // RD4 (l.128): Accept(b, t0, D) with D containing every reply's deps
         PathConformance.Round accept = path.accepts.get(new Key(txnId, recovery.ballot));
@@ -1849,6 +1855,48 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         if (bc) observeCase("case:C-stbl-c-bc", example);
     }
 
+    /**
+     * Open question 3 (B-rules.md), observed only: a recovery proposes t0 although a member of its quorum omitted from
+     * its WP a later privileged transaction id' that it pre-accepted (voting later than t0') with coordinator deps
+     * lacking us, no member of Q reported id' as WP, and id''s coordinator is outside Q: l.97-100 would then count id'
+     * at the boundary (the observation does not test the boundary count itself, so it is a superset). If id' later
+     * commits on the fast path without us in its deps, the omission mattered ("-then-fast-commit-without-dep", checked
+     * at each oracle check; can be made fatal with -Daccord.directed.conformanceFatal for a reproducer).
+     */
+    private void unreportedWpCases(Recovery recovery)
+    {
+        for (Map.Entry<TxnId, java.util.Set<Id>> e : recovery.unreportedWp.entrySet())
+        {
+            TxnId later = e.getKey();
+            if (later.node == null || recovery.quorum.containsKey(later.node) || e.getValue().stream().noneMatch(recovery.quorum::containsKey))
+                continue;
+            boolean reported = recovery.quorum.values().stream().anyMatch(r -> r instanceof RecoverOk && ((RecoverOk) r).supersedingCoordRejects.contains(later));
+            if (reported)
+                continue;
+            observeCase("wp-unreported-coordinator-outside-q-t0-proposed", later + " omitted by " + e.getValue() + " for " + recovery.txnId + " at " + recovery.ballot);
+            unreportedWpPending.add(new TxnId[] { recovery.txnId, later });
+        }
+    }
+
+    /** (recovered, later) pairs of {@link #unreportedWpCases}, until the later one commits */
+    final List<TxnId[]> unreportedWpPending = new ArrayList<>();
+
+    private void checkUnreportedWpPending()
+    {
+        if (unreportedWpPending.isEmpty())
+            return;
+        unreportedWpPending.removeIf(pair -> {
+            TxnId txnId = pair[0], later = pair[1];
+            if (LocalCommands.isInvalidated(nodes.values(), later) || LocalCommands.isInvalidated(nodes.values(), txnId))
+                return true;
+            if (LocalCommands.decidedExecuteAt(nodes.values(), later) == null)
+                return false;
+            if (fastCommitted.contains(later) && !LocalCommands.hasCommittedDep(nodes.values(), later, txnId))
+                observeCase("wp-unreported-then-fast-commit-without-dep", later + " fast-committed without " + txnId + ": " + LocalCommands.describe(nodes.values(), later));
+            return true;
+        });
+    }
+
     private boolean committedWithoutSuperseding(TxnId wait, TxnId txnId)
     {
         return null != LocalCommands.find(nodes.values(), wait, c -> {
@@ -1914,6 +1962,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         path.beforeDecision();
         checkDecisions();
         checkAwaitAccepts();
+        checkUnreportedWpPending();
         if (violation != null)
             throw violation;
     }
@@ -1924,6 +1973,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         path.beforeDecision();
         checkDecisions();
         checkAwaitAccepts();
+        checkUnreportedWpPending();
         if (violation != null)
             throw violation;
     }
