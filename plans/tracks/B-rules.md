@@ -4,6 +4,38 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-11-29 (afternoon)**, while queue 43 runs Requests 12/13 at `9cccc36f`/`5ca9d6c4`: Track C's
+  **C-stbl-c** counter (`06159f72`, conformance-only; Fingerprints identical; the six tests pass): on short controls
+  (`bench/BC-ctl26`, 0 detections) C-stbl-c ~1,400-2,400 and the boundary sub-case C-stbl-c-bc ~300-430 per
+  4 CPU-minutes (C-coverage.md, Status). Open questions without benchmarks: 3 sharpened by reading (the
+  implementation's report depends on the entry having deps, not on the vote; l.97-100 do need non-coordinators' WP,
+  so the divergence stands; settling it is a small targeted run, later); 8 new: drafts of the question to the authors
+  (Open question 1) and of the elision remark (Open question 5). **Second sighting** (reading `CommandsForKey`'s
+  recovery eligibility, filtered): effect lines of two fault switches (names unknown) were still visible after their
+  `activatedIf` lines were removed; I stopped reading there. Filtering `activatedIf` lines is not enough: their
+  effect lines survive. **Next:** read queue 43 (Requests 12/13) when the coordinator resumes me.
+
+- **Increment 6** (2026-11-29, fresh session on the cleaned history; Results, "Increment 6"): the user's two decisions.
+  (A) **RA1_AWAIT_SUPERSEDED** (general) and **RA2_AWAIT_STABLE** (fault-motivated: `recover-await-committed`),
+  RecoverAwait replies checked at the replying replica's stores. RA2 fires on `recover-await-committed` in **~1.1e-2 of
+  random generation-5 runs** (239 violations in 20,000 funnel runs; harm 0/20,000, ~1e-7..1e-6 per Track U), and
+  on both of Track U's reconstructed genomes at decision 30-57. (B) **provenance tags and `-hard-oracles true`**
+  (tags table under Decisions 16): RR8, RA2, ReplicaAgreement's REJECTED check and MaxConflictOracle are off in hard
+  mode. Short controls: one false-positive class found and fixed (RA2 on the partial recovery's
+  `HasDecidedExecuteAt` wait at `-keys 2`, `bench/BC-ctl24`); after the fix, `bench/BC-ctl25` (keys 2, both directors)
+  [see Results]. **Next:** Requests 12 (false positives) and 13 (value), under Requests.
+  **Sighting (2026-11-29):** a `grep recover-await` over the test sources printed one FaultBench line with the
+  description of an UNSEEN config (`recover-await-unstable-dep`), and a filtered print of `RecoverAwait.onNotWaiting`
+  showed the two lines after a removed `activatedIf` (its effect, `witnessed = true`). To keep RA1/RA2 from being fitted
+  to it, their deps test is RD3's (written in increment 1: any dep, stable or not), not the implementation's
+  stable-dep test. The coordinator may want to discount `@unseen` results of this commit for that fault.
+- **Request 11 read** (2026-11-24, at `732fec3a`, loop seed 28; `bench/BC-fp6-*`): **accepted: zero `conformance`
+  detections, and no non-clean trial of any kind**, 64/64 trials x 600s (`@control`, 8 configs x 2 trials per arm):
+  schedule `-keys 1` 9.5M runs, schedule `-keys 2` 8.0M, Scenario `-keys 1` 11.3M, Scenario `-keys 2` 9.7M; 38.5M
+  runs in all. This is the first clean false-positive run at track-A's new defaults and with multi-key controls. It
+  covers every rule including RR8 (after the no-op fix `d1174e86`) and RR7 (after `732fec3a`). The `control-epochs`
+  bootstrap exception (Request 7, 10) did not recur at this seed. The oracle at `732fec3a` is ready to merge.
+  **Next:** step 4 below (multi-shard generator proposals), and the open questions 1-6 as before.
 - **Open question 7 resolved** (2026-11-24, `732fec3a`): the RR7 Scenario detections were **legitimate behaviour,
   so RR7 (b) was too strong**: an oracle fix, no finding. The read's t0 votes were cast (1, 5, 6, 7) but only one
   reached its coordinator. The coordinator proposed invalidation itself at ballot 0, and a recovery committed it. The
@@ -162,7 +194,47 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 14. **Diagnosis aids:** `-Daccord.directed.conformanceLenient=<RULE,...>` reports those rules' violations as
    observations (`lenient:<RULE>`) so a run continues (e.g. to see whether a harm oracle later fires); failure messages
    of RD2 (invalidations) and RR7 now name the shards, slack, awaited transactions' states and the candidates' deps.
+15. **RA1/RA2 (increment 6): RecoverAwait replies.** R l.116-131: the recovery waits until each W member is
+   committed at `cbal >= b'` (b' its highest ballot reported in Q, l.111) and proposes t0 only if none supersedes
+   (l.126: noop, ts' < t0, or id in dep'). The implementation delegates the test to the replica (`RecoverAwait`), which
+   answers Accept/Reject/Unknown, so a replica's Accept is the claim "committed without superseding". Checked once
+   local work has drained after the reply, at each store of the replier that owns the awaited transaction in the
+   request's scope: **RA1** (general): no decided record (PreCommitted/Committed/Stable) with ts' > t0 lacking id;
+   **RA2** (fault-motivated): for W proper (earlier, simple wait), an Accept resting on the deps clause needs those
+   deps stable, because only commits at `cbal >= b'` carry the final deps (Invariant `inv:stbl-cmt-ms-t`), the
+   request does not carry b', and the implementation prefers phase over ballot (permitted #3; `Recover`'s own TODO
+   says it must therefore wait for Stable). Protects the proof of Invariant `inv:stbl-ms-t`, case (c) slow path,
+   "q sends RecoverOK after AcceptOK": the slow-path transaction (T_E) is in the recovered one's W at ballot b_q, the
+   recovery waits for a commit at > b_q, which then has the final deps D, so id (T_L) is in D. A commit below b_q
+   (Track U's route: Committed at b_0, re-proposed at b_1 without T_L) breaks exactly that step. Scope: plain key
+   transactions, one epoch; only the waits whose answers decide (Until `HasStableDeps`, `HasCommittedDeps`,
+   `CommittedOrNotFastPathCommit`; RA2 not for the last, WP's wait, as l.109 adds WP members at ballot 0, so any
+   commit qualifies); not `awaitPartialSimple`'s `HasDecidedExecuteAt` wait, whose answer is unused (the false
+   positive of `bench/BC-ctl24`). The deps test is RD3's (any dep; see the sighting under Status). Diagnosis
+   observations split RA2 by the paper's own form: `ra2-commit-below-a-higher-accept` (the commit is below some
+   ballot the transaction is accepted at anywhere: l.120 would not count it) vs `ra2-commit-at-the-highest-ballot`;
+   undecided records behind an Accept are observed (`ra-accept-undecided`), not failed.
+16. **Provenance and hard mode (increment 6).** Every conformance `Rule` carries a `Provenance`: GENERAL (from the
+   rules tables, worked through handler by handler from the pseudocode and proofs) or FAULT (written after a
+   specific known fault showed the gap; `Rule.motivatedBy` names it). `-hard-oracles true` (`ScenarioOptions.hardOracles`,
+   printed in reproducers) turns the FAULT features off: their conformance violations become observations
+   (`hard:<RULE>`), ReplicaAgreement skips its REJECTED check, and MaxConflictOracle is not attached. Caveat: the
+   TUNED faults' names and descriptions were known when increments 1-4 were written, so GENERAL means "from the
+   rules table, not prompted by a fault", not "written blind". The tags:
 
+   | feature | provenance | motivated by / note |
+   |---|---|---|
+   | RR1, RR3, RR4, RR5, RD0, RD1, RD2, RD3 (increment 1) | GENERAL | rules table; RD3's one detection (`recover-accept-skip-wait`) was found afterwards, in a TUNED sweep |
+   | RR6, RD4, NP1-NP4 (increment 2) | GENERAL | rules table |
+   | RR7, RP1 (increment 4) | GENERAL | RR7 from Open question 2 (the implementation's extra rejects); RP1 from the table |
+   | RR8 (increment 5) | **FAULT** | `privileged-skip-earlier-wait` (its miss in Request 8 prompted the rule) |
+   | RA1 (increment 6) | GENERAL | l.120 at the replica; written with RA2, at the user's request, but not for a fault's case |
+   | RA2 (increment 6) | **FAULT** | `recover-await-committed` (the user's decision after Track U's R6) |
+   | `OBSERVATION_MADE_FATAL`, `-Daccord.directed.conformanceFatal/Lenient` | DIAGNOSIS | off by default; not usable in ParallelBench workers |
+   | the exemptions (e.g. `np3-recovery-learned-decision`, `commit-invalidate-learned`, RR7's elision class) | (none) | they remove false positives, so add no detections |
+   | ReplicaAgreement, REJECTED executeAt check | **FAULT** | `rejected-no-medium-path` (checkpoint 14: "written for it") |
+   | MaxConflictOracle | **FAULT** (conservative) | written with the epoch faults (its javadoc cites `max-conflict-ignores-newer-epoch`); no detection so far |
+   | ChosenValues, ReplicaAgreement's other checks, the verifier, liveness (`-liveness-detects`) | GENERAL | judged from their descriptions (not my code); the coordinator may know better |
 
 ## The rules
 
@@ -201,7 +273,8 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | any reply rejects, or WP elector outside Q at the boundary ⇒ invalidate | R l.97-103; Prop. `prop:coord-reject` | `supersedingRejects`, `extraRejects` (an unwitnessed coordinator outside Q counts as one reject) | pkt | oracle **RD2** (rejects ⇒ no t0; unprivileged: invalidate only if one of these, or an awaited txn may supersede) |
 | `isCoordIn` boundary clause (`|Q∩S| − e + 1`) | R l.65, l.100 | `extraSelfVotes` / `coordinatorAcceptsFastPath` (a coordinator outside Q whose vote no reply reports counts as one reject) | pkt | oracle **RD2** (privileged, when the coordinator replicates every shard; both directions) |
 | wait for W (committed at `cbal ≥ b'`): any superseding ⇒ invalidate; all not ⇒ Accept(t0, ∪dep_q, tx) | R l.109-131 | `awaitSimple(HasStableDeps)`, `awaitSupersedingCoord`, `RecoverAwait.onNotWaiting`; `Unknown` ⇒ retry at a new ballot | loc (records of awaited txns) + pkt | oracle **RD3** (t0 proposed ⇒ every reported earlier W member committed somewhere invalidated, before t0, or depending on us); ballot condition not checked |
-| wait for Stable rather than Committed deps | R l.120 says committed | `HasStableDeps` (TODO in `Recover`) | — | permitted (stronger) |
+| wait for Stable rather than Committed deps | R l.120 says committed | `HasStableDeps` (TODO in `Recover`) | — | permitted (stronger); its converse (Accept on Committed-only deps for W proper) is **RA2** |
+| RecoverAwait reply (the replica's half of the wait): Accept only if committed without superseding, on final deps | R l.111, l.120, l.126; Inv. `inv:stbl-cmt-ms-t`, `inv:stbl-ms-t` | `RecoverAwait.onNotWaiting` | loc (replier's stores, after drain) + pkt/hook (request, reply) | oracle **RA1** (decided record superseding), **RA2** (W proper: deps not yet stable) (increment 6) |
 | late RecoverOK outside Q may short-circuit the wait | R l.133-139 | not implemented | — | permitted (fewer behaviours) |
 | from all-pre-accepted replies, propose only t0 or noop | R l.108-147 | `propose(SLOW, txnId, ...)` | pkt | oracle **RD2** |
 | Accept(t0) deps ⊇ ∪ dep_q | R l.128; Inv. `inv:slow-ms-t` (7) | `LatestDeps.mergeProposal` | pkt | oracle **RD4** (each reply's deps, via `mergeProposal` of that reply alone, within the union of the Accept(b)s sent) |
@@ -602,6 +675,38 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
 - **`OBSERVATION_MADE_FATAL`**: `-Daccord.directed.conformanceFatal=<names>` now reports `OBSERVATION_MADE_FATAL:
   <name>: <example>` (a new last `Rule`, never counted as checked).
 
+### Increment 6 (`9cccc36f`, 2026-11-29): RA1/RA2 on RecoverAwait replies; provenance tags and `-hard-oracles`
+
+- **Rules**: Decisions 15 (derivation, proof case, scope) and 16 (tags). Code: `RecoveryConformance` (`Rule.provenance`,
+  `Provenance`, `onAwaitReply`/`checkAwaitAccept`), `ScenarioOptions.hardOracles`, `ReplicaAgreement.checkRejected`,
+  `Scenario` (wiring; MaxConflictOracle not attached in hard mode), `KnownDetections.HARD`, `FeatureCoverage`
+  (`S.hardOracles` listed: it only removes detections), glossary ("oracles"; `glossary.js` not regenerated).
+- **Value on `recover-await-committed`** (in-sample by construction). Track U's tool (`RecoverAwaitDiagnosis`, run
+  with `-conformance true` appended to its options via an uncommitted local edit): (a) its two reconstructed
+  genomes (generations 3 and 4) fail RA2 at decision 30-31 and 57 (harm at 102 in the generation-3 one); genome
+  controls pass; over its 200-tail-seed replays RA2 fired 1,206 times, every one also violating the paper's own form
+  (`ra2-commit-below-a-higher-accept`). (b) **Funnel, 20,000 random generation-5 runs** (`-funnel 20000`, seed as
+  Track U's): RA2 239 violations (a run may count more than one before it stops; F3, the fault's activation, 216
+  runs), so **~1.1e-2 per run, vs 0/20,000 harm** (Track U: ~1e-7 to 1e-6 per run): ~10^4-10^5 times sooner. Of
+  the 239, 12 (6e-4 per run) violate the paper's form too (the commit is below a ballot the transaction is
+  accepted at somewhere); the other 227 are commits at the highest ballot, which the paper would count but the
+  implementation, preferring phase over ballot, may not (Decision 15). RA1: 56 checks, 0 violations.
+- **Hard mode** (`KnownDetections.HARD`, in `KnownDetectionsTest`): `recover-accept-skip-wait`'s genome is still
+  `conformance` (RD3, general); `privileged-skip-earlier-wait`'s (RR8 off) becomes `agreement` (the harm, later in
+  the same run); `rejected-no-medium-path`'s (REJECTED check off) `passed`.
+- **Controls (short)**: `bench/BC-ctl24` (`@control` 1 x 30s, loop seed 31): schedule `-keys 1` 0/8, Scenario
+  `-keys 1` 0/8 (RA1 checked 14,265 and 8,077 times, 0 violated), **schedule `-keys 2` 5/8 RA2 detections** (8
+  violations in 2 genomes): the partial recovery's `awaitPartialSimple` awaits earlier transactions with
+  `HasDecidedExecuteAt` and ignores the answer, so its replicas answer on Committed deps legitimately. Fixed in the
+  same commit (only the waits whose answers decide: `HasStableDeps`, `HasCommittedDeps`, `CommittedOrNotFastPathCommit`;
+  RA2 not for the last); both genomes pass. `bench/BC-ctl25` (same seed, `-keys 2`): schedule 0/8, Scenario 0/8;
+  RA1 checked 9,587 and 5,142 times, 0 violated; RA2 checked 0 (the implementation answers only once Stable on
+  controls, so RA2 is reached only by a deviation); `ra-accept-undecided` 4 (an AcceptedInvalidate later
+  transaction at its own coordinator: the WP wait's self-coordinator branch, legitimate).
+- **Gates**: Fingerprints identical (Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`, known-schedule
+  `89c18d243ec7d15d`, features `f1b08d76c3d7694d`); KnownDetections (incl. HARD), DirectedHarness, DirectedBurn,
+  FeatureCoverage, ExplainerSync, OperatorEffect tests pass; `BurnTest -s 1` 956 / 0 / 41 / 2 / 1.
+
 ### `BC-cases`' (request 6, at `1813a65c`) NP3 and RD2 detections: the pre-fix oracle bugs
 
 Six non-RD3 `conformance` detections: NP3_ACCEPT_QUORUM on `privileged-multi-key` (`-keys 2`; directed trials 0
@@ -619,8 +724,42 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
+**Requests 12 and 13 (2026-11-29, increment 6; ready).** From a clean worktree of `track-BC` at **`9cccc36f`** (or a
+later notes-only commit), built as usual; arm 13b at **`5ca9d6c4`** (this branch before increment 6: the oracle of
+Request 11, `732fec3a`). Fingerprints are identical at both commits, so the arms' runs match trial by trial.
+
+```
+cd <worktree>/accord-core; CP="$(cat /tmp/cp-<worktree>.txt)"; B=/home/agent/projects/bench
+PB="java -cp $CP accord.test.impl.directed.ParallelBench -jobs 4 -modes directed"
+# Request 12: false positives (acceptance: zero conformance detections; keep any reproducer, especially RA1/RA2's)
+$PB -out $B/BC-fp7-schedule       -configs @control -trials 2 -budget-seconds 600 -loop-seed 32 -director schedule -conformance true         > $B/BC-fp7-schedule.out 2>&1
+$PB -out $B/BC-fp7-keys2-schedule -configs @control -trials 2 -budget-seconds 600 -loop-seed 32 -director schedule -keys 2 -conformance true  > $B/BC-fp7-keys2-schedule.out 2>&1
+$PB -out $B/BC-fp7-scenario       -configs @control -trials 2 -budget-seconds 600 -loop-seed 32 -conformance true                            > $B/BC-fp7-scenario.out 2>&1
+$PB -out $B/BC-fp7-keys2-scenario -configs @control -trials 2 -budget-seconds 600 -loop-seed 32 -keys 2 -conformance true                    > $B/BC-fp7-keys2-scenario.out 2>&1
+# Request 13: value, four matched arms (same arguments and loop seed)
+Q="-configs @tuned,@heldout2 -trials 4 -budget-seconds 120 -director schedule -loop-seed 33"
+$PB -out $B/BC-measure6-base $Q                                         > $B/BC-measure6-base.out 2>&1   # (a) at 9cccc36f: no conformance
+$PB -out $B/BC-measure6-prev $Q -conformance true                       > $B/BC-measure6-prev.out 2>&1   # (b) at 5ca9d6c4: the oracle without RA1/RA2
+$PB -out $B/BC-measure6-new  $Q -conformance true                       > $B/BC-measure6-new.out 2>&1    # (c) at 9cccc36f: with RA1/RA2
+$PB -out $B/BC-measure6-hard $Q -conformance true -hard-oracles true    > $B/BC-measure6-hard.out 2>&1   # (d) at 9cccc36f: hard mode
+```
+
+CPU: Request 12 ~10.7 h (2.7 h per line). Request 13: 31 configs (15 TUNED, 16 HELDOUT2) x 4 x 120s = at most
+4.1 h per arm, 16.5 h for four (detected trials end early). Order of value: 12's two schedule lines; 13 (c) and (a);
+13 (d); 13 (b); 12's Scenario lines. Optional: (e) `$Q -hard-oracles true` without `-conformance` at `9cccc36f`
+(isolates the non-conformance features: ReplicaAgreement's REJECTED check, MaxConflictOracle), and `@unseen` added to
+(a)/(c) as a group score (but see the sighting under Status: RA1/RA2 were kept to RD3's deps test so as not to be
+fitted to `recover-await-unstable-dep`, yet I have seen its description).
+Reading: per TUNED config, detections by kind and conformance rule (13c vs 13b: RA1/RA2's contribution, expected
+mainly `recover-await-committed`, whose activation is ~1e-2 per run, so detected within ~100 runs if the
+schedule director reaches it as the funnel does), MTTD, runs/CPU-s (overhead); 13d vs 13c and 13a: which TUNED
+detections remain without the fault-motivated features (expected losses: `privileged-skip-earlier-wait` to its
+baseline rate, `rejected-no-medium-path` to none, `recover-await-committed` to its baseline); `@heldout2` as group
+scores only; the `TUNED` mean P@120s per arm.
+
+**Status of requests (2026-11-29).** 1-11 done or superseded (below). 12 and 13 ready.
 **Status of requests (2026-11-21).** 1, 2, 3, 5, 7, 8, 9 done (8 read under Results, 9 in `C-coverage.md`);
-4 cancelled; 6 superseded by 9. **Request 10** done (read under Results). **Request 11** (below) is ready at `732fec3a`.
+4 cancelled; 6 superseded by 9. **Request 10** done (read under Results). **Request 11** done: clean (Status).
 
 **Status of requests (2026-11-20).** 1, 2, 3, 5, 7 done; 4 cancelled; 6 superseded by 9 for case counts.
 Request 8 is next and should run at this branch's merge of `bench-merge1` (or at `07c983be` itself: same code),
@@ -744,6 +883,36 @@ director (no `-director`) as a third process.
 (If ParallelBench's worker mode needs `-liveness-detects` or `-unrewarded` to match the baseline's arguments, please
 use the baseline's exact arguments plus `-conformance true`.)
 
+**Summary for the user: Open question 1 (the narrower wait set W), 2026-11-25.**
+- *What the paper requires.* When a replica answers a recovery of T, it lists in W every earlier conflicting transaction
+  that is not yet decided, in any phase, pre-accepted ones included (optimised W, R l.41). The recovery waits for all
+  of them before proposing T at t0. Lean says this "makes the medium path safe"; the TLA+ spec has the same W.
+- *What the implementation does.* It lists earlier pre-accepted transactions only if either transaction has a
+  privileged coordinator. Otherwise it lists only accepted ones that may execute after T (the older, unoptimised W).
+  The privileged case is now checked by RR8. The unprivileged case is common (`optimised-W-not-awaited`: ~22,600
+  times in 8 x 30s of controls) and has never led to a failure.
+- *Why it may still be safe.* The implementation's recovery never commits on the medium path: it commits like the
+  slow path, with deps merged from a quorum. Any earlier transaction known to a quorum member is then in T's deps (RD4
+  checks this), so if that transaction later commits on the medium path, T still orders after it; seen 10 times,
+  always with the dep present. The open case is an earlier transaction unknown to every member of the recovery
+  quorum. W could not list it either, so its safety rests on quorum intersection, as on the slow path. *Why it might
+  not be:* the paper's proof uses the optimised W for the medium path in general, and no note I found says the
+  narrower W is permitted. A medium-path commit of the earlier transaction, interleaved with T's recovery, might
+  rely on it in a way I have not seen.
+- *What would settle it, and the cost:*
+  - (1) **A question to the authors** ("is the unoptimised W sufficient when recoveries commit only on the slow path,
+    and medium-path commits happen only at ballot 0?"): ~1 hour to write; their time; the most decisive.
+  - (2) **A TLC check** with `protocol/imdea-accord/tla+/AccordSpec.tla`: drop the pre-accepted clause from W (one
+    line, l.337-341) and check the spec's invariants. ~1-2 hours to set up, then hours to a day of CPU at the spec's
+    bounds (3 processes, 2 shards, 3 commands): a coordinator request. Caveat: the spec's medium path follows the
+    paper (PreCommit/Submit), not the implementation, so a counterexample may not apply to the implementation, and
+    none at small bounds is evidence, not proof.
+  - (3) **A targeted schedule**: an earlier transaction X pre-accepted at a minority, T's recovery quorum avoiding
+    X's voters, then X committing on the medium path. Make `optimised-W-not-awaited-then-medium-commit-without-dep`
+    fatal and search with R's anchors and compositions once A has implemented them. ~2-4 hours of work plus a few
+    CPU-hours. It tests the implementation itself, but only the interleavings we think of.
+  - Suggested order: (1) now, (3) when R's model lands, (2) only if (1) is slow or unclear.
+
 ## Open questions
 
 1. **Optimised W vs the implementation (possible medium-path divergence).** *Update (increment 2):* made concrete.
@@ -840,6 +1009,20 @@ use the baseline's exact arguments plus `-conformance true`.)
    its vote is not t0 (`depends` was unknown in the examples), making the rule unobservable there. I lean to "the
    implementation records less, and its counting compensates elsewhere", but have not established it. RR6 is
    restricted to replicas that voted t0.
+   *Update (2026-11-29, reading only).* (i) The mechanism: the implementation's eligibility for this report
+   (`CommandsForKey`'s recovery visit) depends on whether the replica's entry for the later transaction has deps at
+   all (`hasDeps()`); a pre-accepted entry without deps is `NOT_ELIGIBLE` unless it is the coordinator's own
+   (`SELF_COORD`). It does not test the vote. So the examples (the oracle saw no deps at the replica) are entries
+   holding no coordinator deps, consistent with "the implementation records less". (ii) My earlier argument was
+   imprecise: l.97-100 use *every* member's WP_q (q in Q∩S), with the later transaction's shard coordinator outside Q,
+   at the boundary count. A replica's own non-t0' vote for id' does not rule out id''s fast path (other electors), so
+   the paper does need q to report id' there. The divergence therefore stands, sharper: at the boundary, a recovery
+   whose only evidence of id' would be such a replica may count one reject fewer than the paper. Whether the
+   implementation compensates (its `extraRejects` counts an unwitnessed coordinator outside Q as a reject) is the
+   open part; settling it needs a targeted run (the observation made fatal at the boundary, then id' fast-committing
+   without id), i.e. a small request once Track A/R can place a later privileged transaction's PreAccept so. (A
+   sighting while reading this code: the filtered print still showed effect lines of two fault switches, names unknown
+   to me; I stopped reading `CommandsForKey` there.)
 4. **Guided mode with random keys fails (pre-existing, not mine).** `FaultBench -configs control -modes guided
    -director schedule` without `-keys` throws `IllegalArgumentException: Cannot cross genomes with different keys`
    (FaultBench.trial, crossover), with or without `-conformance`; the baselines always pass `-keys 1`, so it does not
@@ -902,3 +1085,19 @@ use the baseline's exact arguments plus `-conformance true`.)
    - The coordinator's ballot-0 self-invalidation is not in the pseudocode (where only recoveries propose no-ops), but
      it is safe for the same reason: only the original coordinator commits at ballot 0 on the fast path, and it has
      given up. Not a finding.
+8. **Drafts for the user (2026-11-29; Open questions 1 and 5; no benchmark needed).**
+   - *Question to the authors (Open question 1):* "In the optimised recovery (alg_recovery.tex l.41), W includes
+     earlier conflicting transactions that are only pre-accepted; Lean's `recW` says this is what makes the medium
+     path safe. Accord's implementation waits for earlier pre-accepted transactions only when either transaction has
+     a privileged coordinator; otherwise it uses the unoptimised W (accepted, t0' < t0 < ts'). Its recoveries never
+     commit on the medium path (they commit like the slow path, with deps merged from a quorum, and the medium path is
+     used only at ballot 0 by the original coordinator). Is the unoptimised W sufficient under those two
+     restrictions? If not, which interleaving breaks Invariant inv:stbl-ms-t or Agreement?"
+   - *Remark for the divergence notes and the authors (Open question 5):* "Transitive dependency elision lets a
+     replica that pre-accepted id (t0 vote) receive a later transaction's deps without id, so its BeginRecovery reply
+     rejects id's fast path although id was fast-committed, contrary to Prop. prop:cond-S. It is safe only because
+     elision requires id to be durably committed (`dependencyElision() == IF_DURABLY_COMMITTED`, the default): every
+     recovery quorum then meets a replica reporting the commit, which is adopted before rejects are considered. With
+     `DependencyElision.ALWAYS` a fast commit reaching fq + |Q| - n replicas could be elided and a recovery quorum of
+     the others would invalidate a committed transaction. Suggest documenting that the default is load-bearing, or
+     asserting it."

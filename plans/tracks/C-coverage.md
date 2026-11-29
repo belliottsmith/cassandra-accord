@@ -4,6 +4,28 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `B-r
 
 ## Status
 
+- **2026-11-29 (B increment 6):** a proof case not in the enumeration yet: Invariant `inv:stbl-ms-t`'s proof, case
+  (c) slow path, "q sends RecoverOK after AcceptOK" (proof.tex l.473-499): the recovery of id' waits for the slow-path
+  transaction id, reported in W at ballot b_q, to commit at a ballot > b_q, whose deps are then final. RA2 (B-rules.md
+  Decision 15) checks the implementation's side of it; its diagnosis observations count the sub-case where the
+  commit is below a higher accept (`ra2-commit-below-a-higher-accept`, ~6e-4 per run with `recover-await-committed`,
+  0 on controls, where RA2 is never reached). **Counted since `06159f72`** (enumeration rows C-stbl-c, -b, -bc;
+  `RecoveryConformance.stableDepsCases`, at RD3's check of each t0 proposal after a wait). Short controls
+  (`bench/BC-ctl26`, `@control` 1 x 30s, loop seed 34, `-conformance true`; 0 detections in all 24 trials):
+
+  | arm | C-rec-8a | C-stbl-c | C-stbl-c-b | C-stbl-c-bc |
+  |---|---|---|---|---|
+  | schedule `-keys 1` | 3,757 | 1,810 | 1,669 | 429 |
+  | schedule `-keys 2` | 2,074 | 1,419 | 1,329 | 314 |
+  | Scenario `-keys 1` | 3,644 | 2,433 | 931 | 394 |
+
+  So the case is not rare: about half of the t0 proposals after a wait rest on the dep clause, and the boundary
+  shape (a commit below a higher ballot of the awaited transaction, read at the decision) is reached ~300-430 times
+  per 4 CPU-minutes on controls. The implementation is correct there because it waits for Stable (RA2 never reached
+  on controls). Caveat: -bc is a superset of the harmful shape (it does not require the lower commit's deps to differ
+  from the final ones, e.g. a Stable record at b_0 re-committed unchanged at b_1 counts). So Track U's rarity of
+  `recover-await-committed`'s harm is not that the case is unreached; it is the further conditions after it (U R6
+  steps 5-7: the re-proposal's deps lacking T_L, and the awaiting replica still holding the stale commit).
 - **Request 9 read** (`bench/BC-cases2`, at `07c983be`, 2026-11-21; Results, "Request 9"): case counts per mode
   (schedule director directed and guided, and Scenario directed; `@control,@tuned`, 1 x 120s each). Rarest by
   rate: C-rec-8c, C-rec-8b, C-rec-9, C-rec-6b (thousands per CPU-hour at most, outside guided); **C-rr-4a never
@@ -58,6 +80,9 @@ Q∩S not reporting a t0 vote (plus the WP extra).
 | C-rec-8c | wait inconclusive ⇒ retry at a new ballot (implementation only) | pkt (new BeginRecovery) | `RECOVER_AWAITED_UNKNOWN_RETRY` |
 | C-rec-8d | late RecoverOK outside Q decides (l.133-139) | — | not implemented (permitted) |
 | C-rec-9 | awaited via WP of a privileged coordinator's own reply (W_all's `(id', 0)` term, l.109) | replies | `RECOVER_AWAIT_COORD_REJECTS`, `RECOVER_RELIES_ON_COORD_VOTE` |
+| C-stbl-c | C-rec-8a, and some awaited earlier transaction executes after t0, so t0 rests on l.126's dep clause (proof of Inv. `inv:stbl-ms-t`, case (c) slow path) | replies + awaited records at the decision | none (new, `RecoveryConformance.stableDepsCases`) |
+| C-stbl-c-b | C-stbl-c, and that transaction was itself accepted at a ballot > 0 (b_q may exceed its first commit's ballot) | as above | none (new) |
+| C-stbl-c-bc | C-stbl-c-b, and a replica holds a commit of it below the highest ballot it is accepted or committed at (the boundary RA2 guards: only a commit at cbal >= b_q carries the final deps) | as above | none (new) |
 
 ### BeginRecovery reply (R l.20-53)
 
@@ -204,6 +229,43 @@ already impossible by counting.
 Earlier: all minimum-size intersections are common, except C-qi-3, which these runs cannot reach: the short control runs
 use full electorates (no `-electorates`). Request 6's configuration (`-electorates 0.7`) will count it. Open
 question answered: the cases are measured against the ground truth (votes cast), as the proofs reason.
+
+### C-rr-4a's three multi-shard mechanisms against R's delivery model (for Tracks R and A; 2026-11-25)
+
+Checked against `track-R:plans/tracks/R-interleaving.md` (sections 2.4, 3.1, 4.4, 4.7). The target state (above):
+an earlier multi-shard T', committed in one shard and only accepted in the other, is re-proposed by a recovery
+with commit-round deps. A later conflicting T, still pre-accepted at a replica R that holds the re-proposal, is
+then recovered with R in its quorum.
+
+1. **Per-shard delivery of a decision: expressed.** Per-shard cuts and fates (4.7, as today) plus per-shard levels
+   with `perShardChance`. For example, T'/CM#0's catch-up drawn QUORUM in shard A and NONE in shard B leaves T' decided
+   in one shard only. One caveat: without `perShardChance`, later shards reuse shard 0's draw, so this split needs
+   that chance to be nonzero in the default weights (section 10).
+2. **A recovery quorum that straddles the decision: expressed.** These are the composition levels ONE and QUORUM-1
+   (2.4, "a recovery straddling a decision"), which are per shard (4.7), and cut ranks over `DECIDED(X)` /
+   `WITNESS(P)` (3.1). An anchor naming a shard (`T'/CM#0:del:QUORUM:0`, 4.4/4.7, already motivated by C-rr-4a)
+   starts T''s recovery once shard 0 has the decision and shard 1 does not. Mechanisms 1 and 2 together give
+   conditions (2)-(3) of C-rr-4a by construction, rather than by chance.
+3. **A recovery of a later transaction aimed at the re-proposal: lacking, in two places.**
+   - (a) *Anchor.* 4.4 anchors recoveries on their own transaction's rounds ("X's rounds"), and coordinators of Y on
+     another transaction's rounds. It has no recovery of X anchored on Y's *recovery* rounds (e.g. T's recovery
+     on `T'.R1/AC#0:del:ONE`). The key syntax already names such rounds, so this is a matter of the start gene's
+     allowed targets.
+   - (b) *Cut role.* The predicates of 3.1 give knowledge of X (`VOTED`, `ACCEPTED`, `DECIDED`) but of Y only `VOTED(Y)`
+     and `ORDER`. T's recovery cut wants "holds Y accepted by Y's recovery, and X still undecided": either
+     `ACCEPTED(Y, latest)`, or `WITNESS(P)` with P = Y's recovery Accept if P may be a round of another
+     transaction. Please state whether P in `WITNESS(P)` and in compositions ranges over other transactions' rounds
+     ("all pairs" in 2.4 suggests yes). If so, (b) needs only a default role `WITNESS(Y.R/AC) & VOTED(X) &
+     !DECIDED(X)`.
+   - Both are general (a recovery overlapping another transaction's re-proposal at chosen protocol points). Neither is
+     specific to any fault.
+4. **Not delivery, but needed:** multi-shard workloads (condition (1)), now in the mix via `-keys 2`. Also the
+   timestamp order t0' < t0 < ts' (T' starts before T, but is accepted after a conflict later than T). R's
+   coordinator anchors for Y (`T0/PA#0:del:ONE`) can produce that order; the default weights decide how often.
+
+Measure: C-rr-4a per CPU-hour (it is counted by `-conformance true`; the example names the earlier transaction), at
+`-keys 2`. The baseline is 7-10 per 30s on `control` with the schedule director (`bench/BC-rr4a`), and 0 at `-keys 1`
+by construction.
 
 ### Why C-rr-4a is unreached (2026-11-21; short checks in `bench/BC-rr4a`)
 

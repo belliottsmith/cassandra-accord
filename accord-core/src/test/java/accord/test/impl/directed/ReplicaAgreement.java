@@ -56,6 +56,13 @@ import static accord.primitives.Timestamp.Flag.REJECTED;
  */
 public class ReplicaAgreement implements Oracle
 {
+    /**
+     * whether to fail a transaction decided at an executeAt flagged REJECTED; fault-motivated (written for
+     * rejected-no-medium-path, checkpoint 14), so off with {@link ScenarioOptions#hardOracles} (see
+     * {@link RecoveryConformance.Provenance}); every other check here is general
+     */
+    boolean checkRejected = true;
+
     static class Decision
     {
         final Node.Id node;
@@ -127,7 +134,7 @@ public class ReplicaAgreement implements Oracle
             else if (command.known().isExecuteAtKnown())
             {
                 // a REJECTED vote may be ignored only by the fast and medium paths, which decide txnId
-                if (command.executeAt().is(REJECTED))
+                if (checkRejected && command.executeAt().is(REJECTED))
                     throw new Disagreement(txnId + " is decided to execute at " + command.executeAt() + ", which is flagged REJECTED, at " + decision);
                 Decision prev = executes.putIfAbsent(txnId, decision);
                 if (prev != null && !prev.command.executeAt().equals(command.executeAt()))

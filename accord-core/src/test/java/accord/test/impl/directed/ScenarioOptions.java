@@ -133,6 +133,12 @@ public class ScenarioOptions
     public boolean conformance;
     /** with {@link #conformance}, whether runs report the proof cases they reach as features (CASE:<name>, for guided search; plans/tracks/C-coverage.md) */
     public boolean caseFeatures;
+    /**
+     * "hard" oracles (the user, 2026-11-29): turn off the oracle features motivated by specific known faults (tagged
+     * {@link RecoveryConformance.Provenance#FAULT}: RR8, RA2; ReplicaAgreement's REJECTED executeAt check; MaxConflictOracle),
+     * so that benchmarks can confirm which faults are found without tuned oracle assistance (plans/tracks/B-rules.md)
+     */
+    public boolean hardOracles;
 
     /** for the schedule director, the chance a run draws the parameters of its schedule (see {@link accord.test.impl.directed.schedule.Meta}) */
     public float scheduleMetaChance = SCHEDULE_DEFAULTS.metaChance;
@@ -246,6 +252,7 @@ public class ScenarioOptions
             case "-arrival-features": arrivalFeatures = Boolean.parseBoolean(value); break;
             case "-conformance": conformance = Boolean.parseBoolean(value); break;
             case "-case-features": caseFeatures = Boolean.parseBoolean(value); break;
+            case "-hard-oracles": hardOracles = Boolean.parseBoolean(value); break;
             case "-schedule-meta": scheduleMetaChance = Float.parseFloat(value); break;
             case "-schedule-cross-recoveries": scheduleCrossRecoveryChance = Float.parseFloat(value); break;
             case "-schedule-progress-log": scheduleProgressLogChance = Float.parseFloat(value); break;
@@ -384,6 +391,7 @@ public class ScenarioOptions
         if (arrivalFeatures) sb.append(" -arrival-features true");
         if (conformance) sb.append(" -conformance true");
         if (caseFeatures) sb.append(" -case-features true");
+        if (hardOracles) sb.append(" -hard-oracles true");
         // (the schedule director's: its generation, then only what differs from its defaults, R-simplify.md P7)
         boolean schedule = director == DirectorKind.SCHEDULE;
         if (schedule) sb.append(" -schedule-defaults ").append(accord.test.impl.directed.schedule.Schedule.GENERATION);

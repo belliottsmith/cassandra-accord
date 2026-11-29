@@ -501,10 +501,17 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
         {
             conformance = new RecoveryConformance(model, simulation.network(), simulation.nodes(), this::topology, topologies::size, stats);
             conformance.caseFeatures = genome.options.caseFeatures;
+            conformance.hard = genome.options.hardOracles;
             simulation.addOracle(conformance);
             ListAgent.testLocalDeliveries = conformance;
         }
-        if (genome.epochChange != null)
+        if (genome.options.hardOracles)
+        {
+            for (Oracle oracle : simulation.oracles)
+                if (oracle instanceof ReplicaAgreement) ((ReplicaAgreement) oracle).checkRejected = false;
+        }
+        // (fault-motivated: written for the epoch faults, so off with -hard-oracles; see RecoveryConformance.Provenance)
+        if (genome.epochChange != null && !genome.options.hardOracles)
         {
             maxConflicts = new MaxConflictOracle(simulation.nodes(), EpochChanges.keys(genome.keyCount), topologies::values, simulation::calls);
             maxConflicts.start();
