@@ -1373,6 +1373,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   discount @unseen for that fault at this commit (to the user). **Queue 43** (-jobs 3): Requests 12 (false positives,
   gate) and 13 (value: new/base/hard/prev arms, @tuned+@heldout2, 4 x 120s, seed 33). BC resumed on C-stbl-c (small).
 
+- **10:25, A R35 (track-A `401f3925`, merged `070fb7f7`; options off; features `cacf02353e4d7f61`, other lines
+  identical; seven tests pass on the main tree)**: today's late delivery written up (one fate per late part, 0.7/0.15/
+  0.15, released in blocks by later rounds' catch-up/composition/superseded/liveness rules); `late=SEQUENCE` (0-2
+  further cuts to rising levels then the rest with the round's fate, each segment at a slot uniform over the events left,
+  horizon 10 events per planned flow) and `placeCoord=LOW`. Screen (`bench/A-late`, 1,500 control runs per arm, keys 1
+  and 2): placement passes (recoveries at X's coordinator 21% -> 1.2%); SEQUENCE with rest fates 0.45/0.3/0.25 keeps
+  narrow PreAccepts narrow after 4 events 92% vs ~60% (8 events 85% vs ~33%), Q6 -7%, both orders +12 points, but fails
+  runs/s (-20%), tail releases (+7.5 points) and the 60% own-slot mark (55%). **Queue 44** (SP arm: sequence +
+  placement + 0.45/0.3/0.25, -jobs 2) and **queue 45** (P arm: placement, -jobs 3, after queue 43): controls, quick, hard
+  seed 81 vs A34-hard, @unseen, @heldout2 (~30 CPU-h each). The user to decide both defaults after.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
