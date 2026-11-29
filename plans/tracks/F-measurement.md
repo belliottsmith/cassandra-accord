@@ -1408,6 +1408,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   2 -> 0, privileged-skip-earlier-wait 4 -> 6, committed-no-wait 1 -> 2, discard 8 -> 7, recover-await-committed 0 -> 0;
   runs per CPU-s 621 vs 913 (-32%, more than the screen's -20%). Neutral to slightly worse so far; @unseen, @heldout2 next.
 
+- **19:06, queue 43 done; BC increment 6 merged (`def53b55`)**: Request 12's Scenario lines: no conformance
+  detections; 6 over-budget trials, all in control-epochs / privileged-epochs-fixed (as in BC-fp5/fp6: the Scenario
+  director's epochs configs, pre-existing). Gates on the main tree: four Fingerprint lines identical, seven tests pass,
+  held-out 4/4 `f53cf6b2fea46480`, 22/22 `76f4fe8d50a3b2b8`. BC resumed with the results.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
