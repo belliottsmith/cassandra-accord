@@ -38,6 +38,17 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-11-29: history cleaned on the current base; the rebase onto the fixes branch deferred** (the user is
+still reviewing the fixes patchset; rebase once this work is complete; a first pass onto `e85a201a` is kept on branch
+`directed-burntest-rebased` with its conflict resolutions recorded). `directed-burntest` is now the 8 old fix commits on
+`fc4a7698` plus four: main-code hooks (`57767152`), the harness (`bb0f1e4a`), the explainer, the plans (`c7937221`);
+the tree is identical to before. **The full history is on `directed-burntest-history-20261127`.** Track branches A,
+U, E, X, R2 reset to `c7937221`; track-BC recreated with its two notes commits (old one: `track-BC-prehistory`);
+track-R, track-D and the flip branches stay on the old history. **The user's decisions (2026-11-29), not overfitting:**
+late-message delivery as a per-message chance (rather than one fate per round's late part), then meta-randomise each
+feature's chance; recovery placement rarely at the original coordinator (it has maximal knowledge); a conformance rule
+on RecoverAwait accepting at DepsCommitted, with a "hard" mode that runs without fault-motivated oracle assistance.
+
 **Update 2026-11-27 18:30: the single re-baselining merged** (`6344e19f`, track-A `5245d2da`; track-U `bee3960b`).
 Generation 5 is the only defaults generation (`-schedule-defaults 5`; short reproducers); the levels-native genome (no
 inert genes or operators); keyed tail; the gap mechanisms G3 slow levels, G5 another coordinator first, G1 reply fates,
