@@ -1404,6 +1404,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   0 (noise). **Hard mode loses nothing out of sample** (HELDOUT2 54 = prev 54): the fault-motivated features help only
   their own faults. Request 12's Scenario lines running.
 
+- **18:03, queue 44 SP hard (seed 81, vs A34-hard):** 24/72 vs 27/72; privileged-coord-wp 8 -> 5, medium-path-quorum
+  2 -> 0, privileged-skip-earlier-wait 4 -> 6, committed-no-wait 1 -> 2, discard 8 -> 7, recover-await-committed 0 -> 0;
+  runs per CPU-s 621 vs 913 (-32%, more than the screen's -20%). Neutral to slightly worse so far; @unseen, @heldout2 next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
