@@ -32,6 +32,7 @@ import accord.api.TopologyService;
 import accord.coordinate.Exhausted;
 import accord.local.Node;
 import accord.messages.Callback;
+import accord.messages.Message;
 import accord.messages.MessageType;
 import accord.messages.Reply;
 import accord.messages.ReplyContext;
@@ -101,6 +102,17 @@ public class BurnTestTopologyService implements TopologyService, TopologyListene
         {
             return "FetchTopologyRequest{" + epoch + '}';
         }
+    }
+
+    /**
+     * @return the epoch of the topology a reply to a topology fetch carries, or -1 if the message is not one or
+     *         carries none (for directed simulations, which order a topology change's steps)
+     */
+    public static long fetchedEpoch(Message message)
+    {
+        if (!(message instanceof FetchTopologyReply) || ((FetchTopologyReply) message).topology == null)
+            return -1;
+        return ((FetchTopologyReply) message).topology.epoch();
     }
 
     private static class FetchTopologyReply implements Reply

@@ -62,6 +62,11 @@ task burn(type: JavaExec) {
     args = ['-c', '1']
 }
 
+// prints the test runtime classpath, for running the directed burn test's tools (see accord.test.impl.directed)
+task printTestClasspath {
+    doLast { println sourceSets.test.runtimeClasspath.asPath }
+}
+
 // the team is used to 'install' so make sure that still publishes locally
 task install(dependsOn: publishToMavenLocal)
 task testJar(type: Jar, dependsOn: testClasses) {

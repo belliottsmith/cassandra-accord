@@ -31,6 +31,7 @@ import java.util.function.LongSupplier;
 
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener;
 import accord.api.CoordinatorEventListener;
 import accord.api.OwnershipEventListener;
 import accord.api.ProgressLog.BlockedUntil;
@@ -40,6 +41,7 @@ import accord.api.Scheduler;
 import accord.api.Tracing;
 import accord.coordinate.Coordination;
 import accord.coordinate.CoordinationFailed;
+import accord.coordinate.ExecutePath;
 import accord.coordinate.ExecuteSyncPoint;
 import accord.impl.InMemoryAgent;
 import accord.impl.InMemoryCommandStore;
@@ -49,7 +51,10 @@ import accord.impl.basic.SimulatedFault;
 import accord.impl.mock.Network;
 import accord.local.*;
 import accord.messages.MessageType;
+import accord.messages.Reply;
+import accord.messages.Request;
 import accord.primitives.Ballot;
+import accord.primitives.Deps;
 import accord.primitives.Keys;
 import accord.primitives.Participants;
 import accord.primitives.Ranges;
@@ -142,6 +147,45 @@ public class ListAgent implements InMemoryAgent, CoordinatorEventListener, Owner
     public CoordinatorEventListener coordinatorEvents()
     {
         return this;
+    }
+
+    /**
+     * For testing (e.g. measuring coverage of protocol behaviours): notified of the protocol branches taken by every
+     * node, and of their coordinators' Accept and Execute events. Not thread safe, so for single threaded simulations only.
+     */
+    public static BranchEventListener testBranchEvents = BranchEventListener.NOOP;
+    public static CoordinatorEventListener testCoordinatorEvents = CoordinatorEventListener.NOOP;
+    /** For testing: notified of the requests every node delivers to itself, and of their replies (see {@link ReplicaEventListener#onLocalRequest}) */
+    public static ReplicaEventListener testLocalDeliveries = ReplicaEventListener.NOOP;
+
+    @Override
+    public void onLocalRequest(Node node, Request request)
+    {
+        testLocalDeliveries.onLocalRequest(node, request);
+    }
+
+    @Override
+    public void onLocalReply(Node node, Request request, Reply reply, boolean delivered)
+    {
+        testLocalDeliveries.onLocalReply(node, request, reply, delivered);
+    }
+
+    @Override
+    public void onAccepted(TxnId txnId, Ballot ballot, @Nullable ExecutePath path)
+    {
+        testCoordinatorEvents.onAccepted(txnId, ballot, path);
+    }
+
+    @Override
+    public void onExecuting(TxnId txnId, @Nullable Ballot ballot, Deps deps, @Nullable ExecutePath path)
+    {
+        testCoordinatorEvents.onExecuting(txnId, ballot, deps, path);
+    }
+
+    @Override
+    public BranchEventListener branchEvents()
+    {
+        return testBranchEvents;
     }
 
     @Override

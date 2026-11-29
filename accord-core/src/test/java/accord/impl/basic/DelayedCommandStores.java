@@ -56,6 +56,7 @@ import accord.local.RedundantBefore;
 import accord.local.SafeCommandStore;
 import accord.local.ShardDistributor;
 import accord.local.cfk.CommandsForKey;
+import accord.primitives.Participants;
 import accord.primitives.Ranges;
 import accord.primitives.RoutableKey;
 import accord.primitives.Timestamp;
@@ -232,6 +233,26 @@ public class DelayedCommandStores extends InMemoryCommandStores.SingleThread
             this.cacheLoading = cacheLoading;
             this.journal = journal;
             restore();
+        }
+
+        /**
+         * Testing only: raise this store's MaxConflicts for {@code participants} (sliced to those this store owns in
+         * {@code epoch}), as if the store had witnessed a conflict at {@code conflict} (e.g. one since pruned), and/or
+         * as if every TxnId not after {@code rejectBefore} had expired. Either may be {@link Timestamp#NONE}.
+         * This permits a simulation to choose the vote a replica will give in a PreAccept round without having to
+         * construct a conflicting transaction.
+         *
+         * @return true if this store owns any of {@code participants}
+         */
+        public boolean unsafeInjectMaxConflict(Participants<?> participants, long epoch, Timestamp conflict, Timestamp rejectBefore)
+        {
+            Ranges owned = unsafeGetRangesForEpoch().allAt(epoch);
+            Participants<?> slice = participants.overlapping(owned);
+            if (slice.isEmpty())
+                return false;
+            Timestamp at = Timestamp.max(conflict, rejectBefore);
+            updateMaxConflicts(at, unsafeGetMaxConflicts().update(slice, conflict, conflict, rejectBefore));
+            return true;
         }
 
         protected void loadRedundantBefore(RedundantBefore newRedundantBefore)

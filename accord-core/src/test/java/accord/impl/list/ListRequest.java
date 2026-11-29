@@ -87,6 +87,14 @@ public class ListRequest implements Request
         }
     }
 
+    /**
+     * @return true if {@code callback} is a client polling for the outcome of its transaction
+     */
+    public static boolean isCheckOnResult(Object callback)
+    {
+        return callback instanceof CheckOnResult;
+    }
+
     static class CheckOnResult extends CheckShards<Outcome, Participants<?>>
     {
         int count = 0;

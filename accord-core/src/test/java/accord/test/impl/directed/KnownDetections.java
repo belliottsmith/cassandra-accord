@@ -1,0 +1,202 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package accord.test.impl.directed;
+
+import java.util.EnumSet;
+import java.util.List;
+
+import accord.api.ProtocolModifiers.Faults;
+import accord.api.ProtocolModifiers.Faults.Fault;
+
+/**
+ * Runs known to detect a fault (as found by {@link FaultBench}), each with the kind of failure it detects (see
+ * {@link FaultBench#classify}). Used by {@link Fingerprint} (so that behaviour checks cover failing runs) and by
+ * {@link KnownDetectionsTest} (so that we notice when a change to the harness means a reproducer no longer detects
+ * its fault, and may re-record it).
+ *
+ * Reproducers depend on the exact behaviour of the harness, so they drift whenever its behaviour changes deliberately;
+ * update this list (and record why) when they do. Entries use {@code -max-run-seconds 30} so that their outcome does
+ * not depend on the speed of the machine.
+ *
+ * Usage: KnownDetections (prints a {@code KNOWN-DETECTION} line per entry, with its outcome)
+ */
+public final class KnownDetections
+{
+    static final String NARROW = "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 30";
+    static final String NARROW_2_KEYS = "-keys 2 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 30";
+    /** the schedule director at its defaults, generation 5 (Track A's re-baselining) */
+    static final String SCHEDULE = " -director schedule -schedule-defaults 5";
+
+    static final class Detection
+    {
+        /** the name of the {@link FaultBench} configuration */
+        final String config;
+        /** the scenario options (see {@link ScenarioOptions#parse}) */
+        final String options;
+        final String lineage;
+        /** the expected outcome (see {@link FaultBench#outcome}) */
+        final String kind;
+
+        Detection(String config, String options, String lineage, String kind)
+        {
+            this.config = config;
+            this.options = options;
+            this.lineage = lineage;
+            this.kind = kind;
+        }
+
+        ScenarioOptions options()
+        {
+            return ScenarioOptions.fromArgs(options);
+        }
+
+        /**
+         * @return the genome, with the configuration applied (which is global, see {@link FaultBench.Config#apply})
+         */
+        Genome apply()
+        {
+            FaultBench.config(config).apply();
+            return Genome.parse(lineage, options());
+        }
+
+        /**
+         * Run the detection in this JVM (applying its configuration globally)
+         * @return the outcome of the run (see {@link FaultBench#outcome})
+         */
+        String run(DirectedBurn.Result result)
+        {
+            return FaultBench.outcome(apply(), result);
+        }
+
+        /**
+         * Run the detection in this JVM with its configuration's protocol, but none of its faults, for attribution
+         * (see {@link FaultBench#unattributed}): a detection must pass without its faults
+         * @return the outcome of the run (see {@link FaultBench#outcome})
+         */
+        String runFaultFree(DirectedBurn.Result result)
+        {
+            Genome genome = apply();
+            Faults.unsafeSet(EnumSet.noneOf(Fault.class));
+            return FaultBench.outcome(genome, result);
+        }
+
+        @Override
+        public String toString()
+        {
+            return "DirectedBurn -config " + config + ' ' + options + " -genome " + lineage;
+        }
+    }
+
+    /** the Scenario director's detections (its frozen baseline) */
+    static final List<Detection> SCENARIO = List.of(
+        new Detection("instability", NARROW, "-240301433061951034", "agreement"),
+        new Detection("discard-preaccept-deps", NARROW, "3099673192813498374", "agreement"),
+        new Detection("committed-no-wait", NARROW, "3196242025950946533/m-4354923019123442411/m5838900275238173771/m1069012323468210583/m-6356227460483703484/m4340947755737866392/m-5936462124026118331/m7998010484524624835/m3233189769183378877", "agreement"),
+        new Detection("recover-await-committed", NARROW, "3196242025950946533/m-4354923019123442411/m5838900275238173771/m1069012323468210583/m-6356227460483703484/m4340947755737866392/m-5936462124026118331/m7998010484524624835/m3233189769183378877", "invariant"),
+        new Detection("stable-fast-ignore-promised", NARROW, "6050534992791617107", "agreement"),
+        new Detection("privileged-commit-fail-stable", NARROW, "3152074175717155645", "invariant"),
+        new Detection("not-accept-precommitted", NARROW_2_KEYS, "1279175708630863078", "invariant"),
+        // found again in checkpoint 13 (FaultBench 3 x 120s, -loop-seed 51; see plans/archive/PLAN-checkpoints-1-17.md)
+        new Detection("medium-path-quorum", NARROW, "1122623600387215240", "verifier"),
+        new Detection("fast-quorum-medium-path", NARROW, "-5176943813107430545", "agreement"),
+        new Detection("propose-no-mark-unstable", NARROW, "-7570732057150720385", "agreement"),
+        new Detection("privileged-skip-earlier-wait", NARROW, "-4176340457999673060/m4059213620954529938", "agreement"),
+        new Detection("recover-accept-skip-wait", NARROW, "-4985345044691118468", "agreement"),
+        // rare: found in 1 of 5 trials of 300s (see plans/archive/PLAN-checkpoints-1-17.md, Open work)
+        new Detection("privileged-coord-wp", NARROW, "4677786086210785950", "invariant"),
+        // faults of local/fixes-121126 (FaultBench 3 x 30s, -loop-seed 51; see plans/archive/PLAN-checkpoints-1-17.md, checkpoint 14)
+        new Detection("rejected-no-medium-path", NARROW, "8848926850143256364", "agreement"),
+        // the first UNSEEN detection, by guided search with checkpoint 15's branch events and quorum features
+        // (ParallelBench 6 x 120s, -loop-seed 51; see plans/archive/PLAN-checkpoints-1-17.md, checkpoint 15); the genome has no recovery gates, but
+        // its lineage was drawn with them enabled
+        new Detection("recover-coord-vote-wait-rf", NARROW + " -recovery-gates 0.3", "6397270284423428461/m223002745172853485/f110:-6283980943105019452/f3:-4828782683913196517/f56:8168655678275936095/m-4836882068909290552/m4744364540625413648/f6:-4848015482106032227/m-8131316555519858729/f103:1696522063184984665", "agreement")
+    );
+
+    /**
+     * the schedule director's detections under generation 5 ({@link #SCHEDULE}), re-recorded in Track A's re-baselining
+     * from fresh directed searches (bench/A-rebase/search1, search2: ParallelBench, one trial of 240 s, then two of
+     * 300 s, per fault), each replayed by Reproducers under the defaults and passing without its fault
+     * (bench/A-rebase/repro); then (bench/A-known5) committed-no-wait and recover-accept-skip-wait from bench/A34-hard's
+     * detecting trials (the hard set at seed 81, 600 s) and discard-preaccept-deps at two keys from a directed search
+     * (two trials of 300 s), replayed likewise; fast-quorum-medium-path from bench/F42-repro (queue 42, seed 97, 12 x
+     * 600 s: its only detection, trial 8), replayed likewise (bench/A-known5b). Not found, so without a reproducer until
+     * a bench finds one: recover-await-committed (0/8 in A34-hard, 0/12 in F42-repro).
+     *
+     * The last two are not detections but ChosenValues regression checks (the privileged-multi-key false positive): with
+     * the oracle's former shards (one replica's route: bench/A-pmk/buggy-shards.diff, not committed) restored, both
+     * report chosen (a transaction of two shards "decided on the fast path" by one shard's fast votes, then invalidated;
+     * the second only with the fault on); with the current shards they pass (bench/A-known5/pmk)
+     */
+    static final List<Detection> SCHEDULE_DEFAULTS = List.of(
+        new Detection("instability", NARROW + SCHEDULE, "-8766661887234230772", "agreement"),
+        new Detection("discard-preaccept-deps", NARROW + SCHEDULE, "-7016855145995623299", "invariant"),
+        new Detection("stable-fast-ignore-promised", NARROW + SCHEDULE, "2607780114500037063", "invariant"),
+        new Detection("privileged-commit-fail-stable", NARROW + SCHEDULE, "4923042842874249893", "chosen"),
+        new Detection("medium-path-quorum", NARROW + SCHEDULE, "-886135110436046374", "agreement"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE, "7313976951626353598", "agreement"),
+        new Detection("privileged-coord-wp", NARROW + SCHEDULE, "-2368978560735361471", "agreement"),
+        new Detection("rejected-no-medium-path", NARROW + SCHEDULE, "1233038726330385153", "agreement"),
+        new Detection("committed-no-wait", NARROW + SCHEDULE, "676427726059561834", "invariant"),
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE, "-847214821943596480", "agreement"),
+        new Detection("discard-preaccept-deps", NARROW_2_KEYS + SCHEDULE, "7333486744534619212", "agreement"),
+        new Detection("fast-quorum-medium-path", NARROW + SCHEDULE, "-203043195450083169", "agreement"),
+        // not detections: ChosenValues regression checks (see above)
+        new Detection("privileged-multi-key-fixed", NARROW_2_KEYS + SCHEDULE, "4374494976813830604", "passed"),
+        new Detection("privileged-multi-key", NARROW_2_KEYS + SCHEDULE, "3384904322962871855", "passed")
+    );
+
+    /**
+     * RecoveryConformance's violations ({@code -conformance true}) on two of {@link #SCHEDULE_DEFAULTS}, so that the
+     * conformance oracle's outcome is in a fingerprint (hashed in {@link Fingerprint}'s features line; see
+     * {@link FeatureCoverage}): rules RD3_WAITS and RR8_OPTIMISED_WAIT
+     */
+    static final List<Detection> CONFORMANCE = List.of(
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true", "-847214821943596480", "conformance"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true", "7313976951626353598", "conformance")
+    );
+
+    /** the detections {@link KnownDetectionsTest} checks */
+    static final List<Detection> ALL = concat(SCENARIO, SCHEDULE_DEFAULTS, CONFORMANCE);
+
+    /**
+     * the detections in {@link Fingerprint}'s baseline: the Scenario director's (its two legacy positions entries went
+     * with the positions model, so its Fingerprint changed once then); {@link #SCHEDULE_DEFAULTS} are hashed separately
+     */
+    static final List<Detection> FINGERPRINT = SCENARIO;
+
+    @SafeVarargs
+    private static List<Detection> concat(List<Detection>... lists)
+    {
+        List<Detection> all = new java.util.ArrayList<>();
+        for (List<Detection> list : lists)
+            all.addAll(list);
+        return java.util.Collections.unmodifiableList(all);
+    }
+
+    private KnownDetections() {}
+
+    public static void main(String[] args)
+    {
+        // each line ends with the outcome, then the outcome without the configuration's faults (which must be "passed")
+        for (Detection detection : ALL)
+            System.out.println("KNOWN-DETECTION " + detection.config + ' ' + detection.lineage + ' ' + detection.run(new DirectedBurn.Result())
+                               + ' ' + detection.runFaultFree(new DirectedBurn.Result()));
+        System.exit(0);
+    }
+}

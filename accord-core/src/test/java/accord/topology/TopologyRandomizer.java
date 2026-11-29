@@ -497,7 +497,37 @@ public class TopologyRandomizer
             return null;
 
         Topology nextTopology = new Topology(current.epoch + 1, newShards);
+        apply(current, nextTopology);
+        return nextTopology;
+    }
 
+    /**
+     * @return the latest topology (applied by {@link #updateTopology} or {@link #update})
+     */
+    public synchronized Topology current()
+    {
+        return epochs.get(epochs.size() - 1);
+    }
+
+    /**
+     * Apply a topology chosen by the caller (e.g. a directed simulation), with the same bookkeeping and notification
+     * as {@link #updateTopology}
+     * @return true if the topology was applied; false if it reassigns a range to a node that previously replicated it
+     *         (which we do not support, see {@link #previouslyReplicated}) or loses a quorum overlap with the current
+     */
+    public synchronized boolean update(Topology next)
+    {
+        Topology current = current();
+        Invariants.requireArgument(next.epoch() == current.epoch() + 1, "Expected epoch %d, but given %d", current.epoch() + 1, next.epoch());
+        Shard[] shards = next.unsafeGetShards();
+        if (!everyShardHasQuorumOverlaps(current.unsafeGetShards(), shards) || !validToReassignRange(current, shards, previouslyReplicated))
+            return false;
+        apply(current, next);
+        return true;
+    }
+
+    private void apply(Topology current, Topology nextTopology)
+    {
         Map<Id, Ranges> nextAdditions = Topology.computeNodeAdditions(current, nextTopology);
         for (Map.Entry<Id, Ranges> entry : nextAdditions.entrySet())
         {
@@ -515,7 +545,6 @@ public class TopologyRandomizer
             int originatorIdx = random.nextInt(nodes.size());
             topologyUpdates.notify(nodeLookup.apply(nodes.get(originatorIdx)), current, nextTopology);
         }
-        return nextTopology;
     }
 
     // TODO (expected): relax this to checking only that we have fewer than maxFailures intersections

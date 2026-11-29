@@ -18,11 +18,20 @@
 
 package accord.impl.basic;
 
+import javax.annotation.Nullable;
+
 import accord.utils.Invariants;
 
 public interface Pending
 {
     Pending origin();
+
+    /**
+     * A root origin that is not recurring, which work that would otherwise have no origin ({@link Global#NONE}) may
+     * keep (see {@link accord.impl.basic.TestProgressLogs}), so that observers may attribute work to the event that began
+     * it (e.g. a directed simulation's decision); equivalent to {@link Global#NONE} for the simulation itself
+     */
+    interface Root extends Pending {}
 
     // a slightly hacky but easy way to track transitive recurring tasks
     class Global
@@ -55,6 +64,14 @@ public interface Pending
         public static Pending activeOrigin()
         {
             return Invariants.nonNull(activeOrigin.get());
+        }
+
+        /**
+         * @return the active origin, or null if none is set (e.g. for observers that may be called outside any task)
+         */
+        public static @Nullable Pending activeOriginOrNull()
+        {
+            return activeOrigin.get();
         }
     }
 }

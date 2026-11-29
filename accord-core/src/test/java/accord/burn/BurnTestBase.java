@@ -50,6 +50,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
@@ -57,6 +58,7 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import java.util.zip.CRC32;
+import javax.annotation.Nullable;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -159,6 +161,57 @@ public class BurnTestBase
         Configure.setPermitAsyncTasks(false);
     }
 
+    /**
+     * Ensure the burn test's configuration of {@link ProtocolModifiers} is applied (by initialising this class),
+     * which must happen before anything uses the configuration
+     */
+    public static void configure() {}
+
+    /**
+     * Optional overrides of the randomised protocol configuration, for exploring specific (e.g. faulty) configurations.
+     * Random choices are still drawn as normal (so that runs are otherwise unaffected), but then overridden.
+     */
+    public static class ProtocolConfig
+    {
+        public static final ProtocolConfig RANDOM = new ProtocolConfig();
+
+        /** if non-null, the fast paths transactions may pick from */
+        public @Nullable FastPath[] fastPaths;
+        /** if non-null, the medium paths transactions may pick from */
+        public @Nullable MediumPath[] mediumPaths;
+        /** if true, privileged coordinator fast paths are used only for transactions with a single key */
+        public boolean privilegedOnlySingleKey;
+        public @Nullable ReplicaExecution replicaExecution;
+        public @Nullable Boolean dataStoreDetectsFutureReads;
+
+        public ProtocolConfig fastPaths(FastPath ... fastPaths) { this.fastPaths = fastPaths; return this; }
+        public ProtocolConfig mediumPaths(MediumPath ... mediumPaths) { this.mediumPaths = mediumPaths; return this; }
+        public ProtocolConfig privilegedOnlySingleKey(boolean privilegedOnlySingleKey) { this.privilegedOnlySingleKey = privilegedOnlySingleKey; return this; }
+        public ProtocolConfig replicaExecution(ReplicaExecution replicaExecution) { this.replicaExecution = replicaExecution; return this; }
+        public ProtocolConfig dataStoreDetectsFutureReads(boolean detects) { this.dataStoreDetectsFutureReads = detects; return this; }
+
+        public boolean hasPrivilegedCoordinator()
+        {
+            if (fastPaths == null) return true;
+            for (FastPath fp : fastPaths)
+                if (fp != FastPath.Unoptimised) return true;
+            return false;
+        }
+
+        @Override
+        public String toString()
+        {
+            return "fastPaths=" + (fastPaths == null ? "random" : Arrays.toString(fastPaths))
+                   + ",mediumPaths=" + (mediumPaths == null ? "random" : Arrays.toString(mediumPaths))
+                   + (privilegedOnlySingleKey ? ",privilegedOnlySingleKey" : "")
+                   + ",replicaExecution=" + (replicaExecution == null ? "random" : replicaExecution)
+                   + (dataStoreDetectsFutureReads == null ? "" : ",dataStoreDetectsFutureReads=" + dataStoreDetectsFutureReads);
+        }
+    }
+
+    /** the configuration to apply to subsequent runs (for testing in a single thread) */
+    public static ProtocolConfig protocolConfig = ProtocolConfig.RANDOM;
+
     static List<Packet> generate(RandomSource random, MessageListener listener, Function<? super CommandStore, AsyncExecutor> executor, List<Id> clients, List<Id> nodes, int[] keys, int operations)
     {
         List<Packet> packets = new ArrayList<>();
@@ -166,55 +219,7 @@ public class BurnTestBase
         double readInCommandStore = random.nextDouble();
         Function<int[], Range> nextRange = randomRanges(random);
 
-        {
-            Kind[] kinds = Kind.values();
-            kinds[Write.ordinal()] = kinds[0];
-            kinds[0] = Write;
-            int count = 1 + random.nextInt(kinds.length - 1);
-            for (int i = 1 ; i < count ; ++i)
-            {
-                int j = random.nextInt(i, kinds.length);
-                Kind tmp = kinds[i];
-                kinds[i] = kinds[j];
-                kinds[j] = tmp;
-            }
-            kinds = Arrays.copyOf(kinds, count);
-            setUnsafe(ProtocolModifiers.class, "markStaleIfCannotExecute", TinyEnumSet.encode(kinds));
-        }
-
-        FastPath[] fastPaths;
-        switch (random.nextInt(0, 2))
-        {
-            default: throw new IllegalStateException();
-            case 0: fastPaths = new FastPath[] { FastPath.Unoptimised }; break;
-            case 1: fastPaths = new FastPath[] { FastPath.Unoptimised, random.nextBoolean() ? FastPath.PrivilegedCoordinatorWithDeps : FastPath.PrivilegedCoordinatorWithoutDeps }; break;
-            case 2: fastPaths = new FastPath[] { FastPath.Unoptimised, FastPath.PrivilegedCoordinatorWithoutDeps, FastPath.PrivilegedCoordinatorWithDeps };
-        }
-
-        MediumPath[] mediumPaths;
-        {
-            MediumPath[] values = MediumPath.values();
-            int size = random.nextInt(1, values.length);
-            if (size == values.length)
-            {
-                mediumPaths = values;
-            }
-            else
-            {
-                mediumPaths = new MediumPath[size];
-                int sourceSize = values.length;
-                while (--size >= 0)
-                {
-                    int index = random.nextInt(0, sourceSize);
-                    mediumPaths[size] = values[index];
-                    values[index] = values[--sourceSize];
-                }
-                Arrays.sort(mediumPaths);
-            }
-        }
-
-        RandomSource txnIdRandom = random.fork();
-        BiFunction<Node, Txn, TxnId> txnIdGenerator = (node, txn) -> node.nextTxnId(txn, txnIdRandom.pick(fastPaths), txnIdRandom.pick(mediumPaths));
+        BiFunction<Node, Txn, TxnId> txnIdGenerator = randomTxnIdGenerator(random);
 
         float rangeRatio = 0.05f + (random.nextFloat() * 0.25f);
         for (int count = 0 ; count < operations ; ++count)
@@ -280,6 +285,75 @@ public class BurnTestBase
         }
 
         return packets;
+    }
+
+    /**
+     * Randomise which transaction kinds may be marked stale, and which fast and medium paths transactions may use,
+     * returning a TxnId generator that picks randomly from the permitted paths
+     */
+    public static BiFunction<Node, Txn, TxnId> randomTxnIdGenerator(RandomSource random)
+    {
+        {
+            Kind[] kinds = Kind.values();
+            kinds[Write.ordinal()] = kinds[0];
+            kinds[0] = Write;
+            int count = 1 + random.nextInt(kinds.length - 1);
+            for (int i = 1 ; i < count ; ++i)
+            {
+                int j = random.nextInt(i, kinds.length);
+                Kind tmp = kinds[i];
+                kinds[i] = kinds[j];
+                kinds[j] = tmp;
+            }
+            kinds = Arrays.copyOf(kinds, count);
+            setUnsafe(ProtocolModifiers.class, "markStaleIfCannotExecute", TinyEnumSet.encode(kinds));
+        }
+
+        FastPath[] fastPaths;
+        switch (random.nextInt(0, 2))
+        {
+            default: throw new IllegalStateException();
+            case 0: fastPaths = new FastPath[] { FastPath.Unoptimised }; break;
+            case 1: fastPaths = new FastPath[] { FastPath.Unoptimised, random.nextBoolean() ? FastPath.PrivilegedCoordinatorWithDeps : FastPath.PrivilegedCoordinatorWithoutDeps }; break;
+            case 2: fastPaths = new FastPath[] { FastPath.Unoptimised, FastPath.PrivilegedCoordinatorWithoutDeps, FastPath.PrivilegedCoordinatorWithDeps };
+        }
+
+        MediumPath[] mediumPaths;
+        {
+            MediumPath[] values = MediumPath.values();
+            int size = random.nextInt(1, values.length);
+            if (size == values.length)
+            {
+                mediumPaths = values;
+            }
+            else
+            {
+                mediumPaths = new MediumPath[size];
+                int sourceSize = values.length;
+                while (--size >= 0)
+                {
+                    int index = random.nextInt(0, sourceSize);
+                    mediumPaths[size] = values[index];
+                    values[index] = values[--sourceSize];
+                }
+                Arrays.sort(mediumPaths);
+            }
+        }
+
+        ProtocolConfig config = protocolConfig;
+        if (config.fastPaths != null) fastPaths = config.fastPaths;
+        if (config.mediumPaths != null) mediumPaths = config.mediumPaths;
+        FastPath[] finalFastPaths = fastPaths;
+        MediumPath[] finalMediumPaths = mediumPaths;
+
+        RandomSource txnIdRandom = random.fork();
+        return (node, txn) -> {
+            FastPath fastPath = txnIdRandom.pick(finalFastPaths);
+            MediumPath mediumPath = txnIdRandom.pick(finalMediumPaths);
+            if (config.privilegedOnlySingleKey && txn.keys().size() > 1)
+                fastPath = FastPath.Unoptimised;
+            return node.nextTxnId(txn, fastPath, mediumPath);
+        };
     }
 
     private static int[] prefixes(Topology topology)
@@ -365,7 +439,7 @@ public class BurnTestBase
      * 1) easier to debug smaller numbers
      * 2) adds hash collisions (multiple keys map to the same hash)
      */
-    private static int hash(int key)
+    public static int hash(int key)
     {
         CRC32 crc32c = new CRC32();
         crc32c.update(key);
@@ -420,7 +494,26 @@ public class BurnTestBase
         burn(new DefaultRandom(seed), topologyFactory, clients, nodes, keyCount, prefixCount, operations, concurrency, RandomDelayQueue::new, InMemoryJournal::new);
     }
 
+    /**
+     * Generates the client requests to submit
+     */
+    public interface Workload
+    {
+        Workload RANDOM = BurnTestBase::generate;
+
+        List<Packet> generate(RandomSource random, MessageListener listener, Function<? super CommandStore, AsyncExecutor> executor, List<Id> clients, List<Id> nodes, int[] keys, int operations);
+    }
+
     public static void burn(RandomSource random, TopologyFactory topologyFactory, List<Id> clients, List<Id> nodes, int keyCount, int prefixCount, int operations, int concurrency, Function<RandomSource, PendingQueue> queueFactory, BiFunction<Node.Id, RandomSource, Journal> journalFactory)
+    {
+        burn(random, topologyFactory, clients, nodes, keyCount, prefixCount, operations, concurrency, queueFactory, journalFactory, Workload.RANDOM, ignore -> Cluster.Options.DEFAULT);
+    }
+
+    /**
+     * @param options supplies the cluster options, given a supplier indicating if all operations have completed
+     */
+    public static void burn(RandomSource random, TopologyFactory topologyFactory, List<Id> clients, List<Id> nodes, int keyCount, int prefixCount, int operations, int concurrency, Function<RandomSource, PendingQueue> queueFactory, BiFunction<Node.Id, RandomSource, Journal> journalFactory,
+                            Workload workload, Function<BooleanSupplier, Cluster.Options> options)
     {
         PendingQueue pendingQueue = queueFactory.apply(random.fork());
         List<Throwable> failures = Collections.synchronizedList(new ArrayList<>());
@@ -450,12 +543,15 @@ public class BurnTestBase
 
         setUnsafe(ProtocolModifiers.class, "recoverReads", true);
         boolean detectsFutureReads = random.nextBoolean();
+        if (protocolConfig.dataStoreDetectsFutureReads != null) detectsFutureReads = protocolConfig.dataStoreDetectsFutureReads;
         FastExecution[] fastExecuteOptions = detectsFutureReads ? FastExecution.values() : new FastExecution[] { FastExecution.DISABLED, FastExecution.MAY_BYPASS_COMMANDSFORKEY };
         setUnsafe(ProtocolModifiers.class, "dataStoreDetectsFutureReads", detectsFutureReads);
         setUnsafe(ProtocolModifiers.class, "fastReadExecution", random.pick(fastExecuteOptions));
         setUnsafe(ProtocolModifiers.class, "fastWriteExecution", random.pick(fastExecuteOptions));
         setUnsafe(ProtocolModifiers.class, "coordinatorBacklogExecution", random.pick(CoordinatorBacklogExecution.values()));
-        setUnsafe(ProtocolModifiers.class, "replicaExecution", random.pick(ReplicaExecution.values()));
+        ReplicaExecution replicaExecution = random.pick(ReplicaExecution.values());
+        if (protocolConfig.replicaExecution != null) replicaExecution = protocolConfig.replicaExecution;
+        setUnsafe(ProtocolModifiers.class, "replicaExecution", replicaExecution);
         Configure.validate();
 
         Supplier<LongSupplier> nowSupplier = () -> {
@@ -469,7 +565,12 @@ public class BurnTestBase
                                      .mapAsLong(j -> Math.max(0, queue.nowInMillis() + TimeUnit.NANOSECONDS.toMillis(j)))
                                      .asLongSupplier(forked);
         };
-        Supplier<TimeService> timeServiceSupplier = () -> TimeService.ofNonMonotonic(nowSupplier.get(), MILLISECONDS);
+        AtomicInteger replyCount = new AtomicInteger();
+        Cluster.Options clusterOptions = options.apply(() -> replyCount.get() == operations);
+        Supplier<TimeService> timeServiceSupplier = clusterOptions.directed == null
+                                                    ? () -> TimeService.ofNonMonotonic(nowSupplier.get(), MILLISECONDS)
+                                                    // in a directed simulation the clock only advances when the simulation chooses
+                                                    : () -> TimeService.ofNonMonotonic(queue::nowInMillis, MILLISECONDS);
         TriFunction<OwnershipEventListener, Scheduler, NodeSink.TimeoutSupplier, Agent> agentSupplier = (ownershipEventListener, scheduler, timeoutSupplier) -> new ListAgent(scheduler, random.fork(), 1000L, failures::add, retryBootstrap, ownershipEventListener, coordinationDelays, progressDelays, timeoutDelays, pendingQueue::nowInMillis, timeServiceSupplier.get(), timeoutSupplier);
         SimulatedDelayedExecutorService globalExecutor = new SimulatedDelayedExecutorService(queue, new ListAgent(null, random.fork(), 1000L, failures::add, retryBootstrap, OwnershipEventListener.FAIL, coordinationDelays, progressDelays, timeoutDelays, queue::nowInMillis, timeServiceSupplier.get(), null), null);
         Verifier verifier = createVerifier(keyCount * prefixCount);
@@ -481,7 +582,7 @@ public class BurnTestBase
         Arrays.sort(prefixes);
 
         int[] keys = IntStream.range(0, keyCount).toArray();
-        Packet[] requests = generate(random, listener, Function.identity(), clients, nodes, keys, operations).toArray(Packet[]::new);
+        Packet[] requests = workload.generate(random, listener, Function.identity(), clients, nodes, keys, operations).toArray(Packet[]::new);
         int[] starts = new int[requests.length];
         Packet[] replies = new Packet[requests.length];
 
@@ -536,6 +637,7 @@ public class BurnTestBase
                     case Failure:
                     case Invalidated:
                         replies[(int)packet.replyId] = packet;
+                        replyCount.incrementAndGet();
                         counters.get(reply.status).incrementAndGet();
 
                     case Other:
@@ -544,6 +646,7 @@ public class BurnTestBase
                     case Applied:
                     case RecoveryApplied:
                         replies[(int)packet.replyId] = packet;
+                        replyCount.incrementAndGet();
                         counters.get(reply.status).incrementAndGet();
                 }
 
@@ -590,7 +693,8 @@ public class BurnTestBase
                                           topologyFactory, initialRequests::poll,
                                           onSubmitted::set,
                                           ignore -> {},
-                                          journalFactory);
+                                          journalFactory,
+                                          clusterOptions);
             verifier.close();
         }
         catch (Throwable t)
@@ -701,7 +805,7 @@ public class BurnTestBase
         void run(long seed, TopologyFactory topologyFactory, List<Id> clients, List<Id> nodes, int keyCount, int prefixCount, int operations, int concurrency) throws Throwable;
     }
 
-    protected static void run(long seed, int operations)
+    public static void run(long seed, int operations)
     {
         run(seed, operations, BurnTest::burn);
     }

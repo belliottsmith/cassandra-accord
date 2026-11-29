@@ -42,5 +42,10 @@ public interface PendingQueue extends Iterable<Pending>
     int size();
     long nowInMillis();
 
+    /**
+     * @return the time at which the next item would be polled, or {@link Long#MAX_VALUE} if empty
+     */
+    long nextAtMillis();
+
     boolean hasNonRecurring();
 }

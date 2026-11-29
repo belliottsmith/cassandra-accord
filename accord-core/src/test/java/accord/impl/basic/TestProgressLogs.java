@@ -34,16 +34,27 @@ public class TestProgressLogs implements ProgressLog.Factory
     static class TestProgressLog extends DefaultProgressLog
     {
         private static final RecurringPendingRunnable RECURRING = new RecurringPendingRunnable(-1, null, null, null, null, true){};
-        protected TestProgressLog(Node node, CommandStore commandStore)
+        final boolean frozenTimers;
+
+        protected TestProgressLog(Node node, CommandStore commandStore, boolean frozenTimers)
         {
             super(node, commandStore);
+            this.frozenTimers = frozenTimers;
+        }
+
+        @Override
+        protected long nowMicros()
+        {
+            return frozenTimers ? FROZEN_NOW_MICROS : super.nowMicros();
         }
 
         @Override
         public void accept(@Nullable SafeCommandStore safeStore)
         {
             Pending prev = Pending.Global.activeOrigin();
-            Pending.Global.setNoActiveOrigin();
+            // progress log work is not recurring, even if a recurring timer runs it; a non-recurring root may be kept
+            if (!(prev instanceof Pending.Root))
+                Pending.Global.setNoActiveOrigin();
             try
             {
                 super.accept(safeStore);
@@ -77,15 +88,33 @@ public class TestProgressLogs implements ProgressLog.Factory
         }
     }
 
+    /**
+     * The timer clock used by progress logs with frozen timers: entries never expire by themselves, and are run only
+     * by explicit decision (via {@link DefaultProgressLog#unsafeRunNow}), e.g. in a directed simulation.
+     * We use a large power of two so that it aligns with the epoch of any timer bucket.
+     */
+    public static final long FROZEN_NOW_MICROS = 1L << 40;
+
     final Node node;
+    final boolean frozenTimers;
+
     public TestProgressLogs(Node node)
     {
+        this(node, false);
+    }
+
+    /**
+     * @param frozenTimers if true, timers never expire by themselves (see {@link #FROZEN_NOW_MICROS})
+     */
+    public TestProgressLogs(Node node, boolean frozenTimers)
+    {
         this.node = node;
+        this.frozenTimers = frozenTimers;
     }
 
     @Override
     public DefaultProgressLog create(CommandStore commandStore)
     {
-        return new TestProgressLog(node, commandStore);
+        return new TestProgressLog(node, commandStore, frozenTimers);
     }
 }

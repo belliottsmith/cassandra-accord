@@ -126,6 +126,11 @@ public class RandomDelayQueue implements PendingQueue
             ensureHeapified();
             return pollNode();
         }
+        Item peek()
+        {
+            ensureHeapified();
+            return peekNode();
+        }
     }
 
     final Queue queue = new Queue();
@@ -138,12 +143,25 @@ public class RandomDelayQueue implements PendingQueue
 
     public RandomDelayQueue(RandomSource random)
     {
-        this.jitterMillis = FrequentLargeRange.builder(random)
-                                              .small(0, 50, TimeUnit.MICROSECONDS)
-                                              .large(50, TimeUnit.MICROSECONDS, 5, TimeUnit.MILLISECONDS)
-                                              .build()
-                                              .mapAsLong(TimeUnit.NANOSECONDS::toMillis)
-                                              .asLongSupplier(random);
+        this(FrequentLargeRange.builder(random)
+                               .small(0, 50, TimeUnit.MICROSECONDS)
+                               .large(50, TimeUnit.MICROSECONDS, 5, TimeUnit.MILLISECONDS)
+                               .build()
+                               .mapAsLong(TimeUnit.NANOSECONDS::toMillis)
+                               .asLongSupplier(random));
+    }
+
+    public RandomDelayQueue(LongSupplier jitterMillis)
+    {
+        this.jitterMillis = jitterMillis;
+    }
+
+    /**
+     * A queue that adds no jitter, so that items submitted without delay are always due immediately
+     */
+    public static RandomDelayQueue withoutJitter()
+    {
+        return new RandomDelayQueue(() -> 0L);
     }
 
     @Override
@@ -259,6 +277,13 @@ public class RandomDelayQueue implements PendingQueue
     public long nowInMillis()
     {
         return now;
+    }
+
+    @Override
+    public long nextAtMillis()
+    {
+        Item next = queue.peek();
+        return next == null ? Long.MAX_VALUE : next.time;
     }
 
     @Override

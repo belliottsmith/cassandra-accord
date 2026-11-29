@@ -164,6 +164,12 @@ public class MonitoredPendingQueue implements PendingQueue
     }
 
     @Override
+    public long nextAtMillis()
+    {
+        return wrapped.nextAtMillis();
+    }
+
+    @Override
     public boolean hasNonRecurring()
     {
         return wrapped.hasNonRecurring();

@@ -26,12 +26,14 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import javax.annotation.Nullable;
 
 import com.google.common.collect.ImmutableList;
 
 import accord.api.AsyncExecutor;
 import accord.local.Node;
 import accord.messages.Callback;
+import accord.messages.Message;
 import accord.messages.MessageType;
 import accord.messages.Reply;
 import accord.messages.ReplyContext;
@@ -87,6 +89,15 @@ public class MessageTask extends AsyncResults.SettableResult<Void> implements Ru
     private final Request request;
     private final AsyncExecutor executor;
     private final RetryingCallback callback;
+
+    /**
+     * @return the description of a message task's request (e.g. {@code TopologyNotify:2}), or null if the message is
+     *         not one (for directed simulations, which order a topology change's steps)
+     */
+    public static @Nullable String description(Message message)
+    {
+        return message instanceof TaskRequest ? ((TaskRequest) message).desc : null;
+    }
 
     private static class TaskRequest implements Request
     {

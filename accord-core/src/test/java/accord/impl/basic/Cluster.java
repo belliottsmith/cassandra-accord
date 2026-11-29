@@ -59,6 +59,7 @@ import accord.api.OwnershipEventListener;
 import accord.api.RoutingKey;
 import accord.api.Scheduler;
 import accord.api.Scheduler.Scheduled;
+import accord.api.Timeouts;
 import accord.burn.BurnTestTopologyService;
 import accord.burn.TopologyUpdates;
 import accord.burn.random.FrequentLargeRange;
@@ -89,6 +90,7 @@ import accord.local.RedundantBefore;
 import accord.local.ShardDistributor;
 import accord.local.StoreParticipants;
 import accord.local.TimeService;
+import accord.local.UniqueTimeService;
 import accord.local.UniqueTimeService.AtomicUniqueAutoStaleTimes;
 import accord.local.cfk.CommandsForKey;
 import accord.local.cfk.Serialize;
@@ -144,6 +146,73 @@ import static java.util.stream.Collectors.toList;
 public class Cluster
 {
     public static final Logger trace = LoggerFactory.getLogger("accord.impl.basic.Trace");
+
+    private static final Scheduled NOT_SCHEDULED = new Scheduled()
+    {
+        @Override public void cancel() {}
+        @Override public boolean isDone() { return true; }
+    };
+
+    /**
+     * Which background behaviours to enable, and whether to run the simulation in directed mode (see {@link Directed}).
+     */
+    public static class Options
+    {
+        public static final Options DEFAULT = new Options();
+
+        public boolean chaos = true, reconfigure = true, purge = true, restarts = true, durability = true;
+        /**
+         * If {@link #durability} is false, whether to start the durability services anyway, but with cycle times so
+         * long that they initiate no syncs of their own, so that they serve only explicit requests (e.g. those of
+         * bootstrapping after a topology change)
+         */
+        public boolean durabilityOnRequest;
+        public @Nullable Directed directed;
+
+        public static Options directed(Directed directed)
+        {
+            Options options = new Options();
+            options.chaos = options.reconfigure = options.purge = options.restarts = options.durability = false;
+            options.directed = directed;
+            return options;
+        }
+    }
+
+    /**
+     * Hooks for running the cluster in directed mode (see {@code accord.test.impl.directed.DirectedSimulation}), in
+     * which the implementation decides every message delivery, timeout and progress log action, and the clock advances
+     * only to run timed background work. The implementation supplies each node's messaging, timeouts and unique times,
+     * and runs the simulation in place of the cluster's own event loop.
+     */
+    public interface Directed
+    {
+        /**
+         * Invoked once, before any node is created
+         * @param pending the cluster's queue of local work
+         * @param nodes populated with each node as it is created
+         * @param clientReplies to receive replies to client requests
+         * @param onMessage to be notified of every message sent (for statistics)
+         */
+        void init(PendingQueue pending, Runnable checkFailures, Map<Id, Node> nodes, Consumer<Packet> clientReplies, Consumer<Message> onMessage);
+        MessageSink messageSink(Id node);
+        Timeouts timeouts(Id node);
+        UniqueTimeService uniqueTimes(Id node, TimeService time);
+        /** the node's topology sorter (see {@link accord.api.TopologySorter}): by default, as in undirected runs */
+        default accord.api.TopologySorter.Supplier sorter(Id node) { return SizeOfIntersectionSorter.SUPPLIER; }
+        /** accept a request from a client */
+        void submit(Packet request);
+        /** run until the nodes have started up */
+        void startup();
+        /** run the client workload until there is nothing more to do */
+        void run();
+
+        /**
+         * Invoked once the nodes have been created, with the means to change the cluster's topology
+         * @param topologies applies a topology (notifying the nodes by messages, and the data stores and verifier
+         *                   directly), returning false if it is not a valid next topology; see {@link TopologyRandomizer#update}
+         */
+        default void topologyChanges(TopologyRandomizer topologies) {}
+    }
 
     public static class Stats
     {
@@ -210,6 +279,7 @@ public class Cluster
     int clock;
     BiFunction<Id, Id, Link> links;
     long droppedAt;
+    @Nullable Directed directed;
 
     public Cluster(RandomSource random, MessageListener messageListener, Supplier<PendingQueue> queueSupplier, Runnable checkFailures, Function<Id, Node> lookup, IntSupplier rf, Consumer<Packet> responseSink)
     {
@@ -223,6 +293,13 @@ public class Cluster
         this.links = linkConfig.defaultLinks;
     }
 
+    void countMessage(Message message)
+    {
+        MessageType type = message.type();
+        if (type != null)
+            statsMap.computeIfAbsent(type, Stats::new).count++;
+    }
+
     NodeSink create(Id self, NodeSink.TimeoutSupplier timeouts)
     {
         NodeSink sink = new NodeSink(self, lookup, this, timeouts);
@@ -232,9 +309,13 @@ public class Cluster
 
     void add(Packet packet, long delay, TimeUnit unit)
     {
-        MessageType type = packet.message.type();
-        if (type != null)
-            statsMap.computeIfAbsent(type, Stats::new).count++;
+        if (directed != null)
+        {
+            directed.submit(packet);
+            return;
+        }
+
+        countMessage(packet.message);
         if (trace.isTraceEnabled())
             trace.trace("{} {} {}", clock++, packet.message instanceof Reply ? "RPLY" : "SEND", packet);
         if (lookup.apply(packet.dst) == null) responseSink.accept(packet);
@@ -601,6 +682,20 @@ public class Cluster
                                               TopologyFactory topologyFactory, Supplier<Packet> in, Consumer<Runnable> noMoreWorkSignal,
                                               Consumer<Map<Id, Node>> readySignal, BiFunction<Node.Id, RandomSource, Journal> journalFactory)
     {
+        return run(nodes, prefixes, messageListener, queueSupplier, nodeExecutorSupplier, agentSupplier, checkFailures, responseSink, randomSupplier, timeServiceSupplier, topologyFactory, in, noMoreWorkSignal, readySignal, journalFactory, Options.DEFAULT);
+    }
+
+    public static Map<MessageType, Stats> run(Id[] nodes, int[] prefixes, MessageListener messageListener, Supplier<PendingQueue> queueSupplier,
+                                              Function<Id, AsyncExecutor> nodeExecutorSupplier,
+                                              TriFunction<OwnershipEventListener, Scheduler, NodeSink.TimeoutSupplier, Agent> agentSupplier,
+                                              Runnable checkFailures, Consumer<Packet> responseSink,
+                                              Supplier<RandomSource> randomSupplier,
+                                              Supplier<TimeService> timeServiceSupplier,
+                                              TopologyFactory topologyFactory, Supplier<Packet> in, Consumer<Runnable> noMoreWorkSignal,
+                                              Consumer<Map<Id, Node>> readySignal, BiFunction<Node.Id, RandomSource, Journal> journalFactory,
+                                              Options options)
+    {
+        Directed directed = options.directed;
         Topology topology = topologyFactory.toTopology(nodes);
         Map<Id, Node> nodeMap = new LinkedHashMap<>();
         Map<Id, AsyncExecutor> executorMap = new LinkedHashMap<>();
@@ -609,6 +704,11 @@ public class Cluster
         {
             RandomSource random = randomSupplier.get();
             Cluster sinks = new Cluster(randomSupplier.get(), messageListener, queueSupplier, checkFailures, nodeMap::get, () -> topologyFactory.rf, responseSink);
+            if (directed != null)
+            {
+                sinks.directed = directed;
+                directed.init(sinks.pending, checkFailures, nodeMap, responseSink, sinks::countMessage);
+            }
             TopologyUpdates topologyUpdates = new TopologyUpdates(executorMap::get);
             TopologyRandomizer.Listener schemaApply = t -> {
                 for (Node node : nodeMap.values())
@@ -655,12 +755,14 @@ public class Cluster
                 @Override public TimeUnit units() { return MILLISECONDS; }
             };
             TopologyRandomizer topologyRandomizer = new TopologyRandomizer(randomSupplier, prefixes, topology, topologyUpdates, nodeMap::get, schemaApply);
+            if (directed != null)
+                directed.topologyChanges(topologyRandomizer);
             List<DurabilityService> durabilityServices = new ArrayList<>();
             List<Service> services = new ArrayList<>();
             for (Id id : nodes)
             {
                 ClusterScheduler scheduler = sinks.new ClusterScheduler(id.id);
-                MessageSink messageSink = sinks.create(id, timeouts);
+                MessageSink messageSink = directed == null ? sinks.create(id, timeouts) : directed.messageSink(id);
                 TimeService timeService = timeServiceSupplier.get();
                 OwnershipEventListener ownershipEventListener = topologyRandomizer.listener(id);
                 AsyncExecutor nodeExecutor = nodeExecutorSupplier.apply(id);
@@ -670,11 +772,15 @@ public class Cluster
                 journalMap.put(id, journal);
                 BurnTestTopologyService topologyService = new BurnTestTopologyService(id, nodeExecutor, agent, randomSupplier, topology, nodeMap::get, topologyUpdates);
                 DelayedCommandStores.CacheLoading cacheLoading = new RandomLoader(random).newLoader(journal);
-                Node node = new Node(id, messageSink, topologyService, timeService, new AtomicUniqueAutoStaleTimes(timeService, 100L, MICROSECONDS),
+                UniqueTimeService uniqueTimes = directed == null ? new AtomicUniqueAutoStaleTimes(timeService, 100L, MICROSECONDS)
+                                                                 : directed.uniqueTimes(id, timeService);
+                Function<Node, Timeouts> timeoutsFactory = directed == null ? time -> new DefaultTimeouts(time, Runnable::run)
+                                                                            : ignore -> directed.timeouts(id);
+                Node node = new Node(id, messageSink, topologyService, timeService, uniqueTimes,
                                      () -> new ListStore(scheduler, random, id), new ShardDistributor.EvenSplit<>(8, ignore -> new PrefixedIntHashKey.Splitter()),
                                      agent,
-                                     randomSupplier.get(), scheduler, SizeOfIntersectionSorter.SUPPLIER, DefaultRemoteListeners::new, time -> new DefaultTimeouts(time, Runnable::run),
-                                     TestProgressLogs::new, DefaultLocalListeners.Factory::new, DelayedCommandStores.factory(sinks.pending, cacheLoading), new CoordinationAdapter.DefaultFactory(),
+                                     randomSupplier.get(), scheduler, directed == null ? SizeOfIntersectionSorter.SUPPLIER : directed.sorter(id), DefaultRemoteListeners::new, timeoutsFactory,
+                                     n -> new TestProgressLogs(n, directed != null), DefaultLocalListeners.Factory::new, DelayedCommandStores.factory(sinks.pending, cacheLoading), new CoordinationAdapter.DefaultFactory(),
                                      journal.durableBeforePersister(), journal);
                 journal.start(node);
                 durabilityServices.add(node.durability());
@@ -722,12 +828,13 @@ public class Cluster
             AsyncResult<?> startup = AsyncResults.reduce(nodeMap.values().stream().map(Node::unsafeStart).collect(toList()), (a, b) -> null);
             Pending.Global.clearActiveOrigin();
 
-            while (sinks.processPending());
+            if (directed == null) while (sinks.processPending());
+            else directed.startup();
             Invariants.requireArgument(startup.isDone());
 
             ClusterScheduler clusterScheduler = sinks.new ClusterScheduler(-1);
             List<Id> nodesList = new ArrayList<>(Arrays.asList(nodes));
-            Scheduled chaos = clusterScheduler.recurring(() -> {
+            Scheduled chaos = !options.chaos ? NOT_SCHEDULED : clusterScheduler.recurring(() -> {
                 sinks.links = sinks.linkConfig.overrideLinks.apply(nodesList);
                 if (random.decide(0.1f))
                     updateDurabilityRate.run();
@@ -735,11 +842,11 @@ public class Cluster
                     updateProgressLogConcurrency.run();
             }, 5L, SECONDS);
 
-            Scheduled reconfigure = clusterScheduler.recurring(topologyRandomizer::maybeUpdateTopology, 1, SECONDS);
+            Scheduled reconfigure = !options.reconfigure ? NOT_SCHEDULED : clusterScheduler.recurring(topologyRandomizer::maybeUpdateTopology, 1, SECONDS);
 
-            Purge purge = new Purge(clusterScheduler, random, nodesList, nodeMap, journalMap);
+            Purge purge = !options.purge ? null : new Purge(clusterScheduler, random, nodesList, nodeMap, journalMap);
 
-            Scheduled restart = clusterScheduler.recurring(() -> {
+            Scheduled restart = !options.restarts ? NOT_SCHEDULED : clusterScheduler.recurring(() -> {
                 Id id = pickNodeNotRefusing(random, nodesList, nodeMap);
 
                 Node node = nodeMap.get(id);
@@ -822,13 +929,24 @@ public class Cluster
                 trace.debug("Done with replay.");
             }, () -> random.nextInt(10, 30), SECONDS);
 
-            durabilityServices.forEach(DurabilityService::start);
+            if (options.durability)
+            {
+                durabilityServices.forEach(DurabilityService::start);
+            }
+            else if (options.durabilityOnRequest)
+            {
+                durabilityServices.forEach(d -> {
+                    d.shards().setShardCycleTime(1_000_000_000L, SECONDS);
+                    d.global().setGlobalCycleTime(1_000_000_000L, SECONDS);
+                    d.start();
+                });
+            }
             services.forEach(Service::start);
 
             Runnable stop = () -> {
                 reconfigure.cancel();
                 durabilityServices.forEach(DurabilityService::stop);
-                purge.cancel();
+                if (purge != null) purge.cancel();
                 restart.cancel();
                 services.forEach(Service::close);
                 chaos.cancel();
@@ -840,6 +958,20 @@ public class Cluster
             Packet next;
             while ((next = in.get()) != null)
                 sinks.add(next, 0, TimeUnit.NANOSECONDS);
+
+            if (directed != null)
+            {
+                directed.run();
+                stop.run();
+                while (!sinks.onDone.isEmpty())
+                {
+                    List<Runnable> onDone = new ArrayList<>(sinks.onDone);
+                    sinks.onDone.clear();
+                    onDone.forEach(Runnable::run);
+                    directed.run();
+                }
+                return sinks.statsMap;
+            }
 
             while (sinks.processPending());
 
