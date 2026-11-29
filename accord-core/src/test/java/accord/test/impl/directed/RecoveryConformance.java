@@ -36,12 +36,15 @@ import accord.local.Node;
 import accord.local.Node.Id;
 import accord.messages.Accept;
 import accord.messages.Apply;
+import accord.messages.Await;
 import accord.messages.BeginRecovery;
 import accord.messages.BeginRecovery.RecoverOk;
 import accord.messages.BeginRecovery.RecoverReply;
 import accord.messages.Commit;
 import accord.messages.Message;
 import accord.messages.PreAccept;
+import accord.messages.RecoverAwait;
+import accord.messages.RecoverAwait.RecoverAwaitOk;
 import accord.messages.Reply;
 import accord.messages.Request;
 import accord.primitives.Ballot;
@@ -92,6 +95,19 @@ import static accord.primitives.Routables.Slice.Minimal;
  *      these fails or a transaction it awaited may supersede it (l.120);
  *    - {@link Rule#RD3_WAITS}: before proposing t0, every reported potentially superseding transaction has been
  *      committed somewhere without superseding (l.116-131).
+ *  - RecoverAwait replies (the replica answers l.116-131's wait for the recovery coordinator; checked once local work
+ *    has drained after the reply, at the replying replica's stores that own the awaited transaction in the request's
+ *    scope):
+ *    - {@link Rule#RA1_AWAIT_SUPERSEDED}: an Accept only if no decided record there shows the awaited transaction
+ *      superseding (l.120: not noop, ts' > t0, the recovered transaction not in its deps);
+ *    - {@link Rule#RA2_AWAIT_STABLE}: for W proper (an earlier transaction, t0' < t0, in the simple wait; not WP's members,
+ *      which l.109 adds at ballot 0), an Accept that rests on the deps clause (ts' > t0) only once those deps are final
+ *      (stable). l.120/126 count a commit only at cbal >= b', the highest ballot reported for it in the recovery quorum
+ *      (l.111), as only such commits carry the final deps (proof, Invariant inv:stbl-cmt-ms-t); a RecoverAwait request
+ *      does not carry b', so a replica can know its commit qualifies only once it is stable (and the implementation,
+ *      preferring phase over ballot, notes in Recover that it must wait for Stable deps for this reason). It protects the proof of
+ *      Invariant inv:stbl-ms-t (stable deps of a slow-path transaction include every conflicting proposal with a lower
+ *      timestamp), case (c), slow path, "q sends RecoverOK after AcceptOK".
  *
  * Opt-in (-conformance true); it draws nothing from any random stream, so runs are unchanged without it (and with it,
  * but for its detections). The recovery coordinator's own reply is delivered locally, so is observed through
@@ -112,11 +128,43 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
 
     public enum Rule
     {
-        RR1_PROMISE, RR3_SUPERSEDING, RR4_WAIT, RR5_VOTE, RR6_COORD_REJECTS, RR7_REJECT_NOT_FAST, RR8_OPTIMISED_WAIT, RD0_QUORUM, RP1_PRIVILEGED_COORDINATOR, RD1_VALUE, RD2_FAST_PATH, RD3_WAITS, RD4_DEPS,
+        RR1_PROMISE, RR3_SUPERSEDING, RR4_WAIT, RR5_VOTE, RR6_COORD_REJECTS, RR7_REJECT_NOT_FAST,
+        /** written to close the gap that {@code privileged-skip-earlier-wait} showed (B-rules.md, increment 5) */
+        RR8_OPTIMISED_WAIT(Provenance.FAULT, "privileged-skip-earlier-wait"),
+        RD0_QUORUM, RP1_PRIVILEGED_COORDINATOR, RD1_VALUE, RD2_FAST_PATH, RD3_WAITS, RD4_DEPS,
         NP1_SLOW_PROPOSAL, NP2_FAST_COMMIT, NP3_ACCEPT_QUORUM, NP4_PREACCEPT_ORDER,
+        /** a RecoverAwait Accept contradicting the replica's decided record of the awaited transaction (l.120, l.126) */
+        RA1_AWAIT_SUPERSEDED,
+        /**
+         * a RecoverAwait Accept for an earlier awaited transaction whose deps are committed but not yet stable (l.111,
+         * l.126's ballot clause, which the request cannot carry); asked for after Track U's diagnosis of
+         * {@code recover-await-committed} (U-achievability.md R6)
+         */
+        RA2_AWAIT_STABLE(Provenance.FAULT, "recover-await-committed"),
         /** not a rule: an observation made fatal with {@code -Daccord.directed.conformanceFatal=<name>,...} (diagnosis only) */
-        OBSERVATION_MADE_FATAL
+        OBSERVATION_MADE_FATAL(Provenance.DIAGNOSIS, null);
+
+        public final Provenance provenance;
+        /** for {@link Provenance#FAULT}, the known fault that motivated it */
+        public final @Nullable String motivatedBy;
+
+        Rule() { this(Provenance.GENERAL, null); }
+        Rule(Provenance provenance, @Nullable String motivatedBy)
+        {
+            this.provenance = provenance;
+            this.motivatedBy = motivatedBy;
+        }
     }
+
+    /**
+     * Where an oracle feature comes from (the user, 2026-11-29): {@link #GENERAL}, derived generally from the protocol's
+     * pseudocode and proofs (rules tables of B-rules.md, worked through handler by handler), or {@link #FAULT}, motivated
+     * by a specific known fault (a rule written after a fault showed the gap). With {@link ScenarioOptions#hardOracles}
+     * the FAULT ones are off (their violations are only observed, as "hard:RULE"), so that benchmarks can confirm
+     * which faults are found without tuned oracle assistance. Other oracles' features are tagged where they are
+     * ({@link ReplicaAgreement#checkRejected}, {@link MaxConflictOracle}).
+     */
+    public enum Provenance { GENERAL, FAULT, DIAGNOSIS }
 
     /**
      * Counts across runs (single threaded simulations only, as {@link Coverage}): per rule, the number of times it was
@@ -626,6 +674,8 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
 
     /** whether to report each case reached as a run feature (see {@link ScenarioOptions#caseFeatures}) */
     boolean caseFeatures;
+    /** whether the rules motivated by specific known faults are off (see {@link Provenance}, {@link ScenarioOptions#hardOracles}) */
+    boolean hard;
     /** decisions to check once local work has drained */
     final List<Runnable> pendingDecisions = new ArrayList<>();
     /** the normal path's rules */
@@ -672,11 +722,19 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
             onReplySent(message.src(), state, message.message());
             if (state != null)
                 path.onReplySent(message.src(), state.txnId, state.phase, state.ballot, message.message());
+            if (message.message() instanceof RecoverAwaitOk)
+            {
+                RecoverAwait request = awaits.remove(java.util.List.of(message.dst(), message.requestId()));
+                if (request != null)
+                    onAwaitReply(message.src(), request, (RecoverAwaitOk) message.message());
+            }
         }
         else
         {
             onRequestSent(message.src(), (Request) message.message());
             path.onRequestSent(message.src(), (Request) message.message());
+            if (message.message() instanceof RecoverAwait)
+                awaits.put(java.util.List.of(message.src(), message.requestId()), (RecoverAwait) message.message());
         }
     }
 
@@ -749,6 +807,119 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
             if (delivered)
                 onRecoverReceived(begin.txnId, begin.ballot, node.id(), (RecoverReply) reply);
         }
+        else if (request instanceof RecoverAwait && reply instanceof RecoverAwaitOk)
+        {
+            onAwaitReply(node.id(), (RecoverAwait) request, (RecoverAwaitOk) reply);
+        }
+    }
+
+    /** RecoverAwait requests in flight, by (coordinator, request id), so that their replies can be checked */
+    final Map<List<Object>, RecoverAwait> awaits = new HashMap<>();
+    /** RecoverAwait Accept replies sent, checked once local work has drained (the reply may be sent from inside the task that updates the store) */
+    final List<Object[]> awaitAccepts = new ArrayList<>();
+
+    private void onAwaitReply(Id from, RecoverAwait request, RecoverAwaitOk reply)
+    {
+        if (reply != RecoverAwaitOk.Accept)
+            return;
+        // only the waits whose answers decide the recovery (l.116-131): the simple wait (HasStableDeps; HasCommittedDeps
+        // is documented for recovery's remote listeners too) and the coordinator-rejects wait; not e.g. the partial
+        // recovery's wait for a decided executeAt (awaitPartialSimple, HasDecidedExecuteAt), whose answer is unused
+        Await.Until until = request.until;
+        boolean decides = until == Await.Until.HasStableDeps || until == Await.Until.HasCommittedDeps || until == Await.Until.CommittedOrNotFastPathCommit;
+        if (!decides || !isPlain(request.txnId) || !isPlain(request.recoverId) || epochs.getAsInt() > 1)
+        {
+            skip(Rule.RA1_AWAIT_SUPERSEDED, Rule.RA2_AWAIT_STABLE);
+            return;
+        }
+        awaitAccepts.add(new Object[] { from, request });
+    }
+
+    private void checkAwaitAccepts()
+    {
+        if (awaitAccepts.isEmpty())
+            return;
+        List<Object[]> pending = new ArrayList<>(awaitAccepts);
+        awaitAccepts.clear();
+        for (Object[] p : pending)
+            checkAwaitAccept((Id) p[0], (RecoverAwait) p[1]);
+    }
+
+    /**
+     * RA1/RA2 (l.116-131, as the implementation's replica answers for its coordinator): an Accept says the awaited
+     * earlier transaction is committed without superseding the recovered one. At each store of the replica that owns it
+     * in the request's scope, its record must then be invalidated or truncated, decided with ts' < t0 (ts is final once
+     * committed: Invariant inv:slow-path-ms-t), or decided with the recovered transaction in its deps; for the last,
+     * the deps must be final (stable), since a commit counts only at cbal >= b' (l.111, l.120, l.126) and the request
+     * does not carry b'. The deps test is RD3's (any dep).
+     */
+    private void checkAwaitAccept(Id from, RecoverAwait request)
+    {
+        TxnId wait = request.txnId, txnId = request.recoverId;
+        Node node = nodes.get(from);
+        if (node == null)
+            return;
+        boolean any = false;
+        for (DelayedCommandStore store : LocalCommands.stores(node))
+        {
+            Command c = LocalCommands.get(store, wait);
+            if (c == null || c.participants() == null || request.scope.intersecting(c.participants().owns(), Minimal).isEmpty())
+                continue;
+            any = true;
+            Phase phase = Phase.of(c.status());
+            switch (phase)
+            {
+                case INVALIDATED: case TRUNCATED:
+                    continue;
+                case PRECOMMIT: case COMMIT: case STABLE:
+                    if (c.executeAt() != null && c.executeAt().compareTo(txnId) < 0)
+                        continue;
+                    if (phase == Phase.PRECOMMIT)
+                        break;
+                    boolean depends = c.partialDeps() != null && c.partialDeps().contains(txnId);
+                    if (!depends)
+                    {
+                        check(Rule.RA1_AWAIT_SUPERSEDED);
+                        fail(Rule.RA1_AWAIT_SUPERSEDED, from + " accepted RecoverAwait(" + wait + ") for the recovery of " + txnId + " though its record " + c.saveStatus() + " at " + c.executeAt() + " does not depend on it: " + LocalCommands.describe(nodes.values(), wait));
+                        return;
+                    }
+                    if (phase == Phase.STABLE)
+                        continue;
+                    // RA2 is for W proper (l.39-41: earlier transactions, awaited by the implementation's simple wait).
+                    // The coordinator-rejects wait (awaitSupersedingCoord, CommittedOrNotFastPathCommit) is for WP's
+                    // members, which join W_all at ballot 0 (l.109), so that any commit qualifies (bench/BC-ctl24, -keys 2)
+                    if (request.until == Await.Until.CommittedOrNotFastPathCommit || wait.compareTo(txnId) > 0)
+                    {
+                        skip(Rule.RA2_AWAIT_STABLE);
+                        continue;
+                    }
+                    check(Rule.RA2_AWAIT_STABLE);
+                    // diagnosis: the paper's own form (l.111, l.120): is the commit below a ballot at which the awaited transaction was accepted?
+                    Ballot committed = c.acceptedOrCommitted(), highest = highestBallot(wait);
+                    boolean below = committed != null && highest != null && committed.compareTo(highest) < 0;
+                    observe(below ? "ra2-commit-below-a-higher-accept" : "ra2-commit-at-the-highest-ballot", wait + " for " + txnId);
+                    fail(Rule.RA2_AWAIT_STABLE, from + " accepted RecoverAwait(" + wait + ") for the recovery of " + txnId + " (" + request.until + ") on deps committed at " + committed + " but not stable (" + c.saveStatus() + ", executeAt " + c.executeAt()
+                                                + "); the highest ballot it is accepted or committed at anywhere is " + highest + (below ? " (the paper's l.120 would not count this commit)" : "") + ": " + LocalCommands.describe(nodes.values(), wait));
+                    return;
+                default:
+            }
+            // undecided (or PreCommitted with ts' > t0) at a store that answered: not a rule (yet), observed
+            observe("ra-accept-undecided", from + " " + wait + " " + c.saveStatus() + " for " + txnId);
+            return;
+        }
+        if (!any) skip(Rule.RA1_AWAIT_SUPERSEDED, Rule.RA2_AWAIT_STABLE);
+        else check(Rule.RA1_AWAIT_SUPERSEDED);
+    }
+
+    private @Nullable Ballot highestBallot(TxnId txnId)
+    {
+        Ballot[] highest = { null };
+        LocalCommands.forEach(nodes.values(), txnId, (n, s, id, c) -> {
+            Ballot b = c.acceptedOrCommitted();
+            if (b != null && (highest[0] == null || b.compareTo(highest[0]) > 0))
+                highest[0] = b;
+        });
+        return highest[0];
     }
 
     private void onReplySent(Id from, @Nullable ProtocolModel.PhaseState state, Message reply)
@@ -1678,6 +1849,11 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     void fail(Rule rule, String message)
     {
         ++VIOLATED[rule.ordinal()];
+        if (hard && rule.provenance == Provenance.FAULT)
+        {
+            observe("hard:" + rule.name(), message);
+            return;
+        }
         if (!LENIENT.isEmpty() && java.util.Arrays.asList(LENIENT.split(",")).contains(rule.name()))
         {
             observe("lenient:" + rule.name(), message);
@@ -1698,6 +1874,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     {
         path.beforeDecision();
         checkDecisions();
+        checkAwaitAccepts();
         if (violation != null)
             throw violation;
     }
@@ -1707,6 +1884,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     {
         path.beforeDecision();
         checkDecisions();
+        checkAwaitAccepts();
         if (violation != null)
             throw violation;
     }

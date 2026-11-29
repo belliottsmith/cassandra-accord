@@ -472,7 +472,9 @@ in the run panel.
 Checks that report a protocol violation: values decided against values that may already be chosen
 (`ChosenValues`), replicas' agreement on executeAt, deps and data (`ReplicaAgreement`), the burn test's verifier,
 liveness (`-liveness-detects`), and the opt-in conformance oracle (`-conformance true`). A detection counts only if
-the same genome passes with the faults off.
+the same genome passes with the faults off. `-hard-oracles true` turns off the oracle features written for a specific
+known fault (conformance rules RR8 and RA2, `ReplicaAgreement`'s REJECTED executeAt check, `MaxConflictOracle`), to
+confirm what is found without tuned oracle assistance (`RecoveryConformance.Provenance`, plans/tracks/B-rules.md).
 **Randomised:** no.
 
 ## measurement | Measurement notes

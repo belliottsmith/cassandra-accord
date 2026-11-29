@@ -273,6 +273,8 @@ public class FeatureCoverage
         UNCOVERED.put("S.maxRunCpuSeconds", "a per-run CPU budget: fingerprint runs end by their deterministic step limits (30s is never reached), and a run that hits it is machine-dependent");
         UNCOVERED.put("S.scheduleParams", "the text of -schedule-params, parsed into the fields it names (the items using it exercise the parser)");
         UNCOVERED.put("S.conformance=false", "the off value of an observer (RecoveryConformance): nothing to exercise; its on value is claimed");
+        UNCOVERED.put("S.hardOracles=false", "the default (every oracle feature on): the value of every line; its alternative is the one to exercise");
+        UNCOVERED.put("S.hardOracles=true", "turns off only fault-motivated oracle features (RecoveryConformance.Provenance), so changes only detections, which fingerprint corpora lack outside KnownDetections; KnownDetections.HARD replays it (KnownDetectionsTest)");
         UNCOVERED.put("S.caseFeatures=false", "the off value of an observer (proof-case features): nothing to exercise; its on value is claimed");
         UNCOVERED.put("awaitSourceWeights", "the sorter's AWAIT sources (SynchronousRecoverAwait with a choice of sources): insensitive in 100 keys-2 sorter runs, also with progress-log runs and with every recovery and crash chance 1 (150 runs)");
         UNCOVERED.put("electorateExcessWeights", "an electorate gene's excess (ScheduleConfig.electorate) is clamped to rf - 1: insensitive at the defaults (200 runs at 1 key, 100 at 2) and at -rf 7 -electorates 1 (100 runs)");

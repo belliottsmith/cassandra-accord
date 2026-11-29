@@ -171,8 +171,20 @@ public final class KnownDetections
         new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true", "7313976951626353598", "conformance")
     );
 
+    /**
+     * {@link #CONFORMANCE} with {@code -hard-oracles true} (fault-motivated oracle features off, see
+     * {@link RecoveryConformance.Provenance}): RD3_WAITS (general) still detects; RR8_OPTIMISED_WAIT (written for
+     * privileged-skip-earlier-wait) is off, and that run is then detected later by ReplicaAgreement; and
+     * ReplicaAgreement's REJECTED check (written for rejected-no-medium-path) is off, and nothing else detects its run
+     */
+    static final List<Detection> HARD = List.of(
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "-847214821943596480", "conformance"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "7313976951626353598", "agreement"),
+        new Detection("rejected-no-medium-path", NARROW + " -hard-oracles true", "8848926850143256364", "passed")
+    );
+
     /** the detections {@link KnownDetectionsTest} checks */
-    static final List<Detection> ALL = concat(SCENARIO, SCHEDULE_DEFAULTS, CONFORMANCE);
+    static final List<Detection> ALL = concat(SCENARIO, SCHEDULE_DEFAULTS, CONFORMANCE, HARD);
 
     /**
      * the detections in {@link Fingerprint}'s baseline: the Scenario director's (its two legacy positions entries went
