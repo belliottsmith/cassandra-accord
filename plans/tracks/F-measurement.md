@@ -1384,6 +1384,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   placement + 0.45/0.3/0.25, -jobs 2) and **queue 45** (P arm: placement, -jobs 3, after queue 43): controls, quick, hard
   seed 81 vs A34-hard, @unseen, @heldout2 (~30 CPU-h each). The user to decide both defaults after.
 
+- **11:41, BC (track-BC `06159f72`, notes `e086f469`; not merged)**: Track C's C-stbl-c counters (inv:stbl-ms-t case
+  (c)): on short controls about half of t0 proposals after a wait rest on the dep clause, and the RA2-guarded boundary
+  (a commit below the highest ballot) is reached a few hundred times per 4 CPU-min; so recover-await-committed's rarity
+  is in the later steps of U's route. Open question 3 sharpened (the divergence stands), question 8 drafts for the
+  authors. **Second held-out sighting:** reading CommandsForKey's recovery code with fault lines filtered, BC saw the
+  effect lines of two unnamed fault switches and stopped (to the user). Waiting for queue 43.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
