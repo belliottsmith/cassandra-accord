@@ -1362,6 +1362,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   at an approximately uniform point across the remaining slots (after the previous), rather than a uniform
   per-message chance (more control over fates). A stopped and resumed with it (its edits kept).
 
+- **10:22, BC increment 6 (track-BC `9cccc36f`, notes `a589e1f1`; not merged)**: RA1_AWAIT_SUPERSEDED (general) and
+  RA2_AWAIT_STABLE (fault-motivated) on RecoverAwait replies, from R l.111-131, protecting `inv:stbl-ms-t` case (c);
+  RA2 fires ~1.1e-2 per run on recover-await-committed (U's reconstructed genomes caught at decisions 30-57). Hard mode
+  `-hard-oracles true` with provenance tags (fault-motivated: RR8, RA2, ReplicaAgreement's REJECTED check,
+  MaxConflictOracle; B-rules Decision 16); `KnownDetections.HARD`: rejected-no-medium-path then passes. A keys-2 RA2
+  false positive found in smoke controls and fixed (partial recovery's HasDecidedExecuteAt wait). Fingerprints
+  identical, tests pass, BurnTest unchanged. **Held-out sighting:** a grep showed BC the description of an UNSEEN
+  config (recover-await-unstable-dep) and RecoverAwait's fault lines; BC kept RA1/RA2 to RD3's existing deps test;
+  discount @unseen for that fault at this commit (to the user). **Queue 43** (-jobs 3): Requests 12 (false positives,
+  gate) and 13 (value: new/base/hard/prev arms, @tuned+@heldout2, 4 x 120s, seed 33). BC resumed on C-stbl-c (small).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
