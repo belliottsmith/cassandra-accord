@@ -1,0 +1,1821 @@
+# Track A: tight control of the run (schedule v2)
+
+Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; also 6.7, 6.9 and [R §3.3-3.5].
+
+## Status
+
+- **2026-11-27 (20:05 task: fast-quorum-medium-path's entry; done). Checkpoint: R34.** Merged `directed-burntest`
+  (543ed91d, fast forward). F42-repro's detection (trial 8, `-genome -203043195450083169`) replays under the defaults
+  (agreement) and passes without the fault, no -nearby needed (`bench/A-known5b/fqmp.out`); added to
+  SCHEDULE_DEFAULTS. recover-await-committed is still the only fault without a generation-5 reproducer (0/8 A34-hard,
+  0/12 F42-repro). Gates: Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, features f1b08d76c3d7694d identical
+  (features hashes only CONFORMANCE); **known-schedule 89c18d243ec7d15d over 16**; seven tests pass (DirectedBurnTest
+  three times); BurnTest -s 1 956/0/41/2/1; unseen 4/4 f53cf6b2fea46480; heldout2 22/22 76f4fe8d50a3b2b8 (as now).
+  **R34 (merge request):** merge track-A at this commit; test-side only, no controls needed.
+
+- **2026-11-27 (18:35 task: fill KnownDetections, the pmk guard, catchUpHeadWeights; done). Checkpoint: R33.**
+  Merged `directed-burntest` (e392428b, fast forward). Commit `21f798cc`; bench `bench/A-known5/`.
+  - (1) From `bench/A34-hard`'s detecting trials (Reproducers -nearby 20, `found.out`: all 5 replay under the
+    defaults and pass without the fault): **committed-no-wait** `676427726059561834` (invariant; its only detection,
+    1/8), **recover-accept-skip-wait** `-847214821943596480` (agreement; 4/4 replay). discard-preaccept-deps at keys 2:
+    not in A34-hard (keys 1), so a directed search (`discard-k2`, 2 x 300 s, seed 96): both found (149 s, 276 s),
+    both replay; entry `7333486744534619212` (agreement). fast-quorum-medium-path and recover-await-committed: 0/8 in
+    A34-hard, still without. **CONFORMANCE**: RD3_WAITS back, on recover-accept-skip-wait `-847214821943596480` with
+    `-conformance true` (all 4 of its genomes report conformance; checked the rule is RD3_WAITS; `conf.out`).
+  - (2) The privileged-multi-key guard: `buggy-shards.diff` applied (env-gated, reverted after), ParallelBench at
+    keys 2 (`pmk`, 2 configs x 2 trials x 300 s, seed 95): **4/4 chosen in 0.8-12.8 s**. Replayed without the env
+    (`pmk-current.out`): all pass; with it (`pmk-buggy.out`): all chosen. Entries: privileged-multi-key-fixed
+    `4374494976813830604` (chosen with or without the fault: a two-shard txn "decided on the fast path" by one
+    shard's votes, then invalidated) and privileged-multi-key `3384904322962871855` (buggy-chosen only with the fault,
+    same class). **Unexplained:** the re-baselining's `pmk`/`pmk2` (270 s, nothing) contradict this; most likely the
+    diff or env was not in effect then (not verifiable now).
+  - (3) **catchUpHeadWeights is not defunct.** Full Fingerprint with the Options default null (and also with both
+    defaults null): schedule 619dbd004d75c0cb, features 0f7bdd1779d70909 (actions differ in schedule:control runs
+    131, 175, 191 of 200, schedule-keys2:control 18, 58 of 100, 9 features lines); reversed (the coverage
+    perturbation): schedule, known-schedule and features all differ (not schedule:control nor keys2:control, which is
+    why the earlier claims there were insensitive: sparse, role-coincident). Kept; claimed on `anchors-unrelated`
+    (ops 2-4, keys 2: COVERED 10/100, READ 10/100), removed from UNCOVERED. Nothing to retire (glossary unchanged).
+  - Gates at `21f798cc`: Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45 identical; **known-schedule
+    5706739149fe51e8 over 15, features f1b08d76c3d7694d over 1000** (the added entries; nothing else differs); seven
+    tests pass (DirectedBurnTest three times); BurnTest -s 1 956/0/41/2/1; unseen 4/4 f53cf6b2fea46480; heldout2
+    22/22 (defaults5 16/16, scenario 6/6) 76f4fe8d50a3b2b8 (as now).
+  - **R33 (merge request):** merge track-A at this commit; test-side only (KnownDetections, FeatureCoverage claims),
+    no stream change, so no controls needed.
+
+- **2026-11-27 (09:40 task: apply the single re-baselining; in progress).** The user's decisions: gap mechanisms
+  G3, G5, G1, G6 as per-run shares (each on with chance 0.5, keyed on the run seed, written in the text); no aliases
+  (old option names and text tokens rejected with one 'retired' message); P2 and O2 for all runs; generation 4 retired
+  (5 the only one; 3 only if recover-await-committed cannot be re-found). Merged `directed-burntest` (321472c9, ff).
+  Bench: `bench/A-rebase/` (`measure.sh <name>`: Inventory + QuorumAudit 1,500 runs warm-up 300, OperatorEffect,
+  keys 1 and 2; `sum.py <names>` the guards; `gates.sh [notests] [heldout]`). Intermediate commits: KnownDetectionsTest
+  and some FeatureCoverage claims fail by design until the re-recording at the end.
+  - Step 1 (measure before): `before-*`: k1 50.1 r/s, decisions 1067, tail 13.15%, Q6/run 1.389, both 48.45%;
+    k2 44.0 r/s, 1189, 13.86%, 1.290, 49.12%; mutations differing 25/120 (k1), 29/120 (k2).
+  - Step 2, P2 (`fe58381d`): keyed tail for every run (Tail.keyedPick: hash of tailSeed, stable key, pick number:
+    uniform at each pick). **Finding:** a per-key hash kept until picked (R's least-hash form) starves high-hash keys:
+    decisions +36%, runs/s -45%; re-drawing every key's hash per pick fixed it. Guards (`p2`): 53.7 r/s, 1068, 13.33%,
+    1.387, 48.45% (k2 44.6, 1188, 13.79%, 1.289, 49.12%). Schedule df3b6e805ed17a8b, known-schedule 86569652820dd0ca,
+    features 7c2aa58551d44ba6; Scenario identical.
+  - Step 3, O2 and O8 (`ea0a9b15`): QUIET once (kindActivity x 0.85, modeWeights four active modes); entry point
+    once (`entryWeights` 3 rows x 4; maybeRecover/via genes, MAYBE_RECOVER operator, five CLI options retired; explicit
+    `entryPoint=` token for tools). Guards (`o2o8`): k1 50.6 r/s, 1059, 13.43%, Q6 1.329 (-4%), both 47.03%; k2 42.7,
+    1180, 14.28%, 1.341 (+4%), 48.49%; mutations 27/120 both. Schedule c2c56f86225ca7a7, known-schedule
+    0bc4995e27023c72, features 34aa63ef0f254a5f. FeatureCoverage: 3 claims insensitive on the new stream
+    (otherAnchorWeights, faultRecoveryWeights, crashEndsCoordination): re-pick at the end. **G3 note for step 6:** its
+    slow draw is gated by the activity draw, now 0.85x as likely: keep its law with slow weights 0.647/0.118/0.176/0.059
+    (the screened 0.7/0.1/0.15/0.05 with non-NONE / 0.85).
+  - Step 4, P1 (`803f9ad0`): levels-native genome (no slot/position/shape/probe/late-reply/scatter/slow/startIndex
+    genes; heal delay its own gene; 17 operators, Meta's 6 positions features and the antithetic mirror removed; options
+    and CLI flags retired). Mutations differing 25 -> 51/120 (k1), 29 -> 60/120 (k2). Guards (`p1`): k1 49.9 r/s, 1066,
+    12.75%, Q6 1.305 (-6%), both 48.02%; k2 44.4, 1199, 13.78%, 1.237 (-4%), 48.09%. Schedule 27b7bb7722b7cc1e,
+    known-schedule 31927ec2991d0a79, features e506a0472023d787 over 940. ExplainerSyncTest passes alone (its FaultBench
+    init fails in the combined run by test order: 'Cannot set ProtocolModifiers', as seen before). FeatureCoverage:
+    meta claims fixed; insensitive claims re-picked at the end.
+  - **Latent coupling found:** RoundEngine's per-shard decision (`mixKey(u) + 10`) and G3's slow level (`mix(u + 10)`)
+    share salt u+10 of the same round key: fix in step 6 (G3 its own salt).
+  - Step 5, P7(b) (`699e0381`): generation 5 only; reproducers `-schedule-defaults 5` + differing options; texts begin
+    `generation 5`, constant lines gone, legacy line names renamed (see commit); `reproducerArgs` rejects reproducers
+    without a generation; all retired options one message (`Schedule.RETIRED`). Schedule and known-schedule identical
+    (texts are not hashed); features 45a795dfcbfb21f3 over 898 (levels-3 item gone). Generation 3: not kept; if
+    recover-await-committed needs its two parameters, record them as `-schedule-params preAcceptCutProfileWeights=null,
+    coordinatorAnchorProfileChance=0` (the draws differ anyway).
+  - Step 6, gap shares (`d08d09bd`): `gapShares` 0.5 x4, keyed by levels seed (`Schedule.gaps`); screened weights
+    (G3 adjusted for O2); G3 own salt u+14; stats `gap G<n> on`, `gaps on <k>` (400 runs: 47-52% each, all four 6.8%,
+    none 7.3%). DirectedBurn now initialises FaultBench (ExplainerSyncTest's order failure fixed). Guards (`gaps`): k1
+    57.3 r/s, 1075, 13.16%, Q6 1.299, both 48.05%; k2 46.7, 1200, 13.91%, 1.247, 47.96%; children differing 47, 56 /120.
+    Schedule 083921c2eb400c45, known-schedule 7e653eaa28ca6705, features cc12385750f931cd over 940.
+  - Step 7 leftovers (`6c8cd1f8`, identical): INERT/STREAM_ONLY empty; repair/normalise/END/now removed.
+  - Step 8 renames (`a68225d4`, Fingerprints identical): COMMIT/RECOVER, modes NONE/COMPOSE/CATCH_UP/BOTH, superseded
+    LINGER/DROP/DELIVER, Step/StepKind, unplanned, canonical role tokens, fateWeights, catchUpCommit; no aliases.
+    Not done: the `levels ` count prefix.
+  - Step 9, re-recording (`1818cf8d`): KnownDetections from fresh searches (`bench/A-rebase/search1`, 12 TUNED x
+    240 s; `search2`, the 5 missing x 2 x 300 s; keys-2 discard-preaccept-deps 2 x 120 s), replayed by Reproducers
+    under the defaults (`bench/A-rebase/repro`): 8 entries (instability, discard-preaccept-deps, stable-fast-ignore-
+    promised, privileged-commit-fail-stable, medium-path-quorum, privileged-skip-earlier-wait, privileged-coord-wp,
+    rejected-no-medium-path). **Not re-found**: committed-no-wait, fast-quorum-medium-path, recover-accept-skip-wait,
+    recover-await-committed, discard-preaccept-deps at keys 2; privileged-multi-key oracle checks (`pmk`, `pmk2`)
+    out. **Generation 3 not kept, against the letter of the user's fallback**: P1 removed the positions genes its
+    pinned genome was drawn from, so a generation-3 entry cannot replay at all; SCHEDULE_PINNED removed. CONFORMANCE:
+    one entry (RR8). FeatureCoverage re-placed; catchUpHeadWeights UNCOVERED (insensitive in 300 runs, possibly
+    defunct: open question). parameters.md rewritten for generation 5.
+  - Step 10, explainer `--tracked` regenerated, SMOKE OK (`9d604754`).
+  - **Final gates at `9d604754`**: Scenario 3b97ed3b913d544d (identical), schedule 083921c2eb400c45, known-schedule
+    636bb5476cbf1e21, features 7b68cbd3ed4ccf17 over 999; the seven tests pass (DirectedBurnTest three times);
+    BurnTest -s 1 956/0/41/2/1; ParallelBench arg check (`bench/A-rebase/argcheck`, @control 1 x 15 s keys 2,
+    liveness: 16 trials clean). Held-out gates fail by design: `unseen --current` prints no fingerprint line (its texts
+    are retired); heldout2 6/22 (defaults4 0/16, scenario 6/6) 1dcd4401637954e9. **Checkpoint: R32** (controls,
+    quick, hard vs queue 37's off arm; the commit for U and E).
+
+- **2026-11-27 (task: P8, vocabulary with P4-P6, prepare the re-baselining; in progress).** Merged `directed-burntest`
+  (57d6af06, fast forward).
+  - **P8 done** (`8740c7d8`). Confirmed first: KnownDetections' SCHEDULE string and all 1,672 levels reproducer lines
+    in `bench/` (grep of every line with `-schedule-delivery levels`) carry only the remaining values, and no
+    `-schedule-params` in bench names `anchors` or a composition weight. Retired: binding KIND, starts PROGRESS_LOG,
+    fetchGate NONE/DISSEMINATED, startAt REPLICA/WITNESS + StartRole, invalidateScope ROUTE, config SCENARIO,
+    seededMutations/tailKeyed/startGene false, slowKey MESSAGE, adhocOptions DEFAULT, electorateCuts false,
+    anchors=false, proposal 4's compositions. Options and text lines parse with the remaining value only
+    (`Schedule.RETIRED_LEGACY`, `ScenarioOptions.retired`); texts without `anchors` or `fetchPhase` are rejected.
+    **Held-out finding:** with the unkeyed tail removed too, unseen fell to 1/4: three of its four reproducers are
+    schedule texts without a `tailKeyed` line (found with a temporary log of which of my checks fired, nothing of the
+    material read). So the unkeyed tail (tailSeed 0) stays for texts; only the option is retired. Also kept: a text
+    without `txn` lines takes Scenario's genome config; Meta.parse's `Options.legacy()` (chances 0,
+    crashEndsCoordination false). Behaviour change only off the defaults: a parsed meta schedule's mutations now
+    use seeded mutations and start genes (as drawn ones do).
+  - Gates at `8740c7d8`: Scenario 3b97ed3b913d544d, schedule d9e28cb711a0ebee, known-schedule e4a9279f40bf810d
+    identical; **features 06e430588738919a over 982 lines** = the R30 baseline with exactly the items legacy-values,
+    start-replica, fetch-disseminated, start-witness, no-anchors, compositions, unseeded-mutations removed (checked by
+    `/tmp/A-gaps/fphash.py` on the saved full output); seven tests pass; unseen 4/4 f53cf6b2fea46480; heldout2 22/22
+    0ee429cb0a91b94f; BurnTest -s 1 956/0/41/2/1.
+  - **P4** (`a98d12de`): one ladder `Levels.Level` + `Levels.Ladder` (CUT, REACH, INSIDE, REPLY, SLOW, INFERENCE)
+    replacing CutLevel, Reach, Inside, Reply, Slow, Suspect; positional vectors and stepping mutations index the
+    use's ladder (every `ordinal()` on a level replaced by `ladder.index`); text names unchanged.
+  - **P5** (`0918475f`): one role vocabulary `Roles.Role` + `Roles.RoleSet` (CUT_HEADS, CATCH_UP_HEADS, Y_HEADS,
+    PLACEMENT, FAULT_TARGETS, COORDINATOR, VOTES, FETCH/READ/AWAIT_SOURCES) replacing Placement, NodeTarget,
+    ScheduleConfig's CoordinatorRole and VoteRole, Sources.Role and the head string arrays; each member keeps its
+    use's printed token (OTHER_COORDINATOR, COORDINATOR, Y_COORDINATOR, OWN_COORDINATOR, !WITNESS, ANY_FETCH...) for
+    texts and counts. **Named weights** in `-schedule-params`: `QUORUM:0.35/ALL:0.1` (others 0; length the current
+    vector's, longer if a later member is named); `fateWeights` alias. LevelsTest.testNamedWeights.
+  - **P6, preserving part** (`cd5dafc9`): `RoundEngine.AnchorPoint`/`AnchorSet` (RECOVERY_ANCHORS, also faults',
+    COORDINATOR_ANCHORS, OTHER_ANCHORS, FETCH_ANCHORS), named by spec (`PA:d:QUORUM`), writable by name;
+    `Schedule.Vocabulary` the common interface. The heal delay as a keyed gene is stream-changing: in the plan.
+  - **Vocabulary pass, preserving part** (`17883ff9`, `a28ef59d`, explainer `55ad0d3d`): Delivery enum and
+    Options.delivery gone (the `delivery LEVELS` line stays: it carries the round events' genes; absent = positions
+    text, rejected at parse); `-schedule-defaults` alias; `Parts` -> `Rounds`; glossary merges (event-order and
+    unrounded into round-event, txnid-skew into timestamps). **Finding: count strings feed the features (and so the
+    fingerprints)**, so renames that change them (RoundKind DECISION->COMMIT and BEGIN->RECOVER, the modes
+    QUIET/LOCAL/REMOTE/FULL -> NONE/COMPOSE/CATCH_UP/BOTH, superseded NONE/DROP/ALL -> LINGER/DROP/DELIVER, PartKind,
+    Part -> Step, adhoc -> unplanned in identifiers and counts) are not preserving: moved into the re-baselining (plan
+    step 8). The `positions` glossary entry stays until P1 removes the inert genes it lists.
+  - Gates at the head (`55ad0d3d`), identical at every commit since P8: Scenario 3b97ed3b913d544d, schedule
+    d9e28cb711a0ebee, known-schedule e4a9279f40bf810d, features 06e430588738919a over 982; seven tests (DirectedBurnTest
+    run three times); BurnTest -s 1 956/0/41/2/1; unseen 4/4 f53cf6b2fea46480; heldout2 22/22 0ee429cb0a91b94f.
+  - The re-baselining is planned (Design, "The single re-baselining: plan"), not applied. **Checkpoint: R31.**
+
+- **2026-11-26 (15:10 task, done): G6 widened removed** (the coordinator's decision: it failed its purpose, M3 = 0).
+  Reverted `2a7dbf8b` and its explainer commit `d1e0a850` (`647785a6`, `d057d2d2`: `timeoutLost`, `levelsTimeoutLost`,
+  `lose`, the timeout-lost item, the test arm, the glossary sentence; the explainer back to its R28 state, which
+  matches the code again); kept the counts by source (`8822e69f`). parameters.md row "(removed) `timeoutLost`" with
+  why it cannot work (due in round events after the run's last event). Gates: all four Fingerprint lines as R28
+  (features 616aba9b3b4f2d08 over 1296 lines); seven tests pass; BurnTest -s 1 956/0/41/2/1; unseen 4/4
+  f53cf6b2fea46480; heldout2 22/22 0ee429cb0a91b94f. **Checkpoint**: R30. Waiting for queue 37/38's detection results and
+  the user's decisions (P8, vocabulary, re-baselining).
+- **2026-11-26 (14:05 task, in progress): G6 widened to isolation losses (R-gaps.md 6).** Merged `directed-burntest`
+  (2d23ba3b, then the R-gaps 6 merge, fast forward).
+  - **Measurement** (`8822e69f`; all gates identical, features 616aba9b3b4f2d08): every DROP decision of a message
+    whose reply is still awaited records its loss source by request key, by category: `levels fate drop` FATE_DROP,
+    `levels reply fate drop` REPLY_DROP, `levels superseded drop` SUPERSEDED, `isolated sender` ISOLATED_REPLY (a
+    reply) / ISOLATED_WAITER (a request), `crashed` CRASHED, `... isolated drop` of a reply ISOLATED_WAITER, else OTHER.
+    Each TIMEOUT of an awaiting counts `timeout source <S> by tail|levels` (S: the loss source, else CRASHED if its
+    flow crashed, else OTHER; levels also `(replica isolated|not isolated)`); at the end `timeout source <S> never`
+    (still awaited) and `gone` (a loss whose awaiting was cancelled by its coordinator, untimed). In `stats()` only.
+  - **Widened G6 built** (`2a7dbf8b`): `lose(message, isolation)` in ScheduleDirector (adds to `lost`), overridden in
+    RoundEngine to register the awaiting (if still awaited) at `eventCount + n` by the round's G6 genes; the three
+    sites use it (G1's drop with isolation false, so it registers whatever timeoutLost). A fired levels timeout removes
+    its `lost` key. `timeoutLost` (Options true; Schedule materialises `weights != null && timeoutLost`; text
+    `levelsTimeoutLost` printed with `levelsTimeouts`, absent: false = as first built). Gates: identical except
+    features 1d3260dedb594fa9 over 1338 lines (without the new item 616aba9b3b4f2d08); seven tests; held-out 4/4,
+    22/22; BurnTest -s 1 956/0/41/2/1.
+  - **Pre-screen finding** (100-run trials, debug counts since removed): ISOLATED_REPLY awaitings are registered
+    (about 0.6 per run) but none fired by levels: the tail's `tail lost timeout` takes them first, while still 1 to 16
+    events from due (no round events follow: the replica is isolated late, other replicas complete the work, the run
+    quiesces). Counting from the loss in round events therefore rarely reaches due for these. M3 may fail by design.
+  - **Screen done** (`bench/A-gaps/screen3.sh g6w`, snapshot `snap-g6w`, one core; summary `g6w-sum.sh`; files
+    `g6w-inv-k{1,2}.txt`, `g6w-qa-k{1,2}.txt`, `g6w-crr-{off,built,widened}.txt`). Results under Results, "G6 widened".
+    **Verdict, by R's rule fixed in advance: the widened arm fails only M3 (ISOLATED_REPLY timeouts by levels 0.000
+    per run, mark 0.3), and the as-built arm passes M1 on its own sources (-37.5% / -36.9%), M2, M4, M5 and the guards:
+    so "as built accepted instead".** Widened passes M1 narrowly (-30.2% / -30.8%), M2, M4, M5 and every guard.
+  - Explainer regenerated (`--tracked`, SMOKE OK). Final gates at the head: as the mechanism commit (seven tests
+    pass, run twice; held-out 4/4, 22/22). **Checkpoint**: R29.
+
+- **2026-11-26 (13:00 task, in progress): screen procedure fixed; G6, G1.** Merged `directed-burntest` (47c85d67).
+  - **Procedure fix** (`a commit "Inventory and QuorumAudit: -warmup"`): both tools take `-warmup <runs>` (default 0):
+    that many genomes per arm, alternating arms, run and discarded before measuring; runs/s to one decimal. Check:
+    with `-warmup 300`, arms " | |G3" run at 53.0 / 53.0 / 53.0 runs/s (`g3-qawarm-k1.txt`; without it the first arm
+    ran at 47 and later ones at 55). New script `bench/A-gaps/screen2.sh` (warm-up 300; `KEYS`, `QAONLY`, `PAR`,
+    `CPFILE` env), `snap.sh <name>` (snapshot of build/ so screens run while the tree is rebuilt; prints a cp file),
+    `crr.sh` takes `CPFILE` too.
+  - **Q6 guard re-read with the fix** (QuorumAudit, warm-up 300; per CPU-hour = Q6 per run x runs/s):
+    G3 k1 +0.4% (Q6 1.389 -> 1.394, 53.0 -> 53.0 runs/s), k2 +1.2% (1.291 -> 1.292, 43.3 -> 43.8): **pass**.
+    G5 k1 +0.9% (1.389 -> 1.369, 51.8 -> 53.0), k2 +2.2% (1.291 -> 1.310, 42.5 -> 42.8): **pass**
+    (`g3w-qa-k2.txt`, `g5w-qa-k{1,2}.txt`). So **G3 and G5 pass every mark and guard**. (Their other runs/s guards
+    were "up" under the bias, so their verdicts stand.)
+  - **G6 built** (`f7ae7c55`): gates identical except features 9f1abac6ec7d70cf over 1254 lines (without the new
+    item's 42 lines 0fa7c8c108cccff8). Screen g6 running (screen2.sh + crr.sh, snapshot `snap-g6`).
+  - **G6 screen** (fixed procedure; `g6-inv-k*.txt`, `g6-qa-k*.txt`, `g6b-inv-k*.txt` (with the new quiescence
+    counts, `87a3a434`), `g6-crr-*.txt`; arms off | timeoutDelayWeights=0.5/0.5; off -> on per run):
+    - `levels timeout fired` per run, k1 >= 3: **pass** (8.19; k2 8.46); of those short >= 30%: **pass** (77%).
+    - `tail AWAITING_REPLY` per run down >= 25%: **FAIL** (13.06 -> 11.91, -8.8%; k2 14.42 -> 13.26, -8.1%).
+      Registered 13.4 per run, fired 8.2, no-op 4.7 (the awaiting already gone): most tail AWAITING_REPLY timeouts
+      are not of a round's own fate-DROP requests (superseded remainders, crashed flows 'tail crashed timeout' 16.6,
+      isolation), which G6's minimal form leaves to the tail by design (R-gaps 2, Scope).
+    - decisions per run not up > 10%: **pass** (-1.4% / -1.4%).
+    - coordinations failing with Timeout before quiescence >= 0.3 per run: **pass** for recoveries (the direct
+      starts' coordinations; the original coordinators' failures have no hook): 0.083 -> 0.435 (k1), 0.070 -> 0.385
+      (k2). Recoveries begun (direct starts) reported: Recover failed Timeout 0.38 -> 0.49, Preempted 0.74 -> 0.78.
+    - guards: outcomes clean; runs/s 51.8 -> 53.9 / 43.2 -> 44.6; tail share 13.15 -> 13.05%; Q6 per CPU-hour
+      +4.7% / +4.2%; both-orders share 48.4 -> 48.4%; C-rr per 1,000 (k2) 3a -2.4%, 4b -2.3%, 4a 9.8 -> 10.7: pass.
+    - **Verdict G6: one mark fails (tail AWAITING_REPLY -9%, mark -25%); not accepted under R's rule.** Marks not
+      moved. A wider scope (superseded remainders' drops too) is R's to propose.
+  - **G1 built** (`4e75bbe3`; measurement commit `87a3a434` before it): gates identical except features
+    616aba9b3b4f2d08 over 1296 lines (without the new item's 42 lines 9f1abac6ec7d70cf); seven tests pass; held-out
+    gates hold; BurnTest -s 1 956/0/41/2/1.
+  - **G1 screen** (`g1-inv-k*`, `g1-qa-k*`, `g1-crr-*`; arms off | replyFateWeights=0.85/0.15):
+    - `levels reply fate drop` per run k1 >= 3: **pass** (10.36; k2 11.05); short at the drop >= 20%: **pass**,
+      narrowly (21.9%; k2 20.5%); tail lost timeout up (reported): 3.05 -> 6.92; decisions not up > 10%: **pass**
+      (+0.7% / +0.6%).
+    - guards: outcomes clean; runs/s 52.0 -> 52.9 / 42.5 -> 42.9; tail share 13.15 -> 13.97% (k1), 13.86 -> 14.43%
+      (k2) (<= 2 pp); Q6 per CPU-hour +3.2% / +2.6%; both-orders share unchanged; C-rr per 1,000 (k2) 3a +2.3%,
+      4b +1.5%, 4a 9.7 -> 9.9: pass. **Verdict G1: passes.**
+  - **Accepted gaps: G3, G5, G1** (G6 fails one mark). Stacked on-arm checked to parse and act (20 runs, keys 2: slow
+    marks, Y_COORD in cut, reply fate drops all present). Explainer regenerated (`d2f95850`). **Checkpoint**: R28.
+- **2026-11-26 (11:50 task, in progress, on `track-A`): P10, then the gaps G3, G6, G1, G5** (R-gaps.md). Merged
+  `directed-burntest` (7f3ec529, fast forward). Gates after every commit: `/tmp/A-nopos/gates.sh` (all identical to
+  the baselines below unless said).
+  - **P10 done** (five commits, all gates identical: Scenario 3b97ed3b913d544d, schedule d9e28cb711a0ebee,
+    known-schedule e4a9279f40bf810d, features 0eea5778dbb63be2; the seven tests pass; unseen 4/4 f53cf6b2fea46480;
+    heldout2 22/22 0ee429cb0a91b94f):
+    - `3eed5ef5` step 1: `earlyOf` confirmed unreachable (made to throw: all gates identical), then removed with
+      probeOf, orderOf, positions compose/pivotOf and holds, footprints, probe nodes, key, PendingOrder, AuxEvent,
+      aux parts, TIMEOUT parts, the deferred flag (stat "parts deferred", always 0, gone); `resolve(RECIPIENT)`
+      asserts (the engine's resolveLevels resolves it). **redraw's position logic stays**: it draws from the run's
+      stream (later tail picks) and moves heals' positions, which levels reads: for the re-baselining.
+    - `da4367b9` step 2: text keys `wave`, `aux`, `order=`, `relative` rejected (RETIRED_VOCABULARY); Schedule.Wave
+      and its uses gone (Mutations, Minimisation, Families' withheld/deliverReplies, Achievability's withheld units).
+    - `859937f7` step 3 `Tail`; `53a910e5` step 4 `Starts`; `5d8f3b87` step 5 `Failures`: collaborators holding
+      the director (`d.`), the state stays in ScheduleDirector (2,319 -> 1,009 lines). Glossary code refs updated.
+    - Not done (wait for the vocabulary decision): Parts/Part renames. The explainer traces still carry the removed
+      "parts deferred" stat: regenerate (--tracked) with the gaps' commit.
+  - **G3 built** (`9294579e`): slowLevelWeights (null default), keyed u+10, gated by the round's activity draw (u+6,
+    kindActivity); marks enacted in the window after the fates, before any reply (SLOW on the request's
+    AwaitingReply). Text `levelsSlow`, round token `slow=`; LV_ROUND gains the field only while set; glossary
+    `slow-levels`; FeatureCoverage `slow-levels` (+`-keys2`); DirectedBurnTest arm. Gates: all identical except
+    features a721896f80d0a951 over 1110 lines; recomputed without the 84 new lines it is 0eea5778dbb63be2
+    (`/tmp/A-gaps/fphash.py` on the full output: Java's combined hash over the features block). Measurement:
+    `levels slow abandoned fast path` at the coordinator's first post-PreAccept round = an Accept while some elector
+    of X's PreAccept is marked slow and every shard has fewer than e+1 heard non-fast votes (Round.fastVote), and
+    `levels slow fast votes pending` = slow electors whose reply was not yet heard then.
+  - **G3 screen** (`bench/A-gaps/`: `screen.sh`, `per-run.py` per-run means; `g3-inv-k{1,2}.txt`, `g3-qa-k{1,2}.txt`;
+    arms off | slowLevelWeights=0.7/0.1/0.15/0.05; per-run values off -> on). R's marks, fixed in advance:
+    - PA FAST_EXCLUDED enacted per run, keys 1 >= 0.3: **pass** (planned at the level 0.749, no void step; 0.867
+      counting rounds that voided down to ONE). Void + short share of PA draws above NONE <= 40%: **pass** (23.8%).
+    - abandoned fast path per run >= 0.2 / 0.2: **pass** (0.446 / 0.449); with a slow elector's vote pending >= 50%:
+      **pass** (91% / 92%).
+    - medium paths (QuorumAudit coord path MEDIUM) not down > 10%: **pass** (up: +16% k1, +17% k2). Fast paths
+      (reported): -18% k1, -17% k2 (below the 50% flag).
+    - guards: inconclusive/limit 0 in both arms (pass); runs/s 47 -> 54 (k1), 40 -> 45 (k2) (pass); decisions +1%
+      (pass); tail share 13.15% -> 13.14% (k1) (pass); both-orders share of common-voter pairs 48.4% -> 48.3% (pass).
+      **Q6 per CPU-hour (single common voter, QuorumAudit) +17% k1, +16% k2: outside +-15%, so FAIL as written**,
+      in the favourable direction and entirely from runs/s (Q6 per run +0.4% / +0.1%). Suspected confound: the off arm
+      runs first in the JVM (JIT warm-up). **Confirmed** (`qarev.sh`, arms reversed, k1, `g3-qarev-k1.txt`): the first
+      arm runs at 47 runs/s and the second at 55 whichever it is (on first 47, off second 55); Q6 per run 1.394 vs
+      1.389. So with the order effect removed Q6 per CPU-hour is within the guard; as the protocol measured it, it is
+      not. **Protocol issue for R and the coordinator**: runs/s and per-CPU-hour guards compare a cold first arm with
+      a warm second one; add a warm-up arm (e.g. `-arms " | |<on>"`, discard the first) or alternate orders.
+    - C-rr per 1,000 runs, keys 2 (`crr.sh`: FaultBench control directed, conformance, 120 s per arm; `g3-crr-*.txt`):
+      3a 1165 -> 1158 (-0.6%), 4b 5922 -> 5877 (-0.8%), 4a 10.1 -> 10.0 (at or below 10: reported): **pass**.
+    - **Verdict G3: every mechanism mark passes; one guard (Q6 per CPU-hour) fails as measured, by the order artefact
+      above.** Candidate for the coordinator's detection-level run (TUNED hard configs + @unseen, off vs on).
+  - **G5 built** (`e13eed91`): eighth cut head Y_COORD (only with an eighth weight). Gates identical except features
+    0fa7c8c108cccff8 over 1212 lines; without the new item's 102 lines a721896f80d0a951.
+  - **G5 screen** (`g5-inv-k*.txt`, `g5-qa-k*.txt`, `g5-crr-*.txt`; arms seven | eight weights 0.45/.../0.05):
+    Y_COORD in cut per run 10.07 (k1) / 15.69 (k2), marks 1.0 / 0.5: **pass**; void-absent share of its draws 19.6% /
+    19.0% (<= 60%): **pass**. Guards: outcomes clean; decisions -0.0% / -0.7%; tail share 13.15 -> 13.26% (k1),
+    13.86 -> 13.76% (k2); both-orders share 48.4 -> 48.5% / 49.1 -> 49.1%; C-rr per 1,000 (k2) 3a -1.0%, 4b -0.3%,
+    4a 9.7 -> 9.1 (reported): pass. Q6 per run -1.4% / +1.5%, but **per CPU-hour +16% / +17% as measured: the same
+    order artefact** (runs/s 47 -> 55, 40 -> 45/46). Medium paths -1.6% / -6% (no mark for G5). **Verdict G5: marks
+    pass; the Q6 guard fails as measured, by the artefact.**
+  - Explainer regenerated (`76c47638`, SMOKE OK). `BurnTest -s 1`: 956/0/41/2/1.
+  - **Checkpoint** (context): R27 below. G6 and G1 not started (hooks below).
+  - Next: **G6** then **G1** (not started). Hooks, as found in RoundEngine:
+    - G6: Options/schedule `timeoutDelayWeights` (TAIL/EVENTS, null), copied in `random` and `carry` like
+      slowLevelWeights, text `levelsTimeouts`; RoundGenes token `to=TAIL|EVENTS:<n>` (null: drawn); a
+      `Schedule.drawnTimeout(key)` (class at u+12, n = 1 + floor(unit(u+13) * RoundEngine.HEAL_EVENTS)). In `open`'s
+      fates loop, case DROP: register `message.awaiting()` with due = eventCount + n in a list sorted by (due,
+      orderKey). New step after 1a in `redecide`: the first due registration whose awaiting is still in
+      choices.awaitingReplies -> `Decision.of(awaiting, TIMEOUT, "levels timeout fired")` (+ "(short)"/"(not short)"
+      by isShort(round)); gone -> "levels timeout no-op". LV_ROUND's `extra` list gains the field.
+    - G1: `replyFateWeights` (DELIVER/DROP, null), u+11, text `replyFates`, token `rfate=`; at step 3 where
+      `shouldHear` is false under LEVELLED: fate DROP -> `Decision.of(reply, DROP, "levels reply fate drop")` and
+      `lost.add(requestKey(reply.dst(), reply.requestId()))` (with G6 on and the round's class EVENTS, also register
+      the awaiting), else pending as now.
+    - Each: glossary entry (R-gaps text), FeatureCoverage claim, DirectedBurnTest arm, gates, then the screen
+      (`screen.sh`, `crr.sh`, and `qarev.sh` for the order check). R's marks in R-gaps.md 2 and 3.
+    - New counts G6 needs that the engine cannot see directly: "coordinations failing with Timeout before
+      quiescence" (no hook yet; report as not measured unless one is found).
+- **2026-11-26 (11:20 task, in progress, on `track-A`): R-simplify's preserving proposals** (P3, P7, P10, P9's
+  preserving merges; P4-P6 held for the vocabulary decision; P1/P2/P8 with the user). Merged `directed-burntest`
+  (be1b3b0b, fast forward). Gates script: `/tmp/A-nopos/gates.sh` (build, Fingerprint four lines, the five tests +
+  LevelsTest + OperatorEffectTest, both held-out gates; ~2 min). Baselines to keep: Scenario 3b97ed3b913d544d,
+  schedule d9e28cb711a0ebee, known-schedule e4a9279f40bf810d, features 0eea5778dbb63be2; unseen 4/4
+  f53cf6b2fea46480; heldout2 22/22 0ee429cb0a91b94f.
+  - `3711b805` **P3 done**: `OperatorEffect.INERT` (17 operators, with genes) + `OperatorEffectTest` (enabled and
+    unlisted: must change a child at 1 or 2 keys; listed: at most 2%: ORDER_ALL changes 1/90 at 2 keys, through a
+    heal's delay). FeatureCoverage's **read check**: schedules materialised, the field perturbed only in what the run
+    reads (`Schedule.carry`, a re-copy of the parameters `random` copies into the schedule, identity with the drawing
+    options: checked; and the run's options). Of 107 claims on Options fields, 57 are read; the unread ones are
+    listed GENERATOR (41: live genes drawn at generation, incl. local timeouts, crash/recovery/fault/vote chances,
+    structural enum values) or STREAM_ONLY (9: probeChance, lateReplyChance, scatterChance, scatterParts, slowChance,
+    compositionChance, startGene=true, shardGenes, metaShapeChance). FeatureCoverageTest fails on an unlisted unread
+    claim or a listed read one (~55 s now, was ~35 s). Gates all identical.
+  - `b813fb94` **P9's preserving merges done** (O6, O7): `faultAnchorWeights` (node faults' anchors; default = the
+    recoveries' values they used), `otherAnchorWeights` (1/1/1; `pick` on equal weights draws as the uniform index
+    did: exact in doubles), `fetchPhaseWeights` (a planned fetch's anchor phase; split from the gate's
+    `fetchChances`, whose name stays until the vocabulary pass). Each is carried in the text (`faultAnchors`,
+    `otherAnchors`, `fetchAnchors` lines) only where it differs from what a text without the line uses, so stored
+    texts and held-out reproducers replay unchanged. O2 (QUIET once) and O8 (entry once) change the stream: for the
+    batch. Gates identical.
+  - `98adccf6` **P7(a) done**: the 26 `Schedule.Options` fields with legacy initialisers now hold the effective
+    defaults; `ScenarioOptions` takes its schedule defaults from them (`SCHEDULE_DEFAULTS`; its DEFAULT_SCHEDULE_*
+    constants gone), its command-line fields stay as the surface. `Options.legacy()` keeps the former values for the
+    two readers that relied on them: `Meta.parse` (a parsed meta line's unprinted options: so a drawn meta schedule
+    and its parsed copy still differ in e.g. config, binding; a latent inconsistency, for the batch) and
+    `ScheduleDirector.ADHOC_OPTIONS` (adhocOptions DEFAULT, legacy). LevelsTest's `new Options()` now means the
+    defaults; it passes. **P7(b) (a generation plus non-defaults in reproducers) deferred to the re-baselining**: it
+    changes every printed reproducer. Gates identical.
+  - Explainer regenerated (--tracked): the traces differ in their commit stamp and the three new parameters in
+    `runParams` only.
+  - **Not done: P10** (positions residue out of ScheduleDirector, collaborators Starts/Failures/Tail, Parts/Part
+    renames). Plan for the next session: (1) confirm R's claim that node faults' RECIPIENT resolution no longer reaches
+    `earlyOf` under levels (RoundEngine.resolveLevels), e.g. by making `earlyOf` throw and running the gates;
+    (2) delete what only explicit texts reach: `earlyOf`, `probeOf`, `orderOf`, positions `compose`/`pivotOf`, waves
+    and aux parts, PendingOrder, the inert PartKinds; the text keys for waves/aux/order/relative then rejected as
+    retired (no stored text has them? check KnownDetections and the held-out gates); (3) the collaborators, one
+    commit each; the renames wait for the vocabulary decision (they are P4-P6-like). Each commit: the gates script.
+  - P4-P6 held: they rename enums and weight vectors' vocabularies; mechanical but they change option names and text
+    tokens (aliases needed), so they wait for the vocabulary decision. **Checkpoint.**
+- **2026-11-26 (10:30 task, done): nopos steps 3-5** (the coordinator: continue track-A-nopos; keep the inert genes for
+  one deliberate re-baselining later). On `track-A-nopos`, three commits after `52c7e791`:
+  - `16f2f881` step 3: the extraction tools on positions texts removed: ScheduleExtract, Extraction,
+    OrderSensitivity, SearchWorkbench, FaultBench `-seed-corpus`, Contrast's minimal-schedule positives (`-minimal`,
+    `-seeds`; positions reproducers among its bench positives are skipped as retired). Relaxation keeps only
+    `levels()` (LevelsTest, Achievability). Minimisation stays. Achievability (U's tool) keeps its levels families,
+    withheld and start units; its positions families, recipients/order units and `-parts` went (they redrew inert genes).
+  - `7f0e68bd` step 4: stances, selectors, relations (relationGraph with RANDOM and its 4 chances, overlap modes,
+    pivots, probe kind FIRST and probeFirstChance) and windows removed, with Meta's STANCES/SELECTORS/RELATIONS, its
+    SELECTION group and its order models (`-schedule-order-models`), the RELATION and WINDOW operators (weight 0
+    unless enabled: removing them leaves `pick`'s draws unchanged), DirectedBurnTest's relations/selectors arms, and
+    their FeatureCoverage INERT/DEFUNCT entries (DEFUNCT is now empty). `-schedule-stances/-selectors/-relations/
+    -order-models` and the text keys `stance=`/`window=`/`selector=`/`rel=` are rejected with
+    `Schedule.RETIRED_VOCABULARY`. Meta lines with them off (and `order=UNIFORM`) still parse.
+  - Step 5, the gates (code at `7f0e68bd`; the later commit adds only the explainer and notes):
+    - Fingerprint: **Scenario 3b97ed3b913d544d**, **schedule d9e28cb711a0ebee**, **known-schedule e4a9279f40bf810d**
+      identical; **features 9e24dccecb6d47d8 -> 0eea5778dbb63be2 actions fbeb49c50801619e** (1026 lines). Per-line
+      diff against the pre-step-4 build: only `features-meta:control` differs (26 of its 40 runs; Meta draws fewer
+      features, no SELECTION group and no order model) and the combined line. Every other line is byte-identical.
+    - The five tests (KnownDetectionsTest, DirectedHarnessTest, DirectedBurnTest, FeatureCoverageTest,
+      ExplainerSyncTest) and LevelsTest pass, twice (DirectedBurnTest is seeded by nanoTime).
+    - `BurnTest -s 1`: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
+    - Explainer regenerated (`explainer/tools/examples.sh /tmp/cp-wt-A.txt --tracked`, SMOKE OK). The traces differ
+      only in their commit stamp.
+    - Held-out: `heldout/unseen/fingerprint.sh --current <wt-A>`: matched=4/4, current=f53cf6b2fea46480.
+      `heldout2/fingerprint.sh --no-positions /tmp/cp-wt-A.txt`: 22/22, combined 0ee429cb0a91b94f. (The script
+      reads the classpath argument: a bogus classpath file makes it exit 1 with no line.)
+  - **Inert genes kept (the coordinator's decision).** These are stream-changing simplifications for ONE deliberate
+    re-baselining, followed by U and E re-verifying the held-out material. Each is drawn at the levels defaults,
+    or moved by a weighted operator, but no engine reads it:
+    - slot positions (`early`/`late`, flow `start`) and their operators MOVE, SWAP, REVERSE, ORDER_FLOW, ORDER_ALL;
+    - shapes and fast-quorum cuts (`shapeWeights`, `fastQuorumChance`, operator CUT), recipient orders (`orderSeed`,
+      operator RECIPIENTS), late fates (operator FATE);
+    - probes (`probeChance`, the probe kind weights, operator PROBE), late replies (`lateReplyChance`, LATE_REPLY),
+      scatter (`scatterChance`, `scatterParts`, SCATTER), local timeouts (`localTimeoutChance`, LOCAL_TIMEOUT);
+    - adhoc options (`adhocOptions` RUN/DEFAULT), `slowKey`, `electorateCuts`, `minSlow`/`maxSlow`, and the
+      composition weights (`comp*`, read only by the positions model);
+    - Meta's PROBES, LATE_REPLIES, SCATTER, LOCAL_TIMEOUTS, SHAPES, FAST_QUORUM (they act only on the above).
+    - Removable without a stream change (candidates for the review, not done): the explicit-only vocabulary that no
+      tool writes now (slot `waves`, `relative`, `order=`, flow `aux` waves), and with them the remaining
+      positions machinery in ScheduleDirector that only they and probes reach. One exception: `earlyOf`/`probeOf`
+      also serve node faults targeting RECIPIENT under levels, so they need a levels replacement first, and that
+      changes the stream.
+  - Request **R25** (merge). **Checkpoint.**
+- **2026-11-26 (earlier; steps 1-2 of nopos):** nopos + the defunct list (the user: "go"). Merged
+  `directed-burntest` (1321c43e) into `track-A` (fast forward) and into `track-A-nopos` (8005565d). Gates at the
+  start, all pass: Fingerprint Scenario 0eb4d766afcbc06c, schedule d9e28cb711a0ebee, known-schedule
+  e4a9279f40bf810d, features 9e24dccecb6d47d8, features-positions 6f1f68dd6a84488e; heldout-unseen 4/4
+  current=f53cf6b2fea46480; heldout2 `--no-positions` 22/22 combined 0ee429cb0a91b94f. Plan (one commit each, gates
+  after the last): (1) crashEndsCoordination and relationGraph RANDOM (defunct); (2) the positions decision path and
+  Delivery.POSITIONS, with the positions-only genes and vocabulary, Meta's positions draws, the extraction tools on
+  positions texts, features-positions; (3) LEGACY_REVIEW_ROUND, legacy KnownDetections entries, legacyScheduleArgs'
+  positions mapping (absent options -> "retired" error); (4) glossary/explainer regenerated (--tracked), notes,
+  capability gaps. Progress: see the commits after 8005565d.
+  - **crashEndsCoordination is not defunct** (`5f9462f0`). Removing it changed the schedule line: 9 of the 150
+    schedule-guided runs, and a few features runs, though 440 random runs showed no difference. It stays, claimed on
+    schedule-guided. Lesson: an insensitive perturbation over a few hundred random runs is not proof; the whole
+    Fingerprint decides.
+  - **Stream constraint (decision):** the levels defaults still draw the positions-era slot genes: slots' positions
+    and shapes, probes, late replies, scatter, local timeouts, and the adhoc genes' options. Weighted mutation
+    operators also touch them under levels (MOVE, SWAP, REVERSE, ORDER_*, RECIPIENTS, CUT, LATE_REPLY,
+    LOCAL_TIMEOUT, PROBE). So removing them shifts the random stream, and with it every recorded genome, held-out
+    ones included. They stay as inert vocabulary (`FeatureCoverage.INERT`). Removing them is a deliberate
+    re-baselining, for the user. Removable without a stream change: what is drawn only when its chance is above 0
+    and has no weighted operator: stances, selectors, relations (and relationGraph), windows.
+  - Commit 2 (the positions decision path, selection and legacy): ScheduleDirector is abstract (RoundEngine is the
+    engine), with the positions decide path and 21 members only it used removed (2,579 lines, from 3,273).
+    Delivery has LEVELS only. A text without a `delivery LEVELS` line, `-schedule-delivery positions`, or a
+    reproducer without `-schedule-delivery` is rejected with `Schedule.RETIRED_POSITIONS`. `legacyScheduleArgs`
+    keeps only absent levels-defaults -> 1 (rejected as retired when parsed). LEGACY_REVIEW_ROUND and
+    LEGACY_SCHEDULE are gone; KnownDetections.FINGERPRINT = SCENARIO. The features-positions corpora and line are
+    gone. Gates at commit 2:
+    - Fingerprint: **Scenario 3b97ed3b913d544d actions 3a0be3f98ab0b98b over 2987 lines** (was 0eb4d766afcbc06c over
+      2989: the two legacy entries gone, as predicted); schedule d9e28cb711a0ebee, known-schedule e4a9279f40bf810d
+      and features 9e24dccecb6d47d8 identical.
+    - The five tests pass.
+    - Held-out: unseen 4/4, current=f53cf6b2fea46480; heldout2 22/22, 0ee429cb0a91b94f.
+  - **Session ended here for context.** Next, in order (commit each, Fingerprint after each):
+    3. Remove stances, selectors, relations (with relationGraph, RANDOM and its 4 chances: DEFUNCT) and windows.
+       They are drawn only when their chance is above 0, and RELATION and WINDOW weigh 0 unless enabled, so the
+       schedule, known-schedule and held-out hashes should stay. Meta's STANCES, SELECTORS and RELATIONS draws go
+       too: the features `meta` item then changes; say so. Move their FeatureCoverage INERT listings to removed.
+    4. The extraction tools built on positions texts: Extraction, ScheduleExtract, OrderSensitivity, SearchWorkbench,
+       Contrast/PrefixContrast's minimal-schedule positives, FaultBench `-seed-corpus`, and Relaxation's positions
+       relaxations (keep the levels ones LevelsTest uses). Check first who calls them (DirectedBurnTest, LevelsTest).
+    5. The gates after the last commit: Fingerprint; the five tests; `BurnTest -s 1`; explainer regenerated
+       (`explainer/tools/examples.sh --tracked`, see explainer/README.md); both held-out scripts (commands as in
+       the coordinator's message); the request.
+  - **Capability gaps to revisit under levels** (positions-only mechanisms with past evidence of value; not
+    re-implemented):
+    - late replies and local timeouts (positions stage 2; with them the schedule director found two more faults:
+      privileged-commit-fail-stable's legacy entry was found with late replies 0.3 and local timeouts 0.3);
+    - slow replies and scattered late parts (adopted after bench/stack1-slowscatter, PLAN 6.6). Under levels,
+      `slowChance` still acts through the shared slow-key draws (covered on the schedule line); scatter does not;
+    - probes (a recovery's round reaching a chosen replica first, including probeFirstChance with relations).
+    Under levels the nearest equivalents are the reply levels, the catch-up modes and anchors. Whether they reach
+    the same states is a question for the review.
+  - **PLAN's last positions-replaying commit (proposal):** `directed-burntest` at 1321c43e (the merge base of
+    track-A-nopos's removal; on track-A-nopos, 5f9462f0, which adds only test-side FeatureCoverage changes).
+- **2026-11-26: feature coverage** (the user: before removals and a simplification review, every live feature in at
+  least one fingerprint). Test and measurement code only. Results "Feature coverage"; `bench/A-features/`.
+  - `FeatureCoverage` (tool) and `FeatureCoverageTest`: every `Schedule.Options` field, every `ScenarioOptions` field
+    not mirrored into it, each value of an enum or boolean field, and each of Meta's 20 draws is either claimed by an
+    item or listed (UNCOVERED / DEFUNCT, with reasons). An item is a prefix of an existing line, or a corpus of the
+    new features lines. Each claim is **checked by perturbation**: rerun the item with the field halved, reversed,
+    flipped or moved to the next constant, and at least one run's decisions, actions, features, states or outcome
+    must change. All 220 claims hold. The test fails on a new field or value that is not accounted for (shown with a
+    dummy field) and on a claim that no longer holds.
+  - New Fingerprint lines (the existing three identical): **`features combined 9e24dccecb6d47d8 actions
+    5f69ae287e2a0619`** (1026 lines; 21 corpora plus `KnownDetections.CONFORMANCE`: 2 conformance-oracle violations),
+    and **`features-positions combined 6f1f68dd6a84488e actions 75b703d1580b9473`** (458 lines, 9 corpora; goes with
+    nopos). About 1,900 runs. Fingerprint's time is unchanged within noise (18-25s here).
+  - Defunct candidates: `crashEndsCoordination` (both values behave alike in every run measured), `relationGraph=RANDOM`
+    (nothing sets it) and the 4 chances read only under it. Uncovered: `awaitSourceWeights`, `electorateExcessWeights`
+    (both insensitive wherever tried; possibly defunct), the CPU budget, `-schedule-params` text, the off values of the
+    observers, and the liveness outcome.
+  - The three tests and FeatureCoverageTest pass. Request R24. **Stopped: waiting for the user's direction.**
+- **2026-11-26 (04:20 task): nopos prerequisites** (the coordinator; queue 35, `bench/A29-search-*` seed 71, found
+  0/64 for recover-await-committed, propose-no-mark-unstable, privileged-multi-key, not-accept-precommitted).
+  Merged `directed-burntest` (fast forward to `6e11c68a`). Results "Nopos prerequisites"; `bench/A-pmk/`.
+  - recover-await-committed: A26-hard-c3 trial 0's printed reproducer (`-schedule-levels-defaults 3`, genome
+    `-7591234820111947251`) **still detects** ("invariant", the same linearizability violation) and passes without
+    its faults. Recorded as `KnownDetections.SCHEDULE_PINNED` (options `SCHEDULE_LEVELS_3`). A22-hard-c2 trial 0 is
+    the same genome under generation 1 + c2 params (retired), so not needed.
+  - privileged-multi-key's false-positive check: replaced under levels defaults 4 by two "passed" entries at keys 2
+    in `SCHEDULE_DEFAULTS` (privileged-multi-key-fixed `1605306738312304014`: a fast quorum in one shard, the
+    original class; privileged-multi-key `-161730783752288039`: a slow quorum). Found by reverting ChosenValues'
+    shards to one replica's route (`bench/A-pmk/buggy-shards.diff`, not committed) and searching: 7s and 5s CPU.
+    Both report "chosen" with the old oracle and "passed" with the current one (faults on and off). The legacy
+    entry stays in ALL until nopos removes it.
+  - Fingerprints: Scenario `0eb4d766afcbc06c` and schedule `d9e28cb711a0ebee actions a62c7930f3f08de3` identical;
+    **known-schedule `4f830f8cd93dae6a` -> `e4a9279f40bf810d actions 026e1ef5a5f54e3f`** (3 entries added, 17
+    lines). The three tests pass. A-nopos.md's prerequisites updated on `track-A-nopos` (`e6490a9d`, merging `track-A`). **Stopped: waiting for
+    the user's direction on nopos.**
+- **2026-11-26 (night, resumed): the coordinator's answers after R21** (merged 57e6183b): remove the off-by-default
+  positions-era options used only by tests and old scripts; Meta only if it acts only under positions; then Part 2
+  (clock advance), then track-A-nopos (prepared only). Merged `directed-burntest` (849e3c10, fast forward).
+  - `c6f4b6f3`: blend and drawn aux positions removed. `7fea647c`: early recoveries (with their gene) and the
+    generator's drawn start roles removed (the start-role gene stays: ScheduleExtract and Relaxation use it).
+  - `4abd6692`: **a determinism bug fixed**: `RoundEngine.resolveLevels` iterated `cutOfRound` in identity-hash order
+    and binds rounds to slots as it meets them, so under `-schedule-bind kind` a run could depend on identity hashes
+    (DirectedBurnTest's bind-kind arm failed for genome -1680196965497303109 after `c6f4b6f3` shifted allocations;
+    reproduced at `887aeaf3` with `-XX:hashCode=4`; 0 of 400 random genomes differ across hash modes, default
+    binding or kind). Now in event order; Fingerprints identical.
+  - Not removed: stances, selectors, relations: the extraction tools (ScheduleExtract, Relaxation, SearchWorkbench)
+    still draw and score them, so they go with the positions vocabulary to track-A-nopos. Meta kept: it acts under
+    levels (run-structure chances); parameters.md says what Meta and the run profiles each draw.
+  - All commits: Fingerprints identical (Scenario, schedule, positions `d1c3c35082c56896`, known-schedule); the three
+    tests, ExplainerSyncTest and LevelsTest pass (ExplainerSyncTest failed twice once, then passed twice unchanged:
+    watch it).
+  - Part 2 step 1 (`2c6e28fd` measurement, Results "Part 2, step 1"): **neither clock**: expiry against `now` is nil
+    and TxnIds come from the scenario's logical clock; under levels TxnId order equals op order (positions: half of
+    the INCREASING pairs invert), the INVERTED gene falls back twice as often. Step 2: TxnId skew built
+    (`txnIdSkewWeights`, off) and screened: **NULL** on fast votes, MEDIUM, fast paths, both orders and Q6. No
+    request. **Checkpoint 29.**
+  - `track-A-nopos` (`e7b7deaf`, one commit on `track-A`): the plan for removing the positions model
+    (`plans/tracks/A-nopos.md`: what goes, what stays, what is needed first, the order of steps). Nothing removed;
+    for the user.
+- **2026-11-26 (overnight): the cleanup pass, then clock advances** (the coordinator, 11-25 23:35; the user: "proceed
+  with the cleanup pass overnight, and clock advances make sense as a feature"). Merged `directed-burntest`
+  (`0116846d`, plans only). Results "The cleanup pass".
+  - (a) `a1c156e8`: KnownDetections re-recorded under the current defaults (`SCHEDULE_DEFAULTS`, the defaults pinned
+    as printed). New tool `Reproducers` (replays candidates under the defaults; `-nearby N` tries mutations of one
+    that no longer detects). 12 TUNED faults have a reproducer; none yet: recover-await-committed (search
+    `bench/A-repro-search` running), not-accept-precommitted, propose-no-mark-unstable (never found by the schedule
+    director), privileged-multi-key and replica-execution (excluded from benches: intra-node / stalls).
+    Fingerprint's Scenario baseline keeps hashing the old list (`KnownDetections.FINGERPRINT`); the new entries are a
+    third line `known-schedule combined 4f830f8cd93dae6a`.
+  - (b) `55f4f187`: the review round's legacy rules retired. `887aeaf3`: levels generations 1-2 retired
+    (seeXWait, laterCoordinatorHeads, event orders 0/1, levelsCrashAfterSend, the crash at the send, no dead
+    crashes); `-schedule-levels-defaults 1|2` still parse under positions (no-ops there, so every positions reproducer
+    and KnownDetections' legacy entry replay), and are rejected under levels with a clear message. Both commits:
+    Fingerprints identical (also generation 3 and positions), the three tests, ExplainerSyncTest, LevelsTest pass.
+    Inventory and what is left in Results "The cleanup pass".
+  - Fresh search for the missing ones (`bench/A-repro-search`, `run.sh`, seed 61, 2 x 600s each, ~1 CPU-hour):
+    recover-await-committed, propose-no-mark-unstable, not-accept-precommitted all 0/2 (activated 14.4, 11.6, 0.2 per
+    second). `BurnTest -s 1` unchanged (956/0/41/2/1).
+  - (c) not started: the positions model stays on `track-A`; no `track-A-nopos` yet (see Results for its scope).
+  - **Checkpoint 28: the cleanup pass's first part is ready to merge** (behaviour-preserving: all Fingerprints
+    identical, so no controls needed; request R21). Part 2 not started.
+  - **Next session:** (b) the remaining inventory rows marked "next?" (the off-by-default positions-era genes:
+    confirm with the coordinator, they were other tracks' experiments), then (c), then **Part 2: clock advance per
+    round event under levels** (design notes in Results "The cleanup pass", end).
+- 2026-11-19: design written (below). A1 implemented: `92101543` (the binding mechanism, old binding still the
+  default; Fingerprints identical), `0b212c1b` (the new binding as default; new schedule Fingerprint), `99db7d4f`
+  (rounds bind in the order sent, a guard; per-gene kind stats; Fingerprints identical). Tests pass
+  (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 12 runs in total, randomly seeded), `BurnTest -s 1` unchanged,
+  a short control smoke run clean. Measured with `Inventory`.
+- **Main finding: A1 works as designed but changes gene usage by ~nothing** (slots not begun 6.42 -> 6.49 per run).
+  The fast path's skipped Accept, which PLAN.md 6.7/6.9 named as the cause of dead slots, accounts for ~0.13 of 6.4
+  dead slots per run. Dead slots come from crashes (2.8 per run, by design) and from flows that stop sending because
+  another flow decided (2.95 per run), then recoveries that never take a ballot (0.74) or never start (0.28). See
+  Results.
+- Checkpoint 1 reached; the coordinator ran R1 (1) and (2) (`bench/A1-controls`, `bench/A1-quick`, at `23df5cba`) and
+  deferred (3).
+- 2026-11-19 (resumed): A2 done. `148b832b` (classification fix under `ORDER`: a recovery's ballot-less rounds are its
+  own; nothing follows a CommitInvalidate; new Fingerprint), `af450d36` (direct starts, old start mode still the
+  default; Fingerprints identical), `081170ae` (direct starts the default; new Fingerprint). Tests pass
+  (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 9 more runs), `BurnTest -s 1` unchanged, control
+  smoke clean. Measured with `Inventory` (Results, "A2").
+- Checkpoint 2 reached. R1 results (coordinator): `bench/A1-controls` clean (16 arms, 0/2 each, no inconclusive
+  runs); `bench/A1-quick` the same as base2-quick (4/4, 4/4, 4/4, instability 3/4). R2 is queued at `b18c7507`.
+- 2026-11-19 (resumed again): the coordinator's answers to the open questions, then A3.
+  - `bfb13b29`: a crashed coordinator's coordination ends at its node (fidelity fix; new Fingerprint).
+  - `e2be0948`: planned recoveries may start through MaybeRecover (a gene, 0.2 per recovery; new Fingerprint).
+  - `e7639c56`: A3 adhoc flows, still off by default (Fingerprints identical).
+  - `e664c646`: adhoc flows on by default (new Fingerprint).
+  - `2dfa59c6`: an interleaving stat (Fingerprints identical).
+
+  Tests pass (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 10 more runs), `BurnTest -s 1`
+  unchanged, control smoke clean (`bench/A3-ctl-smoke`).
+- Checkpoint 3 reached. R2 (A2 at `b18c7507`): controls clean in both modes, no inconclusive runs; quick 4/4 on all
+  four (instability 4/4, MTTD 49s). A1+A2 merged into `directed-burntest` (`040509ae`). R3 running.
+- 2026-11-19 (resumed a third time): A3b.
+  - Merged `directed-burntest` (`6ed9da2f`): Fingerprints as before the merge, tests pass.
+  - `835925e1`: MaybeRecover share 0.1 (the coordinator's decision).
+  - `9f9254bb`: A3b, scheduled progress log runs, a per-run chance drawn last, off by default (Fingerprints
+    identical).
+
+  Measured with `Inventory` and a control smoke run.
+- **Checkpoint 4 reached: waiting for R4 (A3b's controls and quick runs) before any default change.**
+- 2026-11-19, while R4 runs. Two items.
+  - `3594561f`: the slow-mark fix Track D reported, plus a second bug the new test found (Fingerprints identical).
+  - Profile of `CpuTime.nanos`: not material, so no change made. See Results, "Profile".
+- 2026-11-19 (after the VM restart): behaviour-preserving speed-ups of `decide()`.
+  - `e84ed2d9`: `ThroughputCheck`, a tool.
+  - `0ede3f45`: the speed-ups.
+
+  Fingerprints identical; decision hashes identical before and after over 7 option sets; tests pass. Throughput +8%
+  at the defaults, +35% with `-schedule-progress-log 1`. See Results, "Speed-ups".
+- 2026-11-20: the fetch gate (the user's request via the coordinator).
+  - Merged `directed-burntest` (`07621fa7`, a fast forward: plans only).
+  - `e2e73caf`: `-schedule-fetch-gate none|decided|disseminated`, default none (Fingerprints identical).
+
+  Tests pass (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` twice). Main code is untouched, so
+  `BurnTest -s 1` was not re-run. Measured with `Inventory`; the control smoke run is clean. See Design "Fetch gate"
+  and Results "Fetch gate".
+- Checkpoint 5 reached; the coordinator reviewed the gate. R5 is superseded by R6.
+- 2026-11-20 (continued): the user's protocol-exploration defaults, to be measured as a stack afterwards.
+  - `50e36132`: the fetch gate `disseminated` by default, and `decided` dropped. New schedule Fingerprint
+    `5f6eb83c804dd6da`.
+  - `b86370c3`: direct Recover and Invalidate starts (`-schedule-direct-recover`, `-schedule-direct-invalidate`,
+    default 0). Fingerprints identical.
+  - `7214e09b`: defaults 0.6 and 0.15. New schedule Fingerprint `88bc254b2c7a0f58 actions 674b2e3805500ea6`; Scenario
+    unchanged.
+
+  Tests pass (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 3 times, including
+  `testPerturbedSchedulesRun`). The control smoke run is clean (`bench/A-head2-ctl-smoke`). See Design "Direct Recover
+  and Invalidate starts" and Results "New defaults".
+- Checkpoint 6 reached. R6 (coordinator, at `13ab8a5b`): the quick configs went 4/4 on all four. The controls had 0
+  detections but 2 inconclusive runs, both replica-execution-fixed directed, over the 2s CPU limit.
+- 2026-11-20 (continued): the inconclusive runs diagnosed as a director artefact of the fetch gate's tail rule.
+  - `fd5698da`: the fix, plus a test (`DirectedBurnTest.testFetchGateTailDoesNotStarve`). New schedule Fingerprint
+    `a6980a651f7854fd actions 8b000ce8743241b1`; Scenario unchanged.
+
+  Tests pass (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 3 times). The smoke run is clean
+  (`bench/A-tailfix-ctl-smoke`). See Results "R6's inconclusive runs".
+- **Checkpoint 7 reached: waiting for R7 (R6's controls re-run at `fd5698da` or later), before stack2.**
+- R7 clean (coordinator); merged into `directed-burntest` (`f59e2251`); stack2 running at bench-merge1.
+- 2026-11-20 (continued): A7, antithetic orderings (the user's idea).
+  - Merged `directed-burntest` (`5f6e60c5`; others' oracle code only).
+  - `49d23e5f`: `Genome.mirror` (lineage step `a`), `-schedule-antithetic P` (default 0), the `Antithetic` tool, and
+    Inventory `mirror` arms. Fingerprints identical.
+
+  Tests pass (`KnownDetectionsTest`, `DirectedHarnessTest`, `DirectedBurnTest` 3 times). Measured with Inventory and
+  `Antithetic`; control smoke run with it on. See Design "A7" and Results "A7".
+- **Checkpoint 8 reached: waiting for R8 (quick and hard configs, antithetic 1 against 0).**
+- 2026-11-20 (resumed): the coordinator's stack2 result (TUNED mean P@600s 0.31 -> 0.21 against stack1-slowscatter,
+  every resolvable config lower, none significant alone) and Track U's R1/R2 replays (DIRECT starts break 7 of 14
+  routes, mostly by the start node). Asked to diagnose and design, not run.
+  - `50ba265d`: `-schedule-start-at replica|witness` (default replica, so Fingerprints identical) and start-node
+    relation stats. Tests pass; 4,000 control runs clean with `witness`.
+  - Diagnosis in Results, "Stack2's drop". Request **R9** (below).
+- **Checkpoint 9 reached: R9 designed (not run); R8 still queued.**
+- 2026-11-23: R8 and R9 are on hold (the user's direction, via the coordinator). Task: model recovery placement with
+  a role gene, then request its measurement.
+  - `380ef991`: `-schedule-start-at role`, the `place=<role>:<index>` gene, the PLACEMENT mutation operator, and
+    `ScheduleContext.witnesses` (from ProtocolModel). The default stays `replica`, so Fingerprints are identical.
+  - Checks:
+    - Tests pass (DirectedBurnTest 3 runs with fresh seeds; KnownDetectionsTest, DirectedHarnessTest).
+    - `BurnTest -s 1` is unchanged (956/0/41/2/1).
+    - Inventory with `role`: 4,000 control runs clean (`bench/A-startnode/inv3-role.txt`).
+    - Control smoke with `role` (`bench/A-role-ctl-smoke`, the 8 @control configs, directed, liveness, 100s each): clean, 0 detections, no inconclusive runs.
+  - Design in Design, "Recovery placement by role"; numbers in Results; request **R10** (replaces R9); regeneration
+    sketch under Design.
+- **Checkpoint 10 reached: waiting for R10.** R8 stays on hold until the coordinator says otherwise.
+- 2026-11-23 (continued): the user's decisions on checkpoint 10. R10 was not queued; this round's changes join its
+  candidate arm.
+  - `485b7784` adds three features, all off by default (Fingerprints identical):
+    - the entry point as a distribution conditioned on what the start node knows (NEITHER allowed for every entry
+      point, at a low role weight);
+    - the direct Invalidate's shard as a keyed gene (`-schedule-invalidate-scope shard`);
+    - fetch chances by phase (`-schedule-fetch-gate phase`).
+  - Checks:
+    - Tests pass (DirectedBurnTest 3 runs with fresh seeds; KnownDetectionsTest, DirectedHarnessTest).
+    - `BurnTest -s 1` is unchanged (956/0/41/2/1).
+    - Inventory: `bench/A-startnode/inv4-set.txt` (keys 1) and `inv5-keys2.txt` (keys 2). Every run passed.
+    - Control smoke with the whole set (`bench/A-set-ctl-smoke`, 8 @control configs, directed, liveness, 100s
+      each): 7 clean.
+      - replica-execution-fixed reported an "invariant" that was a NullPointerException in my start-node relation
+        stat of `50ba265d`. A round of a flow with no transaction has no label, and `witnessed` dereferenced it.
+      - The stat runs in every start mode, so the bug reached the default `replica` mode too. It is not merged
+        anywhere (only `track-A` contains `50ba265d`).
+      - Fixed in the commit after `485b7784` (Fingerprints identical). The reproducer now passes, and a re-run of
+        replica-execution-fixed and control (`bench/A-set-ctl-smoke2`, 100s each) is clean. Tests re-run after the
+        fix pass.
+  - Design: "Recovery placement by role" (updated), "Direct Invalidate's shard", "Fetch chances by phase", and
+    "Probability parameters" (the list the user asked for). R10 is updated (Requests).
+- **Checkpoint 11 reached: R10 (the whole set against stack2) ready to queue.** R10 is running in queue 15, at
+  `0f0c735b`.
+- 2026-11-24: Track R's review round (`git show track-R:plans/tracks/R-review.md`, sections 1.3, 3.2). The user
+  agreed to proposals 2, 3, 6, 7, 9, 10, 11 and 12. Not to start: 1 (keyed within-part order), 4, 5, 8.
+  - **This session ended at the plan, because its context was long.** No code was written for this round. The
+    plan, in order, is "R-review round: plan" under Design. Each step is behind an option with a legacy value:
+    printed only when it differs, absent meaning legacy in `legacyScheduleArgs`, drawn last and only when enabled.
+  - **Next session:** do the steps in the plan's order. After each, run Fingerprint, then commit and update these
+    notes. Every Inventory and control smoke also runs at `-keys 2`.
+- 2026-11-24 (resumed): the review round, under the user's new defaults policy (superior behaviour as default,
+  legacy as option value; build each step at legacy with Fingerprints identical, flip all defaults in one final
+  commit with R10's set). Steps so far, each Fingerprints identical:
+  - `edc1ba94` step 1 (named constants, `-schedule-params name=value,...`).
+  - `a2fc6523` step 2 (salts for the seeded draws; ADHOC_FLOW, FETCH_DRAW, PROGRESS_LOG_DRAW).
+  - `6563c628` step 3 (`tailActionChance`; `-schedule-tail-keyed`).
+  - `04526b5f` step 4 (`-schedule-start-gene`).
+  - `73a375ba` step 5 (`-schedule-crash-node`), `a4a7fa0f` step 6 (`-schedule-slow-key`), `2a9254af` step 7
+    (`-schedule-adhoc-options`), `b6fcf1c1` step 8 (`-schedule-electorate-cuts`), `43fbc646` step 9
+    (`-schedule-per-shard`). Tests pass at legacy after step 9.
+  - **`e02cb020`: the defaults flip** (R10's set plus the review round's, in one commit). New schedule Fingerprint
+    `d910738ed5a038d7 actions 2d5816322f4187ac`; Scenario unchanged. `Fingerprint -schedule-args <legacy values>`
+    replays the old `a6980a651f7854fd` exactly. Tests pass (DirectedBurnTest 3 times), `BurnTest -s 1` unchanged
+    (956/0/41/2/1). Inventory: every new behaviour enacted at keys 1 and 2, 2,000 runs, all pass. Control smoke
+    (8 @control configs x 35s, directed, liveness) clean at keys 1 and 2.
+- 2026-11-24 (later): the user agreed to proposals 8 and 4 (design in Design, "Proposals 8 and 4"). In progress; see
+  the commits after `18983ba9`.
+  - `ebd4b304`: proposal 8 built at legacy (`-schedule-config`, default scenario). Fingerprints identical;
+    DirectedBurnTest passes. Inventory with `schedule`, 500 control runs each at keys 1 and 2: all pass, every role
+    enacted (NON_REPLICA void in 29% / 62% of runs: at keys 2 most nodes replicate something; NON_ELECTOR votes in
+    12-14% of runs, as electorates shrink only in some).
+  - QuorumAudit cherry-picked (`4dd4dafe`'s file). Baseline conjunction counts measured (Results, "Proposal 8").
+  - `86e51703`: proposal 4 built at legacy (`-schedule-compositions`, default 0). Fingerprints identical;
+    DirectedBurnTest passes. Inventory: all pass at keys 1 and 2.
+  - **Not flipped, deliberately.** As built, compositions do not raise the conjunction rates (Results, "Proposal 4"),
+    and the holds are mostly released by the liveness tail rather than kept (11.2 released per run, 2.4 kept). So 4
+    does not yet do what it is meant to do, and it is not yet the "superior behaviour" the policy makes default.
+    8 waits so that both flip together, as instructed.
+  - **Next session, in order** (superseded 2026-11-25: see the next entry):
+    1. Diagnose the hold releases. Suspects: replies waiting on dependencies, or `earlyOfRound` not yet set for the
+       round. Count, at release, which of the cut's outside members have not sent and why (request delivered? the
+       round's early part taken?). Then make holds keep. The release should be a last resort only.
+    2. Reconsider reference sets as footprints. The audit measures actual voters (late parts included), and a
+       footprint is the planned early part, so the excess relative to the footprint is not the excess the audit
+       sees unless the hold keeps. Option: read V(X) from the rounds' `replied` sets at cut time.
+    3. Re-measure with QuorumAudit (the screen in Results). Only then flip both in one commit: `-schedule-config schedule`, compositions 0.3. Print both always for the schedule
+       director. `legacyScheduleArgs`: absent config means scenario, absent compositions means 0. Add both to
+       `KnownDetections.LEGACY_REVIEW_ROUND`. Record the new Fingerprint.
+    3. Re-run the three tests and BurnTest.
+    4. QuorumAudit at keys 1 and 2 (the awk screen in Results). Then a control smoke at keys 1 and 2.
+    5. Write the request: controls first, keys 1 and 2.
+- **Checkpoint 12 reached: R11 written (Requests), waiting for it.** See "R-review round: as built".
+- 2026-11-25: the coordinator's change of plan (the user's discussion). Proposal 4 is to be redesigned jointly with a
+  new model of message interleaving (every pending message of earlier rounds delivered before, with or after a round,
+  at protocol thresholds and by participant role); its catch-up at shared nodes is the same decision as 4's
+  composition and hold. So 4 stays built at legacy (`-schedule-compositions 0`), and the hold steps 1-3 above are
+  dropped. Its findings, as input to the joint design: Results, "Proposal 4: findings for the joint design".
+  - `85e1759d`: **proposal 8 alone is the default** (`-schedule-config schedule`). New schedule Fingerprint
+    `d1c3c35082c56896 actions 88b64e5705e60cbd`; Scenario unchanged (`0eb4d766afcbc06c`). `-schedule-args
+    '-schedule-config scenario'` replays the old `d910738ed5a038d7 actions 2d5816322f4187ac` exactly.
+  - Checks: the three tests pass (DirectedBurnTest 3 times, fresh seeds); `BurnTest -s 1` unchanged (956/0/41/2/1);
+    control smoke (8 @control configs x 35s, directed, liveness, `-jobs 1`) clean at keys 1 and 2
+    (`bench/A-config-ctl-smoke-k1`, `-k2`: 0/8 each, no run over budget, 313k and 277k runs).
+- **Checkpoint 13 reached: R13 (proposal 8's controls, then quick) written (Requests), waiting for it.**
+- R13 clean (coordinator: controls 32/32 clean at keys 1 and 2, quick 4/4 on all four). track-A `383b9e73` merged
+  into `directed-burntest`. Track R's interleaving design (`track-R:plans/tracks/R-interleaving.md`) waits on the
+  user; I implement it once answered.
+- 2026-11-25: finding 6 / R's open question 9 (does state leak between runs in one JVM?). **No leak found. Finding 6
+  was my mislabelled file. But a real reproducibility bug turned up and is fixed:** DirectedBurn's replay of a
+  reproducer never applied `legacyScheduleArgs`.
+  - `cceb36f7`: DirectedBurn `-genome` replays and SearchWorkbench subjects map missing options to their legacy
+    values. Adds two tests (`DirectedBurnTest.testIsolatedFromEarlierRuns`, `testReproducersComplete`) and a tool,
+    `IsolationCheck`. Fingerprints identical; the three tests pass (DirectedBurnTest twice).
+  - Details: Results, "Run isolation and reproducer replay".
+- **Checkpoint 14 reached.** No request. Waiting for the user's answers on the interleaving design.
+- 2026-11-25 (continued): the coordinator merged `cceb36f7`. `0099fa9b`: `-genome` replays default to `-max-run-seconds
+  30` (the coordinator's decision; Fingerprints identical).
+- **The interleaving model (R's design, agreed by the user): implementing.** The design is in
+  `git show track-R:plans/tracks/R-interleaving.md` (revised up to `940b77aa`). My digest, with the user's answers
+  to questions 11-14 and my deviations, is under Design, "Interleaving model: implementation". The plan is R's
+  section 12 (steps 0-9; step 10 is the cleanup pass, later). Each step is built at legacy with Fingerprints
+  identical, then committed with notes. Then one final flip, then the request (controls first at keys 1 and 2,
+  then quick and hard).
+  - Step 0 (`de2b0c9e`): the director's TopologySorter, `-schedule-sources sorter`. Fingerprints identical when off.
+    The three tests pass; `BurnTest -s 1` unchanged. Measured: Results, "Interleaving step 0".
+  - R's QuorumAudit extensions cherry-picked cleanly (`60d6aec6`, `082215bf`).
+  - Step 1 (`1959f3b9`): `Levels` and `Roles` as pure functions, plus `schedule/LevelsTest`, which DirectedHarnessTest
+    also runs. R's 2.2 table matches exactly. Property test: `RecoveryTracker.inferFastPathDecision` agrees with
+    `Levels.state` on random quorums of r recorded replies (rf 3-7, every electorate from r to n, all three fast
+    paths), and the unknown interval is exact. `Sources` now reads its roles from `Roles` (the sorter's Fingerprint
+    is unchanged). Fingerprints identical.
+  - Step 2a (`c4aad8d7`): `decide0`'s prelude and tail extracted (also identical with progress-log 1 and
+    compositions 0.5).
+  - **Step 2 (`36b9a657`): `RoundEngine`**, under `-schedule-delivery levels`. Fingerprints identical. Tests pass.
+    Control smoke clean at keys 1 and 2 (`bench/A-levels2-ctl-smoke`, `-k2`; 20s/15s per config).
+    - The first smoke livelocked: 8/8 hit the step limit in a CheckStatus retry loop without clock advances. The
+      fix throttles rounds repeated beyond `MAX_REPEATS` to the tail, as POSITIONS does.
+    - Results: "Interleaving step 2".
+  - **Step 3 (`37103924`): catch-up outside the cut.** Fingerprints identical. DirectedBurnTest passes. Control
+    smoke clean at keys 1 (`bench/A-levels3-ctl-smoke`, 15s). Results: "Interleaving step 3".
+    - Deviations: one weight vector per P's kind, the same for REMOTE, FULL and DRAIN (DRAIN always ALL), rather
+      than R's [mode][kind][side][scope]. Replies stay immediate until step 4. No `cu.` overrides yet (step 8,
+      with Extraction). LOCAL does nothing until compositions (step 5).
+  - **Step 4 (see git log): reply levels.** Fingerprints identical. DirectedBurnTest passes. Control smoke clean
+    at keys 1 (`bench/A-levels4-ctl-smoke`). Results: "Interleaving step 4".
+  - **Step 5a (see git log): compositions,** as planned (Design, "Step 5 plan" (a)). Fingerprints identical.
+    DirectedBurnTest passes. Control smoke clean at keys 1 (`bench/A-levels5-ctl-smoke`).
+    - Inventory, 300 control runs at keys 1, all pass. Per run: P-first 2.4 requests and 0.46 replies; S-first
+      4.2 (counted per event).
+    - Tail releases fell again: waiter 5.6, unawaited 1.75, drain 5.0 per run, from 6.6/2.4/6.0 at step 4.
+      BEGIN<PRE_ACCEPT compositions are drawn in about 30% of runs (SUSPECT_FAST enacted 2%, CONFIRM void 2%).
+  - **Step 5b (`c51a368e`): the suspect feature** (Design, "Step 5b as built"), plus a fidelity fix to steps 2-5a:
+    a node's request to itself is processed locally and is never a message, so cuts were one larger than their
+    level, and Roles never counted a round's coordinator as a witness. Fingerprints identical. DirectedBurnTest and
+    DirectedHarnessTest pass. Control smoke clean at keys 1 (`bench/A-levels5b-ctl-smoke`, 15s). Inventory 300 runs
+    at keys 1 and 2, all pass (`bench/A-levels5b/`). Results: "Interleaving step 5b".
+  - **Step 6a (`ed9632d7`): anchors for recoveries and coordinators** (Design, "Step 6 as built"), and the
+    FALSE_SUSPECT dissent through Y's PreAccept. Also `Options.copy` now keeps the LEVELS and sorter options (it
+    dropped them, so meta-randomised schedules fell back to POSITIONS). Fingerprints identical. Control smoke clean
+    at keys 1 (`bench/A-levels6a-ctl-smoke`). Inventory 300 runs at keys 1 and 2 all pass (`bench/A-levels6/`).
+  - **Step 6b (`8f39acf5`): crash points, node-fault anchors, heals, fetch anchors** (Design, "Step 6 as built").
+    Fingerprints identical. Control smoke clean at keys 1 (`bench/A-levels6b-ctl-smoke`). Inventory 300 runs at
+    keys 1 and 2 all pass.
+  - **Step 7 (`09b496f4`): per shard** (Design, "Step 7 as built"). Fingerprints identical. Control smoke clean at
+    keys 2 (`bench/A-levels7-ctl-smoke-k2`, 15s). Inventory 300 runs at keys 2 all pass (`bench/A-levels6/inv-k2-step7.txt`;
+    per-shard genes drawn for 68 (round, shard) pairs per run). The three tests pass at `09b496f4`.
+  - **Session ended here for context (2026-11-25, late).** Steps 0-7 are built, each at legacy (POSITIONS is the
+    default, so Fingerprints are identical throughout). Nothing is flipped. No request is pending.
+  - 2026-11-25 (continued, coordinator): R reviews steps 0-7, the deviations and the open questions, and will send a
+    prioritised list. **Step 9's screen and the flip are on hold until then.** Step 8 goes ahead.
+  - **Step 8a (`5e8ef3b0`): keys, explicit genes, operators** (Design, "Step 8 as built"). Fingerprints identical.
+    LevelsTest (also run by DirectedHarnessTest) passes. Directed and guided control smokes clean at keys 1
+    (`bench/A-levels8-guided-smoke`, 15s). Inventory 300 runs at keys 1 all pass.
+  - **Step 8b (`f2c23c4c`): materialisation, Minimisation, Relaxation** (Design, "Step 8 as built"). Fingerprints
+    identical; the three tests pass (DirectedBurnTest now 9, with `testLevelsMaterialised`); 48 more random genomes
+    replay exactly; directed and guided control smokes clean at keys 1 (`bench/A-levels8b-ctl-smoke`, 10s).
+  - **Step 8 is done except two items, deferred deliberately:** (i) transcription of a POSITIONS trace into LEVELS
+    genes (R §11 step 3) needs an explicit cut-set gene (a level and rank cannot name an arbitrary set); it belongs
+    to the cleanup pass (step 10). (ii) OrderSensitivity perturbs POSITIONS ranks; under LEVELS its analogue is
+    Relaxation's `levels-order`/`levels-cuts`, so it is not ported.
+  - **Waiting for R's review** (prioritised list via the coordinator) before step 9's screen and the flip.
+  - Original plan for 8 (R §4.9, §12 step 8), kept for reference:
+    1. Read `schedule/Mutations.java` (the operator framework) and `Extraction.java`, `Minimisation.java`,
+       `Relaxation.java`, `OrderSensitivity.java` for how genes are materialised and mutated.
+    2. Operators under LEVELS, each materialising a keyed draw into an explicit line first (`RoundEngine.genesOf`
+       for `round <key> ...`, `anchorOf`/`Anchor.spec` for `anchor <label> <spec>`): CUT (level one step on the
+       ladder, or the cut seed), MODE (mode or mode seed), ORDER (order seed), REPLY (one step), ANCHOR (kind or
+       level one step, side, scope), SUSPECT (needs a new explicit per-flow line, e.g. `suspect <label> on|off|<variant>`;
+       not yet in the text), FATE, WEIGHTS (Meta). LEVEL needs `cu.` overrides per (S, P, side, scope), which are
+       not built: add them to `RoundGenes` (keyed draws in `catchUp`/`compose` read the override first).
+    3. Extraction: from a run's trace, write explicit `round` lines (cut = the delivered-in-window set's level,
+       fates) and `anchor` lines from actual starts; `cu.` from what was delivered between rounds.
+    4. Check: a KnownDetections-style replay of extracted genomes (they replay the same decisions).
+    Then step 9: QuorumAudit under `-schedule-delivery levels` (R §9.2, the awk screen in Results "Proposal 4"),
+    Inventory, R's §9.4 pass marks; then the flip (`-schedule-delivery levels` default, legacy positions in
+    `legacyScheduleArgs`, `KnownDetections` pins), the three tests, BurnTest, control smoke at keys 1 and 2, and the
+    request (controls first at keys 1 and 2, then quick and hard).
+  - (Superseded plan text follows.) **Step 2**, the engine skeleton under `delivery LEVELS` (R §12; resolution order §5; tail §6). Notes for
+    it:
+    - DirectedBurn builds `new ScheduleDirector(...)` and calls on it: `runOptions`, `redraws`, `attach(config)`,
+      `sources`, `onDecide`, `localEvents`, `stats()`, `context()`.
+    - Suggestion: a `RoundEngine extends ScheduleDirector` that overrides `decide`. Starts, crashes, flows, adhoc
+      flows, the config genes and the stats are then shared, and the POSITIONS path stays untouched. Check that
+      R's "separate engine" intent is met (POSITIONS code unchanged, its Fingerprint identical).
+    - Run-level gene `delivery LEVELS|POSITIONS` in the text (absent = POSITIONS); option `-schedule-delivery`.
+    - Per-slot tokens `cut=`, `ord=`, `fate=` under LEVELS only.
+    - Pending set = sent, undelivered messages with fate DELIVER, with their age (the round event that first
+      deferred them). The tail releases the oldest that a waiter needs; then timeouts; then unawaited; then the
+      drain at the end.
+- **Accidental sight (reported, as R did):** reading `RecoveryTracker.RecoveryShardTracker` for step 1, I saw a
+  fault switch (`Faults.recoverCoordVoteWaitUsesRf`, RECOVER_COORD_VOTE_WAIT_USES_RF) in
+  `fastPathReliesOnUnwitnessedCoordinatorVote`, and the test `RecoveryCoordVoteElectorateTest`. I used neither:
+  `Levels` follows R's derivation and the non-fault `inferFastPathDecision`. I don't know whether that fault is
+  held out.
+  - **Coordinator (2026-11-25):** it is an UNSEEN fault (recover-coord-vote-wait-rf). Don't use it, and don't read
+    `RecoveryCoordVoteElectorateTest`. When reading RecoveryTracker or similar files, filter out fault lines
+    (`grep -v -i 'faults\.\|activatedIf\|h2_'`).
+  - The call-stack inspection and the `RoundEngine extends ScheduleDirector` plan are accepted; R reviews the
+    deviations. **Instruction: continue steps 2-9 and the flip without stopping at intermediate checkpoints**, unless
+    a design question needs the user. Commit and update the notes after each step.
+- 2026-11-24: R10's results (coordinator, at `0f0c735b`, `-jobs 2`, witness arm dropped). **Verdict under the rule
+  fixed in advance: adopted (not worse), not an improvement.** Pooled 16 vs stack2's 15. Configs: 3 higher, 2 lower,
+  4 equal. Controls clean; quick configs 4/4. See Results, "R10". The defaults were already flipped in `e02cb020`,
+  on the coordinator's earlier instruction (b). If the user declines, the R10 part of that commit must be reverted:
+  the defaults of start-at, invalidate-scope and fetch-gate, and their legacy mappings.
+- 2026-11-24: R11's results (coordinator, at `6cc41288`). **Verdict: controls clean, so the defaults stay (policy);
+  but by the rule stated in advance the bundle is not "not worse"**: the direction is lower on every measure, and
+  significant on none. See Results, "R11". **Next: R12, single-option ablations (Requests).**
+- **Main stack2-diagnosis finding (mechanism, control config):**
+  - Direct starts put 26% of ballot-taking recoveries at replicas that nothing of the transaction had reached. The
+    progress log put none there, as an entry needs a witness.
+    - Progress-log starts: coordinator 22%, a PreAccept recipient 72%, a later-round recipient 6%.
+    - Direct: coordinator 15%, PreAccept recipient 55%, later-round recipient 4%, unseen replica 26%.
+    - `witness` restores the progress log's placement (24/71/4/0), and keeps direct starts' ballot rate (1.45 per run,
+      against 1.32 with progress-log starts).
+  - The entry point moved too. Under progress-log starts, every planned recovery went through MaybeRecover with
+    retries until it took a ballot. Under direct starts, ballots split RECOVER 65%, PREPARE 15%, INVALIDATE 15%,
+    MaybeRecover 4%.
+  - Fault-site activations per run did not drop in stack2 (most configs equal or higher), so what is lost lies
+    downstream of reaching the site.
+- **Main A7 finding (mechanism):** with each flow's order kept, the mirror reverses only part of the pairs.
+  - Cross-flow pairs of reflected positions: 38% (39% across transactions). All cross-flow position pairs: 27%.
+    Enacted rounds: 12%.
+  - What is reversed exactly is the interleaving *word* of each pair of unbounded flows, read backwards. Pairwise
+    reversal of all parts is impossible for interleaved flows (simulated: about 1/3 for two free 5-element chains).
+  - The mirror of a detecting genome detects far more often than a fresh run: 13% and 10%, i.e. 66x and 214x p, on
+    stable-fast-ignore-promised and privileged-commit-fail-stable. The genome's other features carry much of a
+    detection.
+  - The mirrors of non-detecting genomes detect at 2.0x and 0.35x p (12 and 1 detections), which cannot be resolved.
+- **Main fetch-gate finding:** `disseminated` removes the fetches that leak a decision before it has spread. At the
+  defaults that is 0.053 such leaks per run -> 0; with `-schedule-progress-log 1`, 0.32 -> 0.002. It needed no gated
+  tail fetch in 8,000 control runs, and no run was inconclusive. Its cost: a planned Waiting fetch is enacted in 20.6%
+  of runs, against 37.0%. `decided` is worse than none: it defers fetches to the moment the decision is sent, where
+  they race it, which triples the leaks before dissemination.
+- **Main A3b finding:** with `-schedule-progress-log 1`, unplanned flows' parts proceed ahead of an enabled planned
+  part in 90.5% of runs (110.8 per run), against 0.5% without. Each run costs about 2.4x the deliveries, 74 -> 174.
+- **Main A3 finding:** the "unscheduled" category is gone (14.1 deliveries per run -> 0), but this barely changes
+  interleaving. Adhoc parts proceed while a planned part could also proceed in only 0.7% of runs. Unplanned flows
+  are *started* only by the liveness tail (progress log runs) or by clients' timers after the clock advances, that
+  is, once the planned flows are done or blocked. Making those starts scheduled events (A3b, below) is what would
+  interleave them.
+- **2026-11-26: R's review (`track-R:plans/tracks/R-interleaving.md` section 14, list 14.6).** The coordinator's
+  instruction: re-implement R's rules (not R's patch `bff2aecf`); four await the user (ONE as "one other" for cuts and
+  reply levels; rule C, unawaited releases only when nothing else can happen; rule B, ALL 0.6 for superseded
+  remainders; `suspectDeliverChance`). Do now, each measured with Inventory (tail share and dissent per run, keys 1
+  and 2, against step 8 = HEAD `55950446`): the waiter definition with anchors first; renormalised inside levels; the
+  early anchor fallback; key-aware coordinator anchors; the guard tests. Results: "R's review round (14.6)".
+  - Rules are schedule options (`-schedule-params levelsShortWaiters=false,...`), default the new behaviour; text
+    `levelsRules <4 values>` only when one differs (absent = new defaults: no LEVELS reproducers exist yet).
+  - `98aabdaf` guard tests. `91ab8e28` waiter + rule D. `2052fb30` renormalised inside levels. `e0c25734` early
+    anchor fallback (rule F). `c2a5b9d9` key-aware coordinator anchors. Fingerprints identical throughout; tests
+    pass; control smoke under LEVELS clean at keys 1 and 2.
+  - **Checkpoint 15 reached: these items are done. Waiting for the user's decisions** on R's four points (ONE as one
+    other; rule C; rule B; `suspectDeliverChance`). Then rule E (reservations), step 9's screen, and the flip. No
+    request is pending. Main finding: the tail share is 75.9% -> 69.8% (keys 2: 75.8% -> 69.2%), almost all from
+    rule F. The waiter definition only relabels releases until rule C is decided.
+  - Coordinator (2026-11-26): "when possible" is the intent for unrelated anchors. Keep 0.1 and keep counting the
+    draws with no candidate (`levels anchor coordinator keys unrelated (none: any)`: 0.62 per run at keys 2).
+- **2026-11-26 (continued): R's section 15 additions** (C-rr-4a's third mechanism; no user decision needed). Done in
+  `e12c8790`: anchors on another transaction's recovery rounds (AC+/CM+, `anchorOtherChance` 0.1) and two recovery
+  cut heads on Y's state (`recoveryYHeadWeights` 0.1/0.1). Results: "R's section 15". Fingerprints identical. Tests
+  pass. Control smokes under LEVELS are clean at keys 1 and 2, after a fix the first smoke found.
+  - Sighting: B's notes (`track-BC:plans/tracks/C-coverage.md`, line 71, read for the C-rr-4a command) name a fault
+    switch next to C-rr-4a in a table. I did not read its site or its config.
+  - **Checkpoint 16 reached.** No request. Still waiting for the user's decisions on R's four points.
+- **2026-11-26 (continued): the user's decisions on R's points (i) and (ii)**, built in `3a4b51e0`. Results: "The user's
+  decisions: ONE as one other, rule C".
+  - (i) ONE means "one other" for cuts and reply levels; knowledge levels still count the sender. The user's
+    condition is that delivery to a particular coordinator stays an explicit choice. Explicit head roles do that:
+    - cut rank head roles (R 3.4/10) were not built before this. They are now: ANY, ELECTOR, NON_ELECTOR, X_COORD,
+      P_COORD, WITNESS(latest P) and !WITNESS. All weights are nonzero, and each role is drawn wherever some member
+      other than the sender has it;
+    - catch-up top-up heads: ANY, X_COORD and Y_COORD.
+  - (ii) Rule C: a message nobody waits for is released only when the positions tail has nothing to do. It has its
+    own control smoke at keys 1 and 2, which is clean.
+  - R's A2 (aux cuts without quorum levels) is built but off: it was not among the decisions. A3 (aux reply level
+    ALL) is not built. Points (iii) (ALL 0.6 for superseded remainders) and (iv) (`suspectDeliverChance`) are still
+    with the user.
+  - **Checkpoint 17 reached.** No request.
+- **2026-11-26 (continued): the user's decisions on (iii) and (iv)**, built in `17aefc32`. Results: "Superseded
+  remainders and suspectDeliverChance".
+  - (iii) Superseded remainders: NONE/DROP/ALL, with DROP depending on the kind (my values and reasons are in
+    `plans/parameters.md`).
+  - (iv) `suspectDeliverChance` 0.75.
+  - **`plans/parameters.md` written (the user's request): the one reference for every parameter. Keep it current.**
+  - **Next, in order** (the coordinator's instruction; commit after each; end at the flip's checkpoint with the
+    request, or earlier for a design question):
+    1. (Done: null result, see Results "Rule E".) Rule E (R 14.4): reserve X's pending PreAccepts to the electors chosen for the arranged dissent while Y is
+       held. Release them, counted, if Y cannot start. Then re-measure the dissent.
+    2. (Done: `DirectedBurnTest.testAnchorMutationsRun`; it fails with the section 15 bug reintroduced, twice of
+       twice.) A test running LV_ANCHOR-mutated genomes in the engine, including other-transaction anchors (the gap behind
+       the section 15 bug).
+    **Session ended here for context (2026-11-26), at `df3b099f`: items 1-2 done, 3-4 to do.** The tools for item 3
+    are `bench/A-review14/screen.sh` (tail and dissent lines from an Inventory file), `bench/A-review17/sum.awk`
+    (recoveries, superseded and suspect-deliver counts), and `bench/A-review15/rr4a.sh` (C-rr-4a/4b; set `OUT=` and
+    `SEED=`, run with `bash`). For the QuorumAudit screen, see Results "Proposal 4" (the awk screen) and R §9.2 and
+    §9.4.
+    3. Step 9's screen: QuorumAudit under levels (R §9.2), Inventory, R §9.4's pass marks, C-rr-4a/4b, and the aux
+       rule (`levelsAuxNoQuorumCuts`) as an arm.
+    4. The flip: `-schedule-delivery levels` the default; legacy `positions` in `legacyScheduleArgs` and the
+       `KnownDetections` pins; the three tests, `BurnTest -s 1`, control smokes at keys 1 and 2; the request
+       (controls first at keys 1 and 2, then quick and hard).
+- **2026-11-27: step 9's screen done** (Results "Step 9's screen"; `bench/A-screen9/`). Pass marks: tail met
+  (14.7%); INFERRED_FAST_PATH and per-shard mixed states reached by both models; **Q6 per CPU-hour -15 to -25%
+  (not met)**; Q3, Q8 higher. Target-free: common voters seeing two PreAccepts in both orders 59% -> 16% of pairs;
+  C-rr-4a 55 -> 22, C-rr-4b 34,001 -> 7,622, C-rr-3a 4,388 -> 437. Aux arm: no difference, kept off. The flip
+  follows on the coordinator's instruction; A13's P@600s decides.
+- **2026-11-27: the flip** (Results "The flip"): `-schedule-delivery levels` is the default, always printed;
+  absent maps to `positions` in `legacyScheduleArgs`; `KnownDetections` pins positions. New schedule Fingerprint
+  `e259a73de4bb7bd3 actions c0bcf70cbee8fa81` (`-schedule-delivery positions` gives the old `d1c3c35082c56896
+  actions 88b64e5705e60cbd`); Scenario unchanged. Tests pass, `BurnTest -s 1` unchanged, control smokes clean at
+  keys 1 and 2. `plans/parameters.md` updated.
+- **2026-11-27 (continued): R §16 and the user's decisions** (witnessing replaced by MaxConflicts genes; concurrency
+  by small first cuts, not new start modes; the coordinator's corrections). Nothing flipped. Commits `c92614dc`
+  (options `seeXWait`, `laterCoordinatorHeads`, `pairTimestampChance`/`Weights`, overlap counters), `69b6d8bb`
+  (`preAcceptCutWeights` with a NONE level), `fc07bee5` (audit/measurement, test, parameters.md). Fingerprints
+  identical throughout. Yield and CONCURRENT were built once and removed before commit (the user's last decision).
+  Results "Witnessing removed" and "Small first cuts"; request **R15**. Main finding: small first cuts leave both
+  orders unchanged (17-19%) but raise Q6 by 35-55% and detect instability in 60s (1/1 each; levels 0/1).
+- **2026-11-25 (continued): the third flip is prepared on branch `track-A-flip3` (`45aea9c6`, one commit on
+  `bfac120a`)**, with its own notes entry and Results "The third flip". `-schedule-levels-defaults 3` = B2 + A2 + EO
+  + W3 + dead crashes. New schedule Fingerprint `ef489b594700237f actions 3b2b97398b43149b`. Not on `track-A`.
+  Checkpoint 26: the coordinator runs its controls and quick (R18).
+  - R17 (`bench/A23-inst-*`, seed 53, 24 x 120s): W3+D 21/24, Q10+D 20/24, W3 22/24. The medium-path weight stays 0
+    until the user decides.
+  - Candidate 2 hard (`bench/A22-hard-c2`): 33/72, P@600s 0.45, against A11-hard 14/72, 0.19.
+- **2026-11-25 (night, last): the fourth flip: MA25 is the default** (the coordinator, after R20: MA25's controls
+  were clean at keys 1 and 2, and quick was 4/4 x4 in `bench/A28-quick`).
+  - `-schedule-levels-defaults 4` = 3 + `preAcceptCutProfileWeights` 0.5/0.25/0.25 + `coordinatorAnchorProfileChance`
+    0.25 (the `Schedule.Options` field defaults). `levelsDefaults(3)` turns both off. Absent still maps to 1, and
+    KnownDetections stays pinned to 1.
+  - Mutation arm for 3; javadoc, glossary `run-profiles`, example traces regenerated, parameters.md.
+  - **New schedule Fingerprint `d9e28cb711a0ebee actions a62c7930f3f08de3`**; Scenario unchanged `0eb4d766afcbc06c`.
+    `-schedule-levels-defaults 3` with R20's `-schedule-params` gives the same `d9e28cb711a0ebee`, so R20's results
+    stand for it. `-schedule-levels-defaults 3` alone gives `ef489b594700237f`.
+  - Checks: the three tests (DirectedBurnTest twice) and ExplainerSyncTest pass; `BurnTest -s 1` unchanged
+    (956/0/41/2/1); control smokes clean (`bench/A-flip4-ctl-smoke-k1`, `-k2`: 0/8 each, all 8 not detected).
+  - **Stopped here; the next direction comes from the user.**
+- **2026-11-25 (night, later): `pairTimestampChance` screened** (the user's 11-24 direction: randomise whether a
+  timestamp seen is higher or lower; Results "pairTimestampChance"; `bench/A-pairts/`). **It costs medium and fast
+  paths, so I do not propose it for MA25.** At 0.25/0.5, control medium paths fall 208 -> 157/128 [378 -> 270/221],
+  with MA25 276 -> 228/191. Fast paths fall 3.5 -> 2.1/1.8%, and so does the fast-vote share on medium-path-quorum.
+  Both orders and Q6 are flat, and C-rr-3a rises 21-33% (two seeds). The gene can only add a higher timestamp
+  (MaxConflicts injection), never remove one, so it cannot restore fast votes, whatever the weights. Nothing added
+  to R20.
+- **2026-11-25 (night, continued): the race removed** (`1e843276`, C's decision; Fingerprints `ef489b594700237f`; tests
+  and ExplainerSyncTest pass; a parameters.md line records it). **R19 is back:** medium-path-quorum c3 7/16, B2h
+  5/16, positions 1/16 at seed 52; pooled c3 9/24 against positions 5/24. So there is no detection deficit, and
+  medium paths are an exploration question only. **What blocks the fast votes, measured** (QuorumAudit counter
+  `coord medium reject:`; Results "What blocks the fast votes"; `bench/A-reject/`). Under c3 the extra rejects per
+  medium-flagged decision (+0.18 at keys 1) come mostly from two sources:
+  - a later TxnId whose PreAccept was sent before X's, i.e. TxnId order inverted against send order (twice
+    positions' count);
+  - rejects with no conflicting delivery first at the elector (+17%).
+
+  Both point to timestamps (node clocks between events), not delivery order. That is consistent with the race's null
+  result. No change proposed; a lever would be the clock's advance per round event (open question).
+- **2026-11-25 (night): the per-elector PreAccept race, built and screened: NULL, fails its pass marks.** Option
+  `preAcceptRaceWeights` (OFF/0.5/0.75/0.95/PER_PAIR per run, off by default; Fingerprints identical); text
+  `levelsRace`, mutation arm, Minimisation step "no PreAccept race", glossary entry `race`. The tests and
+  ExplainerSyncTest pass. Results "The per-elector PreAccept race"; `bench/A-race/`.
+  - No profile moves the fast-vote share or medium paths on medium-path-quorum (15.8-16.7% against c3's 15.6%,
+    positions 24.9%), and both orders falls 2-13pp.
+  - So my diagnosis was wrong: the fast votes are not lost where two PreAccepts race at a node while both are
+    pending.
+  - Kept off; no request. MA25 (R20) stands alone. Next hypothesis (measure first): the votes are lost to
+    timestamps the electors already hold (higher executeAts or TxnIds witnessed before T's PreAccept is sent). That
+    points to how the clock advances between events under levels, not to the order.
+- **2026-11-25 (late): merged `directed-burntest` again** (`6bf54678`, Track X's explainer; its trace hook and
+  `Tracer.opened` kept). Added the glossary entry `run-profiles` for my options since f7e2c54f (`9cc0af84`);
+  ExplainerSyncTest and the three tests pass; Fingerprints `ef489b594700237f` unchanged. **The per-elector PreAccept
+  race is designed** (Design "Per-elector PreAccept race"; not built). It is one delivery hook that orders conflicting
+  pending PreAccepts per node by a keyed draw with ρ = P(earlier-sent first), drawn per run from profiles
+  OFF/0.5/0.75/0.95/PER_PAIR. It replaces PA<PA compositions and retires `pairTimestampChance`. Expected: medium-eligible
+  splits up strongly, both orders up, Q6 roughly flat. Next: build it behind the option once the user agrees; R19 and
+  R20 pending. **Rule from now on: a new option or category comes with its glossary entry in the same commit.**
+- **2026-11-25 (evening): merged `directed-burntest`** (`5d62bdbe`, the coordinator's instruction: the third flip is
+  in, f7e2c54f). `track-A` carries the defaults again; schedule Fingerprint `ef489b594700237f actions 3b2b97398b43149b`.
+  R19 runs as queue 33 (`bench/A27-mpq-{c3,b2h,pos}`, seed 52).
+- **2026-11-25 (evening): metarandomised first cuts and anchors** (the user: "if we're visiting fewer medium paths on
+  one config, this is something we can metarandomise"). Two per-run keyed draws, both off by default (Fingerprints
+  identical):
+  - `preAcceptCutProfileWeights` PRIMARY/HALF/BASE draws the run's PreAccept first-cut profile: B2, B2h or
+    `cutLevelWeights`;
+  - `coordinatorAnchorProfileChance` (with `coordinatorAnchorProfileWeights`, default Q20) draws its coordinator
+    anchor weights.
+
+  Both are materialised in the text form (`levelsCuts`, `anchors`), so replays are exact; there is a mutation-test
+  arm. Results "Metarandomised first cuts and anchors"; `bench/A-cutmix/`. **The cut mixture alone is small**
+  (control medium paths +0-5%, Q6 -16%). **With the anchor profile in a quarter of runs (MA25), control's medium
+  paths reach 95% of positions'** (276 [442] against 285 [466]; c3 208 [378]). Both orders falls 1.4pp, Q6 14%,
+  C-rr-3a 6%. The control smoke is clean. **Checkpoint 27: R20 (controls, then quick, for MA25) requested.**
+- **2026-11-25 (continued): medium-path-quorum's dip investigated** (the coordinator, 18:00; measurement first, on
+  `track-A` with c3 as explicit parameters). Results "medium-path-quorum under c3"; `bench/A-mpq/`. **(1) The dip is
+  not significant, and the levels arms are not independent evidence.** FaultBench's directed mode draws an
+  open-loop genome stream per (loop seed, trial), so arms at seed 51 are paired: c2, c3, w0 and w10 detect the same
+  two genomes (trial 0 run 141,215; trial 5 run 460,780; w0 ran out of budget at 453,886 runs in trial 5). So it is
+  2 detections against positions' 4 at keys 1 (plus 0 against 1 at keys 2). Activation per run is equal (0.25 against 0.26).
+  **(2) What levels reaches less often:** a medium-path proposal (MEDIUM taken -30% at keys 1, -39% at keys 2, in
+  QuorumAudit on the config itself), because fewer medium-flagged coordinators get fast votes from a slow quorum of
+  electors (15.6% against 24.9%). About half of the deficit comes from the levels model itself (L 19.6%), the
+  other half from B2's small first cuts (15.8%); A2, EO, W3 and D do not change it. The good prefixes' shared
+  post-activation feature that levels lacks most is the later transaction's recovery awaiting the earlier one's
+  Accept (Contrast: 1.9% against 0.7% of runs). **(3) Biases of existing distributions screened** (cut heads
+  ELECTOR, inside splitting levels, catch-up Q, reply levels, the QUORUM coordinator anchor): all null on the
+  fast-vote share. The only lever is the PreAccept first-cut weights: B2h (halfway to `cutLevelWeights`) gives
+  MEDIUM +3 to +11% and Q6 -15 to -22% at control (still 1.6-1.8x positions). That is weak, so I request a
+  detection check with honest expectations (R19). Tool fix: `Contrast` keeps only the positives' features for
+  generated runs (it ran out of heap at 10,000 runs). Fingerprints identical.
+- **2026-11-25 (continued): the third flip prepared on branch `track-A-flip3`** (one commit on `bfac120a`; the
+  coordinator's instruction after R17: W3+D 21/24, Q10+D 20/24 against W3 22/24, so dead crashes join as a fidelity
+  fix; the medium-path weight stays 0 until the user decides).
+  - `-schedule-levels-defaults 3` = B2 + A2 + EO + W3 + dead crashes. 2 is flip2's set; 1, the old levels.
+  - New schedule Fingerprint `ef489b594700237f actions 3b2b97398b43149b`. 1, 2 and positions replay exactly.
+  - Tests and BurnTest pass, and control smokes are clean at keys 1 and 2. Results "The third flip".
+  - `track-A-flip2` is superseded, left as is. `track-A` itself stays at the old defaults.
+  - **Checkpoint 26: waiting for the coordinator's controls and quick at the flip commit.**
+- **2026-11-28 (continued): medium paths and dead crashes** (the coordinator: second candidate; queue 25 runs R16).
+  `07ef9919`, both off by default (Fingerprints identical). Results "Medium paths and dead crashes"; `bench/A-medium/`.
+  - **Medium paths:** the inside "electors to a slow quorum" level and a catch-up form were both null (X's votes are
+    lost before its remainder is delivered), so I removed them. What works is a coordinator anchor on X's PreAccept
+    delivered QUORUM, a seventh `coordinatorAnchorWeights` weight. At 0.1/0.2, MEDIUM taken goes 361 -> 447/574
+    (positions 466) and both orders 49 -> 43/38%, with C-rr-3a -21/-36%: a trade-off for the user.
+  - **Dead crashes** (`levelsCrashDeadAtLast`): a fidelity fix. Coordinator crashes go 3.6 -> 6.3 per run (positions
+    6.5) and recovery crashes 0.43 -> 1.07 (1.08), with the QuorumAudit flat. I propose folding it into the candidate,
+    pending instability. The control smoke of Q10+D is clean.
+  - **Checkpoint 25: R17 (instability for W3+D and Q10+D) requested.**
+- **2026-11-28 (continued): crash reply levels** (the coordinator's proposal after queue 24: instability at seed 52
+  was P 8/12, A2 10/12, CS 6/12, EO 9/12, FC 4/12). `8089cddd`: option `crashReplyWeights`, off by default
+  (Fingerprints identical). `levelsCrashAfterSend` is now its NONE-only alias and replays exactly. Results "Crash reply
+  levels"; `bench/A-crashlv/`. **On B2+A2+EO, every weighting keeps FC's overlap and both orders (48-49%) and its
+  C-rr-3a. It restores C-rr-4a (FC 25 -> 49-55; A2 42) and 4b (30,655 -> about 38,700; A2 36,855), and raises Q6
+  (keys 2: 899 -> 940-1,003).** W3 (`0.1/0.1/0.1/0.4/0.1/0.2`) reproduces legacy's "crash after a quorum, next round
+  dropped" count (1.97 against A2's 1.84 per run). The control smoke is clean. **Checkpoint 24: R16 (instability, W3
+  and W2) requested.** The composition level for medium paths is noted, not built.
+- **2026-11-28 (continued): two slippages explained** (measurement only, `1ab6fb55`; Results "Slippages: C-rr-4a/4b
+  and medium paths"; `bench/A-rr4/`).
+  - (1) **My guess was wrong.** No C-rr-4a/4b case comes from an X crashed at its PreAccept. The crash fix lowers
+    4a, by removing "Commit dropped after an Accept quorum" (legacy slot 2). The keyed event order lowers 4b by
+    22% and raises 4a.
+  - (2) Medium paths are short because fewer coordinators get fast-path votes from a slow quorum of electors (11.8%
+    -> 7.3% of medium-flagged decisions). The electorate and the fast-quorum shape are not the cause; what the
+    coordinator hears before deciding matters less.
+  - Sighting: a grep of `accord/coordinate` for `MEDIUM`/`hasMediumPathAccepted` printed one line naming a fault
+    switch (`CoordinateTransaction.java:130`). I did not open its site or its config.
+- **2026-11-28 (continued): the full candidate measured** (`a8ebbb1c`; Results "The full candidate"). **The second
+  flip is prepared on branch `track-A-flip2` (`ad855e24`, one commit on top of `a8ebbb1c`)**, with its own notes
+  entry ("The second flip"). It is not on `track-A`; it waits for the user's decision and queue 23. Checkpoint 23.
+- **2026-11-28 (continued): crashes and order analysed** (the coordinator: analysis and proposals only; queue 22
+  runs B2 + A2 at `c2782e40`). Counters for where a coordinator's crash lands against its PreAccept, QuorumAudit's
+  overlapping pairs by common voters and which order, and a measurement option `levelsCrashAfterSend` (off). Results
+  "Crashes and order"; `bench/A-crash-order/`. **(1) The crash binding is biased, not deliberate.** Under levels a
+  crash at slot k fires as round k is sent and drops all of it, so slot 0 (1.6 per run) means X's PreAccept never
+  goes out. Under positions the PreAccept is already on the wire and is delivered. Sending it first (the fix) brings
+  disjoint pairs from 36% to 28.5% (positions 25%) and both orders from 31% to 45%, with Q6 +40%. **(2)** Among
+  overlapping pairs with 3+ common voters, FIFO makes the earlier-sent PreAccept win everywhere more often than
+  positions does (15-17% against 11.5%). The keyed event order (`levelsEventOrder=2`) brings that to positions'
+  level, and both orders to 47-48%. What remains is pairs with 1-2 common voters, which are Q6's target. Nothing
+  flipped; checkpoint 22, no request.
+- **2026-11-28 (continued): anchor weights screened** (the coordinator: a bias on an existing parameter is within the
+  user's preference; no default change). `QuorumAudit` now splits disjoint pairs by whether the first transaction's
+  coordinator crashed at its PreAccept (measurement; `ScheduleDirector.coordinatorCrashedAt`). Results "Anchor
+  weights"; `bench/A-anchors/`. **A2 (sent 0.6) brings both orders from 18% to 31%, and the disjointness not explained
+  by crashes to positions' level (24%); Q6 per CPU-hour is flat, C-rr-3a/4b about double.** The rest of the gap is
+  crashes at X's PreAccept (a third of A2's disjoint pairs) and the order within overlapping pairs (58-59% against
+  78%). Nothing flipped; checkpoint 21, no request.
+- **2026-11-28: the order-diversity gap diagnosed** (the coordinator's task of 11-24 23:25; measurement first, no
+  default changes; R15 steps 1-2 running as queue 21). Commits `3c8c4347` (gap counters, option `levelsEventOrder`),
+  `3437b326` (QuorumAudit overlap split, last-decider counters, option `levelsCatchUpOwn`, mutation test arm).
+  Fingerprints identical; the three tests and LevelsTest pass; main code untouched (BurnTest not re-run). Results
+  "The order-diversity gap"; `bench/A-gap/`. **Main finding: the gap is mostly pair overlap in time, not the order
+  within overlapping pairs.** Under B2, 62% of conflicting pairs with common voters have disjoint PreAccept vote
+  intervals (positions 25%), so they can only be seen in one order; among overlapping pairs both orders is 58%
+  (positions 78%). Neither candidate closes it: the keyed event order (E1/E2) moves both orders by +1pp, own-transaction
+  catch-up (C) by +5pp at a Q6 cost of -27%. Nothing flipped; no request. **Checkpoint 20 reached**: the user decides.
+- **Checkpoint 19 reached: waiting for R15** (best arm B2 at `fc07bee5`). R14 results seen: controls clean at
+  keys 1 and 2; quick 3/4 (instability 0/4).
+- Checkpoint 18 (earlier): waiting for R14 (controls first, then quick, hard keys 1, hard keys 2; Requests). Not to
+  be merged before R14's controls are clean. Open for the user: the screen's Q6/order-diversity loss (Open questions).
+
+## Design
+
+### The single re-baselining: plan (prepared 2026-11-27; APPLIED 2026-11-27, see Status and R32)
+
+Applied last, in one series of commits on `track-A` (or a branch `track-A-rebase` from it), once the user has answered
+on the gap mechanisms. Everything below changes the schedule director's draws ("stream-changing"); the Scenario
+director's line must stay identical throughout (3b97ed3b913d544d), and every step keeps the explicit-text path
+preserving where it can (see "Texts"), so that schedule texts, including held-out ones, replay where possible.
+
+**Contents (in commit order).**
+1. **Measurement before** (no code change): Inventory and QuorumAudit at the defaults, keys 1 and 2, `-warmup 300`,
+   1,500 runs each, and OperatorEffect at keys 1 and 2 (per-operator child-differs rates), saved as
+   `bench/A-rebase/before-*`. These are the comparison for the stream-noise check after each step.
+2. **P2, the keyed tail**: `BenignDirector.unstall` (the tail's benign actions: timeouts of awaited replies, progress
+   log Home/Waiting runs, local-timeout fallbacks) picks by a keyed stratified draw (category by a keyed draw among
+   those present, then the member of least hash with `tailSeed`), as `Tail.tailPick` does. Gated on a new text token
+   (`tailKeyed <seed> all`): a text with the old `tailKeyed <seed>` keeps the positional `unstall`, and one without
+   the line keeps the unkeyed tail (three UNSEEN texts need it, P8), so stored texts replay unchanged.
+3. **P9's O2 and O8**: QUIET once (drop QUIET from `modeWeights`, `kindActivity' = kindActivity x 0.85`, mode weights
+   renormalised over the four active modes; a text whose `delivery` line carries five mode weights keeps the old
+   two-parameter law); the entry point once (`entryWeights`, 3 x 4 by start knowledge WITNESS/UNSEEN/NEITHER x
+   RECOVER/PREPARE/INVALIDATE/MAYBE_RECOVER, the WITNESS row = today's 0.6/0.14999995/0.15/0.1; the per-flow
+   `maybeRecover`/`via` draws go; `maybeRecoverChance`, `directRecoverChance`, `directInvalidateChance`,
+   `entryUnseen`, `entryNeither` stay as aliases setting rows; texts keep parsing `entryDistributions` and the flow
+   tokens).
+4. **P1, the levels-native genome** (the largest): `Schedule.random` stops drawing slot positions and flow `start`,
+   shapes and `fast`, `orderSeed`, slot fates and slot-level `shards=`, probes, late replies, scatter, slow replies
+   (`slow`, `slowSeed`; G3 replaces them), adhoc flows' slot genes, `startIndex` where the placement index chooses,
+   per-flow `maybeRecover`/`via` (step 3), crash and fault positions. A flow line keeps: type, op, crash round index
+   and its reply level, placement and entry quantile, Invalidate's shard, explicit anchor and round overrides. The
+   heal delay becomes an explicit keyed gene in round events (P6's stream-changing part, today derived from a
+   positions position through `redraw`). Operators removed: MOVE, SWAP, REVERSE, ORDER_FLOW, ORDER_ALL, RECIPIENTS,
+   CUT, FATE, LATE_REPLY, PROBE, SLOW, SCATTER, MAYBE_RECOVER, ADHOC_FLOW, FETCH_DRAW, START_NODE, PER_SHARD (20.5 of
+   34 weight units); CRASH re-aimed (round index and level), FAULT (anchor, target, heal delay) and the LV_* kept.
+   `Options` fields removed with them (`shapeWeights`, `fastQuorumChance`, `probeChance`, the probe kind weights,
+   `lateReplyChance`, `scatterChance`, `scatterParts`, `slowChance`, `minSlow`, `maxSlow`, slot-level `perShardChance`
+   genes; `localTimeoutChance` STAYS: local timeouts are live). Meta loses PROBES, LATE_REPLIES, SCATTER, SHAPES,
+   FAST_QUORUM. `redraw`'s position logic goes (it draws from the run's stream and moves heals). Texts: slot lines and
+   the removed tokens still parse and are ignored (the engine never read them), so explicit texts replay.
+   Check: OperatorEffectTest with every remaining operator effective (R expects children differing from their
+   parent ~21% -> ~45%); FeatureCoverage's INERT/STREAM_ONLY lists shrink to empty or near it.
+5. **P7(b), short reproducers**: a generation 5 (`-schedule-defaults 5`, alias of `-schedule-levels-defaults`), the
+   re-baselined generator; reproducers print the generation plus only the options that differ from its defaults
+   (every option still parses). `legacyScheduleArgs` keeps mapping an absent generation to 1 (rejected since the
+   cleanup pass); generations 3 and 4 are rejected after step 4 with a message naming the last commit that replays
+   them (their draws are gone), as positions reproducers are.
+6. **The gap mechanisms (slot, pending the user's answer)**: G3 `slowLevelWeights`, G5 `cutHeadWeights` (Y_COORD
+   head), G1 `replyFateWeights`, G6 `timeoutDelayWeights` as built, each detection-neutral alone and together
+   (queues 37, 38). Options: (a) all off, as now; (b) per-run shares: each on in a run with a chance s (keyed by
+   `levelsSeed`, like `coordinatorAnchorProfileChance`; independent draws; s = 0.5 each as a starting point), at
+   their screen values; (c) always on. (b) needs one `<gap>ShareChance` per mechanism (or one shared), the profile
+   materialised in the text as the weights' presence (so texts are explicit), a FeatureCoverage item per share, and
+   the DirectedBurnTest arm. Placed last so that steps 2-5 can be measured without it.
+7. **Inert-gene leftovers found on the way** (from P3's lists): any `Options` field FeatureCoverage still lists as
+   INERT or STREAM_ONLY after step 4 is removed or explained there.
+8. **The vocabulary renames that change count strings** (the vocabulary pass found that counts feed the features, so
+   they are not preserving): RoundKind DECISION -> COMMIT and BEGIN -> RECOVER (keys `CM`, `BR` kept), the modes
+   QUIET/LOCAL/REMOTE/FULL/DRAIN -> NONE/COMPOSE/CATCH_UP/BOTH/DRAIN, superseded NONE/DROP/ALL -> LINGER/DROP/DELIVER,
+   `Part`/`PartKind` -> step (with P1 most PartKinds go: EARLY, LATE, PROBE, LATE_REPLY, SLOW, SLOW_REPLY), adhoc ->
+   unplanned flows in identifiers and count names, the role and level tokens to their canonical names
+   (`Roles.RoleSet` labels and the texts: e.g. OTHER_COORDINATOR -> Y_COORD), the `levels ` count prefix if wanted,
+   and reproducers printing `-schedule-defaults`. Old text tokens keep parsing (aliases), as P4-P6 already do; the
+   `positions` glossary entry becomes a one-line history note once step 4 has removed what it lists.
+
+**Gate procedure.**
+- After each step: Fingerprint (Scenario line identical; record the new schedule, known-schedule and features lines
+  in the commit message), the seven tests (DirectedBurnTest twice), `BurnTest -s 1` 956/0/41/2/1, and the stream-noise
+  check against step 1's measurement (runs/s, decisions per run, tail share, Q6 per CPU-hour, both-orders share:
+  within the screens' guards, else the step is examined before going on).
+- KnownDetections re-recorded once, after step 5 (or 6): `Reproducers -file <bench A21-A28 detecting trials, the
+  current SCHEDULE_DEFAULTS> -nearby` under the new defaults, as the cleanup pass did (`bench/A-repro/`), `SCHEDULE`
+  pinned at generation 5; `SCHEDULE_PINNED` (recover-await-committed, generation 3) re-searched or retired with a
+  note. New known-schedule line recorded.
+- New baselines recorded for PLAN section 2 (schedule, known-schedule, features), with the last commit replaying
+  generation-4 reproducers.
+- Then, from a clean worktree of the head (requests to the coordinator): control smoke (2 x 120 s, both modes, keys 1
+  and 2, `-liveness-detects true`), then the full controls, the quick configs, and the hard configs plus @unseen and
+  @heldout2 as groups, same seeds as queue 37's off arm (hard 27/72, @unseen 1/24, @heldout2 30/32) for comparison.
+- Then U and E re-verify the held-out material at the new commit (their gates `unseen --current` and
+  `heldout2 --no-positions` change by design when their reproducers are genome lineages; explicit texts should still
+  match): new held-out baselines recorded by them.
+
+### Per-elector PreAccept race (design only, 2026-11-25; not built)
+**The problem it addresses** (Results "medium-path-quorum under c3"):
+- Under levels, two conflicting PreAccepts X (sent first) and Y meet common recipients in blocks: Y's cut, X's
+  compositions inside it (threshold levels: NONE/ONE/Q-1/ALL), then X's and Y's remainders, each released by its own
+  event, catch-up, waiter or drain. So at the common electors the order is mostly all-X-first or all-Y-first.
+- Positions draws each message's time independently, so the number of electors that see X first is roughly binomial,
+  with X's head start biasing it above 1/2. The intermediate splits (at least a slow quorum of electors X-first, but
+  not a fast quorum) are what medium paths need.
+- About half of the fast-vote deficit on medium-path-quorum (24.9% -> 19.6%) is this. No weight of the existing
+  distributions reaches it.
+
+**The rule ("race").** Whenever a PreAccept request m of round S to node e is about to be delivered, by any path, the
+engine looks for every other pending PreAccept request p to e from a round P that shares a key with S. Paths: a cut,
+a composition, a catch-up, a waiter, an anchor or unawaited release, the drain. Only rounds with no ballot, or each
+transaction's latest PreAccept, and only fate DELIVER.
+- For each such p, a keyed draw u = unit(mix(levelsSeed, key(P), key(S), e)). Let E be whichever of P and S was sent
+  first.
+- With probability ρ the earlier-sent one arrives first. If that means P (E = P and u < ρ, or E = S and u >= ρ),
+  p is delivered just before m, as a before-action counted `levels race <earlier|later> first pulled`. Otherwise m
+  goes first and p stays pending, its fate unchanged, counted `levels race ... kept`.
+- The race only reorders. It never delivers a message that was not pending with fate DELIVER, and it never drops one.
+  Reach (cut sizes, Q6's partial pairs) changes only by the one message pulled forward per (P, S, e).
+- The same key decides the pair at e whichever of the two is released first, so the outcome is consistent and
+  replayable. It is a pure function of the run's levels seed and the round keys, as cuts are.
+
+**What it replaces or simplifies** (fewer parameters):
+- `compose` for PRE_ACCEPT < PRE_ACCEPT pairs. With the race on, the inside levels NONE/ONE/Q-1/ALL for this kind
+  pair are not drawn (the race decides per elector). The suspect-aware levels stay where a suspect recovery is
+  planned (SUSPECT_FAST, EXCLUDE, CONFIRM, ABOVE, the arranged dissent and rule E), because they target recovery
+  inference, not the order.
+- That removes the PA<PA use of `insideLevelWeights`, whose splitting levels enact rarely (step 9's screen), and the
+  medium-path inside level that was built and dropped. `pairTimestampChance` (0 by default) becomes redundant for
+  PreAccept order and could be retired.
+- `catchUpPreAccept` keeps deciding reach; the race decides order where both are pending.
+- `levelsEventOrder` still orders events; with the race, its role for PreAccept order is minor (a candidate for
+  dropping to one value later, not at once).
+
+**As a per-run draw** (the user's metarandomisation):
+- `preAcceptRaceWeights` over profiles OFF / ρ=0.5 / ρ=0.75 / ρ=0.95 / PER_PAIR. PER_PAIR draws ρ uniformly for each
+  pair, keyed by the pair.
+- The run's draw is keyed on `levelsSeed` and materialised in the text form (`levelsRace <ρ|pair|->`), as the cut
+  profiles are. Null weights = OFF = today's behaviour, so Fingerprints are identical and old reproducers replay.
+- Runs with ρ near 1 keep today's "earlier-first" blocks (high-ρ runs resemble FIFO); ρ=0.5 gives the most both-order
+  pairs; 0.75 resembles positions' head start.
+
+**Expected effects** (rf 5 with 4-5 electors, slow quorum 3; Binomial(n, ρ) on the electors both reach while
+pending):
+- **Medium paths:** at ρ=0.75 and n=4, P(exactly 3 X-first) = 0.42, against near 0 for block splits. So medium-eligible
+  vote splits rise strongly, towards positions' 24.9%. Fast paths fall a little, because 4-of-4 X-first is 0.32
+  rather than block-all.
+- **Both orders:** for a pair with n common voters, P(both orders) = 1 - ρ^n - (1-ρ)^n: 0.88 at ρ=0.5, 0.68 at 0.75
+  (n=4). Pairs that overlap in time would rise well above today's 48-49%. It may exceed positions' 56%, which a
+  mixture with high-ρ runs moderates.
+- **Q6** (both partial, one common voter): roughly flat. The race neither enlarges cuts nor delivers non-pending
+  messages, and pulling one message forward can slightly reduce partial overlap. Expect -0 to -10%.
+- **C-rr-3a/4a/4b:** unclear. More mixed PreAccept states at recovery time should help 4b.
+- **Disjoint pairs** (no time overlap) are untouched: the race needs both pending. So the anchor profile remains the
+  lever for overlap.
+
+**Cheap screen** (about 30 CPU-minutes, one core):
+- QuorumAudit, medium-path-quorum 10,000 runs and control 1,500 runs, keys 1 and 2: profiles OFF (c3), ρ 0.5, 0.75,
+  0.95, PER_PAIR, and the mixture 0.4/0.2/0.2/0.1/0.1. Positions is the reference.
+  - Measures: the fast-vote share at least a slow quorum, MEDIUM taken, fast/medium/slow paths, both orders, disjoint
+    pairs, Q3/Q6/Q8.
+  - New counters: pulled/kept per reason, and races void (the other not pending).
+- C-rr over seeds 26-31 (keys 2, 30s each).
+- Inventory, 600 runs: tail share, recoveries, liveness.
+- Then a control smoke.
+- Pass marks: on medium-path-quorum, the fast-vote share at least 22% [30%]; both orders not below c3; Q6 at least
+  0.9x c3; C-rr-3a/4b not below c3.
+
+**Where it sits in RoundEngine:**
+- One hook in the delivery path, before an InFlight request is enacted (`deliver`), as `Tracer.opened` sits in
+  `open`. It finds racing pending requests to the same node via a per-node index of pending PreAccepts, maintained
+  with `pendingSet`.
+- `compose` skips PA<PA when the race is on.
+- A text-form line, the parse, `Options.levelsDefaults` unaffected (off), a glossary entry (`levels race`), a
+  mutation arm, and a Minimisation step that turns the race off.
+
+### Interleaving model: implementation (R-interleaving.md; digest and deviations)
+- **User's answers (2026-11-25):**
+  - 11: rf 3 as written.
+  - 12: node status stays HEALTHY; degraded nodes are a later feature.
+  - 13: on a context mismatch the sorter falls back to the default order, counted. The API changes only if the
+    fallback rate is high, and I say so first (it is main code).
+  - 14: Y's coordinator is chosen by a role (a node that has seen X), so that its clock is likely ahead.
+- **Plan (R §12):**
+  - 0: the sorter.
+  - 1: `Levels`/`Roles` as pure functions, with tests (the §2.2 table; a property test against
+    `RecoveryTracker.inferFastPathDecision`).
+  - 2: the engine skeleton under `delivery LEVELS`. A separate `RoundEngine`; POSITIONS (`ScheduleDirector`) is left
+    untouched. Round-event queue, pending set with ages, windows, cuts by level and rank, fates, order seeds,
+    replies IMMEDIATE, every mode QUIET, the §6 tail, the drain. Anchor: start once X's PreAccept is sent.
+  - 3: catch-up outside the cut.
+  - 4: reply levels.
+  - 5: compositions and the suspect feature.
+  - 6: anchors.
+  - 7: per shard.
+  - 8: mutations, Extraction and the other tools.
+  - 9: the screen (§9.4), then the flip.
+- **Step 2 plan (written before building; the structure of `ScheduleDirector.decide0`, l.~1987-2336, read):**
+  - The prelude, in order: run budget; redraws; `onDecide`; `pendingStarts` bookkeeping; `crashEndsCoordination`;
+    yielded local timeouts; crash enforcement (drop a crashed flow's replies and later requests); isolation
+    enforcement; `considerSlow`.
+  - The core: the parts by position (`PendingOrder`), with `take`, blend, pull-forward, starts and faults.
+  - The tail: unscheduled; composition holds; client notify and give-up; ADVANCE; isWorkComplete; crashed and lost
+    timeouts; `benign.unstall` (progress log runs, under the fetch gate); throttled releases; local timeouts.
+  - Build: (a) a behaviour-preserving refactor that extracts `prelude(...)` and `tail(...)` as protected methods
+    (Fingerprints identical). (b) `Schedule.delivery` POSITIONS|LEVELS, text `delivery LEVELS`, option
+    `-schedule-delivery positions|levels` (legacy positions); DirectedBurn then builds `RoundEngine` under LEVELS.
+    (c) `RoundEngine.decide` = prelude, then the levels core, then the tail.
+  - The levels core, per call:
+    1. register each newly sent request round as a round event, queued in the order sent;
+    2. an open window delivers its next decided message;
+    3. replies IMMEDIATE: deliver any reply, by keyed order;
+    4. open the next round event: cut per shard from the slot's level gene (`cut=<level|RANDOM:f>:<seed>:<head>`),
+       fates for the rest (DELIVER joins the pending set with age = the event index; DROP and FAIL are taken in the
+       window), mode QUIET, order by `ord=<seed>`;
+    5. starts: a planned recovery starts once its transaction's PreAccept has been sent (`directStart`);
+    6. the section 6 tail: release the oldest pending message that a waiter needs (its round's flow has not
+       finished), then the existing tail's timeouts and progress log runs, then unawaited releases (oldest first),
+       then the end (and the drain).
+  - Genes: `LevelGenes` per slot, drawn from their own stream only under LEVELS.
+- **Step 5 plan (written before building).**
+  - (a) Compositions, under LOCAL, FULL and DRAIN (DRAIN is ALL). In `RoundEngine.open`, after the cut: take the
+    pending requests of earlier rounds P whose destination is in S's cut, grouped by P. Per shard, draw an inside
+    level (`insideLevelWeights` NONE .3, ONE .2, SUSPECT_FAST .15, EXCLUDE .05, CONFIRM .05, QUORUM_1 .1, ALL .15,
+    in `Levels.Inside` order; the draw keyed `mix(modeSeed, key(P), shard, scope in)`; a VOID level falls back one
+    step, counted). target = `Levels.inside(level, kind(S), kind(P), params, |C_S ∩ shard|)`, and have = the cut
+    members already witnessing P (electors only for the fast-path levels). Deliver P-first (in the before-group)
+    the ranked pending P-messages to cut members until have ≥ target. The rest stay pending: S-first holds by
+    construction, because the window delivers S's requests before any later release. Count "S-first set".
+    Pending replies of P whose coordinator is in the cut: P-first all for ALL, all but one for QUORUM_1, one for
+    ONE, none otherwise (a deviation: no reply-specific inside levels).
+  - (b) The suspect feature (R §4.5). With `suspectChance` 0.35 per REC flow (keyed by label), its first round
+    (BEGIN), per shard, draws a variant (FALSE_SUSPECT .4, SUSPECT .15, ABOVE .1, EXCLUDE .15, CONFIRM .2; voids
+    renormalised away and counted), with k = suspectFast / suspectFast / above / exclude / confirm(r).
+    - Cut: the rank [NON_ELECTOR; ELECTOR & VOTED(X), up to k; ELECTOR & !VOTED(X)], filled to r, with X's
+      coordinator excluded if privileged.
+    - Composition for X's PreAccept: P-first top-up to k voters; none at the other members.
+    - Reply level QUORUM for S.
+    - Start (until step 6's anchors): wait until X's PreAccept has reached SUSPECT_FAST + priv electors, or until
+      quiescence (counted "suspect start fallback").
+    - FALSE_SUSPECT: also rank `!ORDER(Y<X)` first among the voters. Arrange the dissent through Y's PreAccept
+      composition against X's PreAccept: S-first (NONE) at the electors outside X's reach, forced when a
+      FALSE_SUSPECT recovery of X is planned and Y conflicts. Y's coordinator is chosen by a role, a node that has
+      seen X (answer 14; this needs the config genes, so do it in step 6 with Y's anchor).
+    - Count per variant: drawn, enacted exactly (the protocol's decision, from Recover's branch events, as in
+      QuorumAudit), partial, void, dissent held.
+- **Step 8 as built (8a `5e8ef3b0`).**
+  - **Keys (a deviation from step 2 resolved):** a scheduled flow's rounds about its own transaction are keyed as
+    R's 4.3, `<flow label>/<PA|AC|CM|AP|BR|aux kind>#<occurrence>` (e.g. `T0.COORD/AC#0`, `T2.REC1/BR#0`), with
+    occurrence counted over the flow's rounds of that abbreviation in the order sent. Other rounds (adhoc flows,
+    rounds about another transaction) keep `Round.key`. All keyed draws use these keys, so LEVELS runs differ from
+    steps 2-7's for the same seed (POSITIONS untouched). Mutations know flow labels and slots, so they can name
+    rounds without a run.
+  - The keyed round-gene draw is `Schedule.drawnRoundGenes(key, kind)`; the anchor draw is `RoundEngine.anchor(schedule,
+    flowGenes)` (fetch anchors too). A mutation first materialises the keyed draw as an explicit line (identical
+    to the draw, tested), then changes one field.
+  - `cu.` overrides: `RoundGenes.cu`, keyed `<key of P>|<out|in|rep>|<shard>`, text `cu.<key of P>=<scope>:<shard>:<level>`
+    on the `round` line; read before the keyed draw in catch-up (Reach), composition (Inside) and reply catch-up
+    (Reply). A round's mode still decides whether that side is drawn at all (LV_LEVEL sets QUIET to FULL).
+  - `suspect <label> on|off|<variant>` lines: on/off override the keyed chance; a variant applies to every shard
+    where it is not void.
+  - Operators (zero weight unless the options' delivery is LEVELS; anchors/suspect only if enabled): LV_ROUND 3
+    (one field of a slot round: cut one step on ONE/QUORUM-1/QUORUM/FAST(PA only)/ALL, or the RANDOM fraction, cut
+    seed, fate, order seed, mode or mode seed, reply one step), LV_ANCHOR 1 (level one step, kind one step, side,
+    or any/all), LV_SUSPECT 0.5, LV_LEVEL 1 (a random (S, P, scope, shard) override, set rather than stepped).
+    Only occurrence #0 of slot rounds is targeted.
+- **Step 8 as built, 8b (`f2c23c4c`).**
+  - `RoundEngine.materialised()`: the run's schedule (as it began; the director may redraw genes mid-run) plus an
+    explicit `round` line for every round opened (with `shards=` where its keyed draw was per shard), an `anchor`
+    line for every anchored flow and fault (`F<i>`), and `suspect on|off` for every recovery. Its replay takes the
+    same decisions (`DirectedBurn.assertLevelsMaterialised`, in DirectedBurnTest). This is the LEVELS extraction
+    of a director run; Minimisation then strips what detection does not need.
+  - Minimisation: groups (every round / anchor / suspect line back to its draw; no `cu.` overrides), then singly
+    (each line, each `cu.` entry). Residue counts explicit rounds, overrides, anchors, suspect lines.
+  - Relaxation (`RELAXATIONS`): `levels-cuts`, `-order`, `-modes` (drops `cu.`), `-replies` redraw that field of
+    every explicit round from a fresh seed; `levels-anchors`, `levels-suspect` redraw those; `levels-all` is a new
+    seed with no explicit lines.
+  - **Fix found by the replay test:** an ALL cut of a round without shard genes returned the in-flight recipients
+    only, without the sender (which sends to itself locally). Every other cut has the sender since 5b. It mattered
+    for compositions of replies to that coordinator.
+- **Step 7 as built (`09b496f4`).**
+  - `perShard <chance>` line (from `Options.perShardChance`, 0.5 at the bench defaults; absent 0): per round,
+    keyed (`u + 10`), its shards after the first draw their own cut level (and fraction), fate and reply level
+    (keyed by shard index). Explicit: `shards=<cut>[:f]/<fate>/<reply>,...` as the last token of a `round` line.
+  - Fates outside the cut by the recipient's first shard (in the transaction's shard order). The suspect round's
+    reply level stays QUORUM in every shard.
+  - Anchors may name one shard (`s<i>` scope; explicit only, the keyed draws stay any/all 0.5).
+  - Already per shard before 7: catch-up and composition levels, the reply catch-up, the suspect variant.
+- **Step 6 as built (6a `ed9632d7`).**
+  - Anchor = (op X, kind PA/AC/CM/AP or END, side sent/delivered/replies, level, any/all shards); keyed by the
+    flow's label from `levelsSeed`, or explicit (`anchor <label> T<x>/<KIND>:<s|d|r|e>:<LEVEL>:<any|all>`). Text
+    line `anchors <rec weights> <coord weights> <all chance>` turns them on (Options.anchors, default true under
+    LEVELS); absent, the steps 2-5 starts apply, so older texts replay.
+  - A round kind's level counts the union of X's rounds of that kind at any ballot (a recovery's Accept counts for
+    X/AC). Kind fallback: the named kind not sent and a later one sent -> the latest kind sent. VOID levels fall
+    down the ladder (to ONE at worst).
+  - Recoveries: R's 11 anchors (section 10). A suspect recovery whose anchor is on X's PreAccept uses the suspect
+    level (clean SUSPECT_FAST electors) instead; a later anchor stands.
+  - Coordinators: op 0 starts at once. Op y > 0 draws X uniformly among ops < y (keyed; keys unknown before issue)
+    and one of R's 6 coordinator anchors. Its client submission is held until the anchor is reached **and**, if
+    Y's coordinator replicates X, until it has seen one of X's rounds (answer 14: its HLC then exceeds X's t0).
+    To make that likely, X's PreAccept cut ranks the not-yet-started coordinators anchored on X first (within the
+    cut's level count; electors only for FAST). Deviation: the role is enacted from X's side (its cut), since the
+    coordinator is a config gene fixed before the run.
+  - FALSE_SUSPECT dissent: at Y's PreAccept event, if Y is anchored on X, conflicts with X and has a higher TxnId,
+    and a suspect recovery of X yet to begin draws FALSE_SUSPECT in some shard: Y's cut ranks first the electors X's
+    PreAccept is pending to (and has not reached), and X's rounds get no composition at Y's event, so Y reaches
+    them first. The recovery's cut then counts them as rejects (they are not clean voters).
+  - Quiescence fallback (before the positions tail): held coordinators first, then waiting recoveries; counted.
+  - Counted: anchors drawn by kind; reached, kind fallback, quiescence fallback; reached through a release (the
+    previous decision released a pending message); coordinators that waited to see X.
+  - 6b, crash points: a flow crashes as it sends the round of its slot `crashAfter` (or a later slot, if that one
+    is skipped), at that round's send, so the round and all later messages are dropped by the prelude's
+    enforcement; earlier rounds' messages stay in flight. Equivalent to the positions model's "crash before slot
+    crashAfter's early part". `slotOf` binds rounds to slots as in the positions model.
+  - 6b, node faults: each schedule fault isolates once a keyed anchor on its transaction's rounds is reached
+    (R's recovery anchor vector; the fault's own op for COORDINATOR/RECOVERER/RECIPIENT targets, else a keyed op;
+    explicit `anchor F<i> <spec>`) and its node resolves. RECIPIENT resolves from the round's cut (`late` = not in
+    the cut). Within the failure budget, else rejected (counted). Not forced at quiescence.
+  - 6b, heals (a fault's, or a crashed node's under `crashNode`): 1 + its fraction x 16 round events after the
+    fault (the fraction is the heal part's position), or at quiescence. Deviation: R anchors heals on rounds; an
+    event count is simpler and keeps the fraction gene meaningful.
+  - 6b, deliveries to an isolated node fail (requests) or drop (replies, recorded lost), as the positions model's
+    `deliver`. This was missing: under LEVELS isolated nodes received messages (no isolation was enacted before
+    6b, so it never mattered).
+  - 6b, fetches: a planned Waiting fetch draws a phase (keyed; `fetchChances` as weights) and anchors on its round:
+    UNDECIDED X/PA delivered QUORUM, COMMIT_IN_FLIGHT X/CM ONE, STABLE_IN_FLIGHT X/CM QUORUM-1, DISSEMINATED X/CM
+    ALL in every shard. Once reached it starts through a Waiting progress-log run of X at its node (`isAt`), as
+    the positions model's start part. Deviation: the fetch gate still governs the tail's unplanned fetches.
+- **Step 5b as built (`c51a368e`).** As planned in (b), with these choices:
+  - The feature applies to a REC flow's first BEGIN round of its own transaction (entries that start with a
+    CheckStatus get it at their later BEGIN). Only under DIRECT starts.
+  - **Voters are "clean":** an elector that X's PreAccept reached with no later conflicting transaction's PreAccept
+    first (QuorumAudit's hidden-dissent rule: higher TxnId, kinds witnessing). An elector reached by Y first is a
+    reject, so it fills a reject place.
+  - Cut fill per shard to r: the sender (local, always in Q) first, then non-electors, then clean voters up to k,
+    then the other electors (convertible ones, i.e. with X's PreAccept pending, first only if a top-up is needed),
+    then voters beyond k if rejects run short (counted "too few rejects").
+  - Start: at the top of each decision (so possibly within X's PreAccept window), once X's PreAccept has reached
+    suspectFast clean electors per shard (X's coordinator not counted if privileged; ONE where void). Otherwise at
+    quiescence, just before the positions tail ("start fallback").
+  - The dissent is only measured, not arranged: "dissent held" if electors outside the cut that Y reached first
+    number at least e + 1 - (rejects in the cut), at the round's event. Arranging it is step 6.
+  - Counted per variant: drawn, void (raw draw absent), enacted or partial (too few voters / too few rejects /
+    short), and the state predicted by deliveries (Levels.state). The protocol's actual branch is for the screen
+    (QuorumAudit, step 9).
+  - Text: two optional tokens at the end of `delivery LEVELS` (suspectChance, suspectWeights); absent means chance
+    0, so step 2-5a texts replay.
+  - **Fidelity fix (affects steps 2-5a under LEVELS only):** `DirectedNetwork` requires `to != self`, so a
+    coordinator's request to itself is never in flight and `Round.sent` never has it. Before: cuts counted only
+    in-flight recipients, so a cut of level L reached L others plus the coordinator; reply levels missed the local
+    reply; `Roles.witness(p, coordinator)` was always false. Now the sender is in every cut and counts where it is a
+    replica; its own reply counts in reply levels; `Roles.witness`/`witnessedAt` take the coordinator from the
+    round's send (`sentAt`), as QuorumAudit's F. Consequence: a cut of ONE at a replica coordinator is the
+    coordinator alone (nothing delivered in the window), so more is deferred (below). Sources (sorter) reads Roles
+    too, so its role draws for the coordinator change; it is off by default.
+- **Step 2 as built (`36b9a657`), deviations:**
+  - Genes are keyed by the round's key (`Round.key`, e.g. `T0:PRE_ACCEPT`), not bound to slots. A round without
+    explicit genes draws them from `mix(levelsSeed ^ hash(key))`; explicit genes are `round <key> ...` lines (for
+    Extraction and mutations).
+  - Order of the liveness rules: waiter releases, then unawaited releases, then the positions tail (timeouts,
+    progress log, clock, throttled). R has timeouts before unawaited releases, but the positions tail advances the
+    clock before its timeouts. "Drain" counts releases after the work is complete.
+  - The sender's own request is always in the cut. Recipients outside the transaction's shards go with the cut.
+    A cut level that is VOID for the kind (QUORUM for aux rounds) falls back to ONE, counted.
+  - Crash and node-fault genes are inert under LEVELS until step 6 (anchors on round keys).
+- **Step 0 as built (`de2b0c9e`).** `Sources` (schedule package) is installed through `Cluster.Directed.sorter(id)`
+  (default `SizeOfIntersectionSorter.SUPPLIER`) and `DirectedCluster.sorters`, a holder set by DirectedBurn for the
+  schedule director. It is attached when the schedule's `sources` is SORTER. Deviations from R §4.6:
+  - **Kind** (FETCH, READ, AWAIT) comes from the stack (`StackWalker`: ExecuteTxn and ExecuteEphemeralRead are
+    READ; SynchronousRecoverAwait is AWAIT; FetchData, FetchRoute, MaybeRecover, PrepareRecovery, CheckShards and
+    the client's `ListRequest$CheckOnResult` are FETCH). `compare` gets no transaction and no coordination, and no
+    API change was wanted.
+  - **Context:** the director's last decision (node, and transaction label; a reply or a reply timeout by its
+    request's round in `Parts`), bound at the sorter's first sort. A clock advance clears it.
+  - **Without a context** (timed work after an advance, local timeouts), the first sort is the default. The sorter
+    then binds to the transaction of the first request it sends, so that its retries follow a rank (counted as
+    "bound at send"). Recovery awaits always bind at send, since they ask about another transaction than the
+    event's.
+  - **Genes:** no slot token. The head is drawn once per coordination, by a keyed draw over
+    `sourcesSeed ^ salt("src:T<op>.<KIND>")` and (label, kind, node, occurrence). Operator SOURCE_DRAW redraws a
+    salt, under seeded mutations. Reason: a sorted coordination is not bound to a slot before it sends.
+  - **Rank:** the head role first (preferred), then coverage, then `mix(seed ^ id)`. Roles are read from `Parts`'
+    actual deliveries (a coordinator's request to itself counts once sent). They are drawn among those some node of
+    the coordination's topologies has; absent ones are counted void-absent.
+  - **Roles:** DECIDED (Commit/Stable/Apply/Read delivered), VOTED_UNDECIDED, ACCEPTED_OLDER (an Accept of an older
+    ballot only, undecided), UNVOTED; reads X_COORD, STABLE, UNSTABLE; awaits AWAITED_DECIDED and _UNDECIDED. Each
+    kind has an ANY.
+  - Text: `sources SORTER <seed> <fetch>,.. <read>,.. <await>,..`. Weights are `Schedule.Options`
+    fetch/read/awaitSourceWeights (R §10).
+
+### Proposals 8 and 4 (the user's decisions, 2026-11-24): design
+- **Order:** 8 first, then 4. Each is built at its legacy value with Fingerprints identical, and committed. One
+  final commit flips both defaults and records the new baseline. Proposal 1 is not built; 5 is held.
+- **8: configuration genes of the schedule director.** Option `-schedule-config scenario|schedule` (legacy scenario).
+  - `Schedule.txnConfig` (one per transaction, drawn last): coordinator role `REPLICA | NON_REPLICA | Y_COORDINATOR`
+    by `coordinatorRoleWeights` (0.6/0.2/0.2), plus an index. Votes (with `voteChance`, the scenario's `-votes`):
+    count by `voteCountWeights` (one, two, many: 0.45/0.35/0.2, as today's thresholds), each vote's role by
+    `voteRoleWeights` (OWN_COORDINATOR, OTHER_COORDINATOR, ELECTOR, NON_ELECTOR, ANY; uniform, as `resolveByRole`),
+    and kinds by the drawn reject/far chances, from a seed. Text: `txn <op> coord=<ROLE>:<i> [votes=<u>:<seed>:<reject>:<far>]`.
+  - `Schedule.electorates` (`electorateGenes` 8, shard i takes gene i mod 8, drawn last): with `electorateChance` on,
+    the size's excess over the minimum by `electorateExcessWeights` (1/1/1, capped at n - 1), members from a seed.
+    Text: `electorate <i> <excess>:<seed>`.
+  - Resolution: Scenario gets a nullable `ConfigOverride` hook, set only by DirectedBurn for the schedule director
+    under `schedule`. Null keeps Scenario's own behaviour byte for byte (its Fingerprint must stay `0eb4d766afcbc06c`).
+    The topology's replica sets come from the unshrunk TopologyFactory.
+  - Y is the latest earlier transaction that shares a key, else none (Y_COORDINATOR is then void and falls back to
+    REPLICA, counted).
+  - Operators COORDINATOR, VOTES and ELECTORATE redraw one gene. Genome's configuration mutations of the coordinator
+    and votes are inert under `schedule` (noted, not removed: Scenario's genome is frozen).
+- **4: compositions (R's 3.1).** Option `-schedule-compositions P` (per-slot chance; legacy 0). Slot token
+  `comp=<ref>:<excess>:<pivot>:<index>[:hold]`.
+  - Reference sets V(X), A(X), D(X), P(X) and V(Y), read from `Parts` when the round is cut, per shard.
+    `excess` is 0, 1 or MAX. `pivot` is one of ANY, OWN_COORDINATOR, OTHER_COORDINATOR, ELECTOR, NON_ELECTOR, SELF.
+  - The resolver (ref, excess, pivot, index, round) returns an ordered recipient list. It is a function, so that
+    proposal 5 (fetch sources) can call it for an aux round.
+  - **Which Y:** a keyed index (`index`) among the conflicting transactions whose reference set is non-empty at the
+    cut; void (counted) if there are none.
+  - **One pivot suffices:** yes. The rare conjunctions (Q3, Q6) need one distinguished node in an intersection;
+    two distinguished nodes arise from two slots' compositions.
+  - **Weights:** by slot (see the code when built): REC FIRST V(X) 0.6, V(Y) 0.2, A(X) 0.1, D(X) 0.1; REC ACCEPT
+    A(X) 0.5, V(X) 0.3, D(X) 0.2; COORD FIRST V(Y) 0.7, none 0.3; COMMIT/APPLY D(X). Excess 0.5/0.3/0.2. Pivot
+    ANY 0.3, the four roles 0.15 each, SELF 0.1. Hold 0.5. Default per-slot chance after the flip: 0.3.
+  - **Hold (the user's correction):** the reference round's late parts to cut members outside the reference set wait
+    until each cut member has *sent* its reply to this round, not until it is delivered. Built as a generic priority
+    constraint on a Part (`Part.after`: a condition evaluated in the pending order, like `deferred`), so that a later
+    interleaving layer (with proposal 1) respects it. Unkeepable holds are void and counted, and the liveness tail
+    releases them (counted), so that a hold cannot stall a run.
+  - Operator COMPOSITION redraws one slot's composition or one of its fields.
+- **Hook points for 4** (ScheduleDirector, as of `ebd4b304`):
+  - `orderOf` (l.1301) builds a round's recipient order. The composition replaces it when present, as relations do.
+  - `relate` (l.1095) and `pivotOf` (l.1136) show how a footprint and a pivot are applied; generalise them.
+  - `earlyOf` (l.847) cuts per shard from the order, so per-shard compositions fit there: excess is applied by
+    placing ref members first or last per shard.
+  - The pending loop in `decide0` (the `head.deferred = true` sites, l.2026/2060/2104) is where a held part
+    is skipped. Give `Part` a nullable `after` condition ("every cut member of round R has sent its reply"), which
+    `Parts`' Round records can test via `replied` (sent), not `replyDelivered`.
+  - The liveness tail must release holds (counted), before its other actions.
+- **Measurement:** QuorumAudit (cherry-picked from track-R `4dd4dafe`) for the conjunction rates Q3, Q6 and Q8, at keys
+  1 and 2. Then a control smoke, and a request (controls first, keys 1 and 2).
+
+### R-review round: as built (2026-11-24)
+- **Step 1 (`edc1ba94`):** the generator's hard-coded chances are `Schedule.Options` fields at their old values
+  (`probeFirstChance`, `recoveryProbeKindWeights`/`coordinatorProbeKindWeights`, `stanceAvoidChance`,
+  `faultLateChance`, `faultRecoveryWeights`, `faultCountWeights` (null: uniform), `selectorAvoidChance`,
+  `selectorFlowChance`, `relationOwnChance`/`relationOtherChance`, `relationReverseChance`,
+  `relationPartnerFirstChance`, `relationModeSpread`, `scatterParts`, `metaGroupChance`/`metaShapeChance`).
+  - One generic CLI option instead of one per field: `-schedule-params name=value,...` (arrays `/`-separated;
+    any public primitive or float[] field of Options, by reflection). It covers the Options fields that had no CLI
+    option too (`coordinatorCrashChance`, `shapeWeights`, `healChance`, ...). Printed when given.
+  - Pitfalls found: `random.pick(a, b)` draws differently from `random.nextInt(2)` in this RandomSource (the
+    Fingerprint changed until the two-way pick was kept). Coins stay `nextBoolean` at 1/2 (`Schedule.coin`); uniform
+    weights stay the old uniform picks (`Schedule.index`).
+  - Mutation internals: named static constants in `Mutations` (search, not the generator's distribution); its
+    equal-odds choices stay coins. Director bounds (`MAX_REPEATS`, `MAX_PROGRESS_LOG_RUNS`, `MAX_START_ATTEMPTS`) were
+    already named; left as constants (liveness bounds, not distributions). Vote internals (Scenario/Genome) not
+    touched (R's 8, on hold).
+- **Step 2 (`a2fc6523`):** `Schedule.salts` (text `salts k=v,...`), xored into the seeded draws: `adhoc:T<op>.<KIND>`
+  (an op's adhoc flows of a kind: genes and aux positions), `fetch:T<op>@<PHASE>` (every node's phase draw),
+  `plog:T<op>`. Operators ADHOC_FLOW, FETCH_DRAW, PROGRESS_LOG_DRAW redraw one salt; weight 0 unless
+  `-schedule-seeded-mutations true` and the feature is on.
+  - Decision: keyed by (op, kind) or (op, phase), not by full label or node, since mutations see no run, so they
+    cannot know which labels or nodes will occur; and salts *redraw* within the distribution rather than flip a
+    decision (a flip of a 0.05 draw leaves the generator's distribution).
+- **Step 3 (`6563c628`):** `tailActionChance` (0.5, coin; text when not 0.5). `-schedule-tail-keyed`: the tail picks
+  (unscheduled, throttled releases, local timeouts) by least `mix(tailSeed ^ key)`, key = round label/kind/occurrence,
+  endpoints, message type (a timeout's describe()). Inventory (500 control runs): all pass; keyed picks in 33% of
+  runs, all throttled releases (adhoc leaves no unscheduled messages).
+- **Step 4 (`04526b5f`):** `-schedule-start-gene`: `FlowGenes.startIndex` (`startIx=`), START_NODE operator; also
+  recoveries added by RECOVERY or resize get the drawn-last recovery genes (they had none: an added recovery under
+  role had no placement, under shard no shard). Inventory (400 runs): pass; relation shares unchanged.
+- **Step 5 (`73a375ba`):** `-schedule-crash-node P`: `FlowGenes.crashNode` (+ `crashHeal` u, a fraction of the
+  interval after the crash; token `crashNode[=u]`), drawn last per crashing flow; at the crash the director isolates
+  the node as a node fault does (same failure budget, else "crash node rejected"), and the heal is a NODE_HEAL part
+  of a synthetic, already-taken fault. CRASH_NODE operator. Liveness: at 0.5 and keys 1 and 2, 800 control runs pass;
+  clients lost 10% of runs (3% without), as unhealed nodes take replicas away.
+- **Step 6 (`a4a7fa0f`):** `-schedule-slow-key round`: slow iff `mix(slowSeed ^ hash(flow label/ballot/kind#occurrence@recipient))`
+  < density. Density per run unchanged (65.3 vs 65.7 slow planned per run). No role weights.
+- **Step 7 (`2a9254af`):** `-schedule-adhoc-options run`: the harness sets `ScheduleDirector.runOptions =
+  schedule.options(scenario options)`; adhoc flows draw with them plus `Schedule.drawSlotFeatures` (probes, late
+  replies, scatter; not selectors/relations). 4.4 features per adhoc Home flow, as 4 x (0.3 + 0.3 + 0.5) predicts.
+- **Step 8 (`b6fcf1c1`):** `-schedule-electorate-cuts`: a COORD's fast PreAccept MINIMAL/ONE_SHY cut, in a shard with
+  non-electors, takes electors first (drawn order; probe still first), then non-electors; the coordinator counts
+  only if an elector. Not applied to recovery cuts (see Decisions). The bench's control config draws no electorates
+  unless `-electorates` is given; at the bench's 0.7 it acts in 17-22% of runs (2.9-3.5 cuts per such run).
+- **Step 9 (`43fbc646`):** `-schedule-per-shard P`: `SlotGenes.shardShapes/shardFractions/shardFates`
+  (`Options.shardGenes` 3, for shards after the first, modulo; token `shards=<shape>:<fraction>:<fate>,...`). A late
+  recipient's fate is its first shard's. CUT/FATE mutate the slot's own or one shard's gene; PER_SHARD toggles. At
+  keys 1 a no-op; at keys 2, 11.3 per-shard cuts per run.
+- **The flip (`e02cb020`):** defaults `role`, `shard`, `phase`, seeded mutations, keyed tail, start gene, crash node
+  0.1, electorate cuts, per-shard 0.5, adhoc options run, slow key round. Always printed for the schedule director;
+  `legacyScheduleArgs` maps absence to legacy (options now matched with a trailing space: `-schedule-slow` is a prefix
+  of `-schedule-slow-key`, `-schedule-adhoc` of `-schedule-adhoc-options`). `KnownDetections.LEGACY_REVIEW_ROUND`
+  pins the two schedule detections and the fetch-gate tail reproducer. `Schedule.Options`' class defaults stay
+  legacy (as before: `ScenarioOptions` sets the effective ones; the adhoc DEFAULT options are the class defaults).
+- **Text-carried vs args-carried:** a feature whose draw is recorded in the schedule text (a seed or a token) replays
+  from old texts as legacy by itself; genomes regenerated from seeds and lineages (mutations) need the args, so
+  every new option still gets a legacy mapping in `legacyScheduleArgs` at the flip.
+
+### R-review round: plan (2026-11-24; nothing built yet)
+- **Order:** from cheapest and Fingerprint-neutral to behaviour-changing. Commit after each step.
+- **Conventions for each step:**
+  - Add the new field to `Schedule.Options`, with its CLI option in `ScenarioOptions`.
+  - A legacy value means the draw code is unchanged. Drawing happens at the end of `Schedule.random` and only when
+    enabled.
+  - The schedule text line or flow token is written only when it is not legacy.
+  - Add a `DirectedBurn` reproducibility line. Add an Inventory stat counting its enactment.
+  - Add the option to the parameter list (Design, "Probability parameters").
+
+1. **(10) Named constants, Fingerprint-neutral.** Each constant becomes an Options field at today's value, with the
+   draw code otherwise unchanged.
+   - From the hard-coded list in "Probability parameters": Schedule.java l.338, 1255, 1551, 1571/1573, 1644/1646,
+     1653/1660; Meta l.201/248; the Mutations internals.
+   - Plus R's list: `probeKindWeights`, `faultLateChance`, `faultRecoveryWeights`, `faultCountWeights`,
+     `relationDrawChance`, `relationOwnChance`/`relationOtherChance`, `relationPartnerFirstChance`,
+     `relationModeSpread`, `selectorFlowChance`, `selectorAvoidChance`, `scatterParts` 6, `maxRepeats` 8,
+     `maxProgressLogRuns` 4, the vote internals, the mutation internals.
+   - Pitfall: a 0.5 coin coded as `nextBoolean()` must stay `nextBoolean()` at 0.5, and `decide(p)` otherwise, as
+     `fastQuorumChance` does (l.1138). Otherwise the stream changes.
+   - Also CLI options for the Options fields that have none: `coordinatorCrashChance`, `secondRecoveryChance`,
+     `competingRecoveryChance`, `firstRecoveryCrashChance`, `waitingChance`, `shapeWeights`, `lateFateWeights`,
+     `targetWeights`, `healChance`, `maxFaults`, `fastQuorumChance`, `stanceOtherChance`, `minSlow`/`maxSlow`,
+     `relationModeWeights`, `pivotWeights`.
+   - Vote internals live in Scenario/Genome, outside this package. Name them only if that is local. Otherwise note
+     it as part of R's 8, which is not to start.
+   - Check: Fingerprints identical.
+2. **(10b) Mutation operators for the seeded draws:**
+   - ADHOC_FLOW: redraw one adhoc flow's genes, keyed by its label. This needs a per-label override map in the
+     schedule text, e.g. `adhocOverride <label> <salt>`.
+   - FETCH_FLIP: flip one (txn, node, phase) fetch draw. Text: `fetchFlip <label>@<node>@<phase>`, applied in
+     `isFetchGated`.
+   - PROGRESS_LOG_DRAW: likewise, a salt per key's run.
+   - Each weighs 0 unless its seed is set. Existing operator weights are unchanged, so with the feature off the
+     pick is unchanged. Keep the zero-weight operators at the end of the enum (see `Schedule.pick`'s last-element
+     fallback).
+3. **(12) Tail choices as parameters:**
+   - `tailReleaseChance` 0.5 (ScheduleDirector l.2122; keep `nextBoolean()` at 0.5).
+   - `-schedule-tail-keyed true|false` (legacy false): unscheduled-message and local-timeout picks in the tail by a
+     hash of the message key instead of `random.pick`. That changes the Fingerprint when on.
+   - Conflict with R's 1: none (the tail is outside `take()`). But if 1 is adopted, the same key function should
+     serve both.
+4. **(6) The start node's own gene:** `-schedule-start-gene true|false` (legacy false).
+   - Each REC flow gets `FlowGenes.startIndex` (flow token `startIx=`), drawn last.
+   - `startNodeOf` then uses `mix(startIndex)` instead of `slots[0].orderSeed` for ANY and the start roles. So
+     RECIPIENTS no longer moves the start node.
+   - A mutation operator START_NODE redraws it. Under `role`, `placeIndex` already plays this part, so the gene
+     applies to `replica`, `witness` and the start roles.
+5. **(7) Crash takes the node down:** `crashNodeChance` (`-schedule-crash-node`, default 0).
+   - Each crash gets `crashNode` (flow token `crashNode`), drawn last. At the crash, the director also isolates the
+     node, with a heal drawn as for faults (`healChance`) and recorded in the text.
+   - Default meaning unchanged: the coordination ends and the replica keeps answering.
+   - Check at keys 2 that an isolated coordinator replica does not starve the tail: the heal comes, or the tail runs
+     as for isolation faults.
+6. **(9) Slow replies by round and recipient:** `-schedule-slow-key message|round` (legacy message).
+   - Under `round`: a reply is slow iff `mix(slowSeed, flow label, round key, recipient)` < the density. The round
+     key is `Parts`' (flow, ballot, kind, occurrence).
+   - No role weighting yet (R's optional `slowRoleWeights`; add it as a parameter at uniform if cheap).
+   - Changes the Fingerprint when on.
+7. **(11) Adhoc flows with the run's options:** `-schedule-adhoc-options default|run` (legacy default).
+   - Under `run`, adhoc genes use the schedule's options: copied into the schedule at generation, or re-derived.
+     Text: `adhocOptions run`. They also get per-slot features (probes, late replies, scatter), drawn from their own
+     label-keyed stream.
+8. **(2) Electorate-aware cuts:** `-schedule-electorate-cuts true|false` (legacy false).
+   - In `earlyOf`/`quorum`, a MINIMAL (or ONE_SHY) fast cut takes the fast-quorum count among the shard's
+     electors first. Non-electors follow only beyond that, at random. The recovery cut counts electors likewise.
+   - **Conflict with R's 1:** both order a part's recipients. If 1 is adopted, its keyed order should apply *within*
+     the elector and non-elector tiers, so the two compose. Record this in the code.
+9. **(3) Per-shard cuts and fates:** `perShardChance` (`-schedule-per-shard`, default 0).
+   - For a multi-shard slot, the draw is made with this chance. The slot then gets a shape per shard
+     (`SlotGenes.shardShapes`) and a late fate per shard (`shardFates`), drawn last. Text: slot token
+     `shards=<shape>/<fate>,...`.
+   - CUT and FATE mutations act per shard when present. At keys 1, it is a no-op: one shard.
+   - Check at `-keys 2` that both shards' quorums are still reachable when shapes differ, i.e. the liveness tail
+     completes.
+- **Checks after all steps:**
+  - Fingerprints identical with all at legacy.
+  - The three tests, DirectedBurnTest 3+ times; `BurnTest -s 1`.
+  - Inventory at keys 1 and 2 with each option on, showing it enacted.
+  - Control smoke with the bundle on, at keys 1 and keys 2 (8 @control configs x 100s each, directed, liveness).
+- **Request (to write then), R11:** the bundle (all new options on: 2, 3, 6, 7 at a small chance, 9, 11, 12)
+  against the R10 winner.
+  - Controls first, both modes, at keys 1 and 2. Then quick configs, then hard configs at keys 1 and a keys-2 set.
+  - Adoption rule as R10's ("not worse" pooled, controls clean, quick configs 4/4).
+  - Each option is general. The bundle cannot attribute among them, so single-option ablations would follow
+    adoption.
+
+### Recovery placement by role (`380ef991`; the user's design, 2026-11-23)
+- **Option:** `-schedule-start-at replica|witness|role` (`Schedule.StartAt`; text `startAt ROLE`, absent meaning
+  REPLICA). It is printed only when not `replica`, so reproducers without it keep meaning `replica`. A parsed
+  schedule keeps its own `startAt` line, so parsed schedules keep their mechanics.
+- **Gene:** `FlowGenes.place` (a `Schedule.Placement`) and `placeIndex` (16 bits); flow token `place=<role>:<index>`.
+  - Drawn per REC flow, last of all (after `via`), and only under `role`. So other draws are unchanged, and
+    Fingerprints are identical by default.
+  - The draw (`Schedule.drawPlace`): (as first built in `380ef991`; superseded by the update below)
+    - an Invalidate start (`via=INVALIDATE`, not MaybeRecover) is NEITHER with chance `placeNeitherShare`
+      (`-schedule-place-neither`, default 0.1);
+    - otherwise, with one transaction, X_ONLY (the only role that can be non-empty);
+    - otherwise uniform over OTHER_COORDINATOR, BOTH, X_ONLY and Y_ONLY;
+    - then the index.
+  - The PLACEMENT mutation operator (weight 0.5, 0 unless `role`) redraws one recovery's role and index.
+  - A flow redraw keeps the gene. RECOVERY_START keeps it too, so a NEITHER gene whose entry point becomes Recover is
+    void (below).
+- **Witnesses** (`ScheduleContext.witnesses(op)`, implemented in `ScenarioState` from ProtocolModel):
+  - the nodes some round of X's consensus was delivered to, at any ballot: PreAccept, Accept, NotAccept, Commit,
+    CommitInvalidate, Read, Apply, BeginRecovery, BeginInvalidation;
+  - plus each such round's coordinator, if it replicates X (its own request is processed locally, unseen by the
+    network). So X's coordinator is a witness once it has sent anything.
+  - Fetches and other OTHER-phase messages do not make a witness.
+- **Y:** an issued transaction conflicting with X, chosen by a hash of the index. Conflicting means sharing a shard
+  (the same range), with one kind witnessing the other (`Txn.Kind.witnesses`). Read-read pairs therefore have no Y.
+  - I chose the keyed draw over reusing a cross-recovery's Y. It is defined for every recovery, and with `-ops 1-2`
+    there is at most one candidate anyway.
+- **Resolution** (`ScheduleDirector.placeNode`, at the start position, i.e. when the director would start the flow):
+  - The roles partition the reachable nodes: Y's coordinator (unless it is X's) is only OTHER_COORDINATOR; BOTH is
+    witnesses of X and Y; X_ONLY is X's but not Y's; Y_ONLY is Y's but not X's; NEITHER is a replica of X's shards
+    that witnessed neither. NEITHER counts only if the entry point is Invalidate.
+  - The node within the role is chosen by a hash of the index (sorted candidates).
+  - **Void rule:** if the role is empty there (no Y issued yet, no intersection, NEITHER under another entry point,
+    ...), the fallback is any reachable witness of X, chosen by the index. That fallback never adds a witness. It is
+    counted as `rec place <role> void`, with `noY` if there was no Y and `void not-invalidate` for NEITHER under
+    another entry point. If even the fallback is empty, the start waits, as start roles do.
+  - Explicit `node=` and `startRole=` genes still take precedence. A flow without a `place` gene starts as under
+    `replica`.
+- **Stats:** `rec place <outcome>`, `rec place <outcome> via <entry> at <relation>`, and `rec place ballot <outcome>`.
+  The relation is the Parts-based one of `50ba265d`, an independent check of the ProtocolModel witnesses.
+- **Updated 2026-11-23 (`485b7784`, the user's decisions):**
+  - **Role draw:** by `placeWeights` (`-schedule-place-weights`, default 1,1,1,1,0.05 in the order OTHER_COORDINATOR,
+    BOTH, X_ONLY, Y_ONLY, NEITHER). A one-transaction run uses only X_ONLY's and NEITHER's weights.
+  - NEITHER is now allowed for every entry point, but rare: 0.3% of recoveries in the Inventory. This replaces
+    `placeNeitherShare`, which never shipped as a default.
+  - **Entry point under `role`:**
+    - The gene is a quantile, `FlowGenes.entryDraw` (flow token `entry=<u>`), drawn with the placement.
+    - At the start it maps, in `Schedule.Entry` order (RECOVER, PREPARE, INVALIDATE, MAYBE_RECOVER), onto the
+      distribution for the start node's `Schedule.StartKnowledge`:
+      - WITNESS (the node witnessed X, including any void fallback): the existing shares, `entryWitness(maybe 0.1,
+        recover 0.6, invalidate 0.15)`, PrepareRecovery the rest ("as now");
+      - UNSEEN (not a witness of X, but of Y, or Y's coordinator): `entryUnseen`, default 0.15/0.2/0.6/0.05, leaning
+        towards Invalidate;
+      - NEITHER (placed at NEITHER): `entryNeither`, default the same.
+    - All three distributions are in the schedule text (`entryDistributions w u n`), so a reproducer keeps them.
+    - `maybeRecover` and `via` are still drawn (so other streams are unchanged), but are ignored once a quantile
+      decides. The resolved entry is in `SFlow.entry`, and `isMaybe()` and `via()` read it everywhere.
+    - Mutations: RECOVERY_START redraws the quantile of a role-placed recovery. PLACEMENT redraws role, index and
+      quantile, or the shard index (below).
+  - **Why these defaults** (protocol plausibility, not faults):
+    - A node that has not witnessed X knows it at most as a dependency id, without its definition and route. In
+      the implementation it would fetch (PrepareRecovery's CheckStatus) or invalidate; it cannot recover outright
+      unless it learns the definition. So Invalidate 0.6 and PrepareRecovery 0.2. Recover is kept at 0.15, as a
+      client retry through another coordinator would be, and MaybeRecover at 0.05 (a node without a Home entry has
+      little reason to run it).
+    - NEITHER uses the same distribution, as the user asked ("allow both"). Its rarity comes from the role weight,
+      0.05 against 1: a node that took part in nothing for X rarely has a reason to act on it.
+
+### Direct Invalidate's shard (`485b7784`; option `-schedule-invalidate-scope route|shard`, default route)
+- **Before:** a direct Invalidate got the full route. Its BeginInvalidation reached every shard, and
+  `Invalidate.handle` proposed on `tracker.promisedShard()`, the first shard to reach a promise quorum (in practice
+  the home shard).
+- **Under `shard`:** each REC flow gets `FlowGenes.shardIndex` (flow token `shard=<i>`), drawn last, and only then.
+  - At the start, for a transaction of several shards, the director picks one of X's shards by a hash of the index.
+    The weights are `invalidateHomeWeight` (`-schedule-invalidate-home-weight`, default 1, i.e. uniform) for the home
+    shard and 1 for each other.
+  - It passes the route sliced to that shard (`route.slice(Ranges.of(shard.range), Minimal)`) as `invalidateWith`.
+    BeginInvalidation, the promise and the NotAccept proposal are then all on that shard. This is the API's own
+    scoped form, as a transitively invoked invalidation uses.
+  - With one shard, the full route is passed as before.
+  - The schedule text records it (`invalidateScope SHARD <homeWeight>`), and stats count `invalidate shard
+    home|other of n` or `single`.
+- **Recover's own invalidation path** (protocol behaviour, not changed): `Recover.invalidate` proposes via
+  `proposeInvalidate(..., scope.homeKey(), ...)`, always on the home key of the recovery's scope.
+- **Invalidate's fallback:** finding the transaction possibly decided, Invalidate calls `PrepareRecovery.recover` with
+  the full route. With a scoped invalidation, `witnessedByInvalidation` is passed as null unless the scope covers the
+  full route (`Invalidate` l.211).
+
+### Fetch chances by phase (`485b7784`; `-schedule-fetch-gate phase`, `-schedule-fetch-chances`)
+- **`Schedule.FetchGate.PHASE`** joins NONE and DISSEMINATED, which work as before. When a progress-log Waiting
+  fetch of X is offered at node n, the director reads X's `Schedule.FetchPhase`:
+  - UNDECIDED: no decision round sent;
+  - COMMIT_IN_FLIGHT: decided, not disseminated, no Stable sent;
+  - STABLE_IN_FLIGHT: a Stable Commit (of any Stable kind, including StableThenRead) or a Read or Apply round sent,
+    not all decision rounds finished;
+  - DISSEMINATED: every decision round finished, as the old gate defines it.
+  - "Stable sent" is read from the Commit message's `kind.saveStatus` in the director's network listener.
+- **Draws:** one per (X, n, phase): u = a hash of `fetchSeed` (a schedule-level seed drawn last, only under PHASE)
+  with the label, node and phase. The fetch runs if u < `fetchChances[phase]`, and the outcome is cached.
+  - So a declined fetch is not offered again at n until X's phase changes. Then it is drawn afresh, i.e. deferred
+    to a later phase.
+  - In the liveness tail, declined fetches are treated as DISSEMINATED treats gated ones. UNDECIDED fetches may run
+    there (the anti-starvation rule of `fd5698da`), and when nothing else can proceed a declined fetch runs (`tail
+    gated`). So the director stays work-conserving.
+- The schedule text records `fetchPhase <seed> <chances>`. The schedule's Waiting runs in A3b's mode are gated by
+  the same draw.
+- **Defaults** (0.05, 0.05, 0.3, 1 by phase):
+  - Before Stable, very low: such fetches are legal but rare in reality, and unproven here.
+  - Disseminated: 1.
+  - Stable in flight: 0.3. Once Stable is sent, executeAt and deps are fixed, so a fetch then learns the final
+    decision early rather than an intermediate one. Dropped Stable or Apply rounds reach the same state after
+    dissemination anyway. It is still a leak of the decision ahead of its rounds, so not near 1.
+- Not done: no mutation operator redraws `fetchSeed`. Flipping one (X, n, phase) draw would be the meaningful
+  mutation, and the seed redraws all at once. Left for the review round.
+
+### Probability parameters of the schedule director (2026-11-23; effective defaults as `ScenarioOptions` sets them)
+- **Since `e02cb020`:** the hard-coded chances below are named Options fields (settable with `-schedule-params`), and
+  the defaults changed for start-at, invalidate scope, fetch gate and the review round's options: see "R-review
+  round: as built". The list below is as of 2026-11-23.
+- **Where they live:** every parameter is a field of `Schedule.Options`, documented there with its meaning, and set
+  from `ScenarioOptions` (option in brackets). "Drawn" means at generation (`Schedule.random` and helpers), unless
+  noted.
+- **Flows and their shapes:**
+  - `coordinatorCrashChance` 0.5: a coordinator's flow crashes.
+  - `secondRecoveryChance` 0.3: a transaction gets a second recovery.
+  - `competingRecoveryChance` 0.3: the second recovery competes.
+  - `firstRecoveryCrashChance` 0.75: the first recovery crashes, given a second.
+  - `waitingChance` 0.3: a planned Waiting fetch flow.
+  - `shapeWeights` 0.35/0.2/0.1/0.15/0.2: a slot's recipient shape (MINIMAL, ONE_SHY, SINGLE, RANDOM, ALL, as in
+    `Shape`).
+  - `lateFateWeights` 0.7/0.15/0.15: a late part's fate (deliver, drop, fail).
+  - `fastQuorumChance` 0.5: a slot's shape counts the fast quorum.
+- **Node faults:**
+  - `faultChance` 0.5 (`-schedule-faults`): node isolation genes.
+  - `maxFaults` 3.
+  - `healChance` 0.5: an isolation heals.
+  - `targetWeights` 0.3/0.3/0.3/0.1: the fault's target kind.
+- **Per-slot features** (each a per-run or per-slot chance; drawn last, so 0 leaves schedules unchanged):
+  - `blendChance` 0 (`-schedule-blend`),
