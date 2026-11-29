@@ -4,6 +4,11 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-11-29 (evening).** Open question 3's observations committed (`6896cb54`, conformance-only,
+  observed; KnownDetections outcomes unchanged; Fingerprint and tests not run, no CPU free); **Request 14** is their
+  run (Requests). No other oracle work without a benchmark seemed worth starting: the remaining open questions (1, 2's
+  route keys and coordinator-accepted rejects) need either the authors (drafts in Open question 8) or targeted runs.
+  **Next:** read Request 14; then Track C counters on the rare cases if wanted.
 - **Requests 12/13 read** (2026-11-29 evening; Results, "Requests 12 and 13"): false positives clean (32.8M runs);
   TUNED P@120s base 0.30, prev 0.41, new 0.47, hard 0.30; HELDOUT2 (group) 47/54/53/54 of 64 trials: the
   out-of-sample gain is all from GENERAL rules; RA2 detects `recover-await-committed` 4/4 in 36-325 runs (base 0).
@@ -768,7 +773,26 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Requests 12 and 13 (2026-11-29, increment 6; ready).** From a clean worktree of `track-BC` at **`9cccc36f`** (or a
+**Request 14 (Open question 3's targeted run; ~1.5 CPU-hours; ready at `6896cb54`).** Gates first (the commit is
+conformance-only and I could not run them: no CPU free): Fingerprint (expected identical: the new code runs only with
+`-conformance true` and adds no case features) and the six tests. Then one single-threaded process per director, so
+that the cumulative `observed` lines print at the end (ParallelBench workers do not print them):
+
+```
+cd <worktree>/accord-core; CP="$(cat /tmp/cp-<worktree>.txt)"; B=/home/agent/projects/bench; mkdir -p $B/BC-wp3
+A="-configs @control -modes directed -keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -conformance true -trials 1 -budget-seconds 300 -loop-seed 35"
+nice -n 10 java -Dlogback.configurationFile=directed-bench-logback.xml -cp "$CP" accord.test.impl.directed.FaultBench $A -director schedule > $B/BC-wp3/schedule.out 2>&1
+nice -n 10 java -Dlogback.configurationFile=directed-bench-logback.xml -cp "$CP" accord.test.impl.directed.FaultBench $A > $B/BC-wp3/scenario.out 2>&1
+```
+
+CPU: 8 configs x 300s x 2 = 80 CPU-minutes. Reading (mine): `grep 'observed wp-' $B/BC-wp3/*.out`. Expected: many
+`wp-not-reported-after-later-vote` (~1,000 per 8 x 30s before), fewer `wp-unreported-coordinator-outside-q-t0-proposed`
+(the paper would count such a transaction at the l.97-100 boundary; a superset, since the boundary count is not
+tested), and **`wp-unreported-then-fast-commit-without-dep` = 0** if the implementation compensates. A nonzero count is
+a finding: rerun its trial's reproducer with `-Daccord.directed.conformanceFatal=wp-unreported-then-fast-commit-without-dep`
+for a reproducer and keep it. Zero over this length is evidence, not proof (the composition is rare).
+
+**Requests 12 and 13 (2026-11-29, increment 6; done, read under Results).** From a clean worktree of `track-BC` at **`9cccc36f`** (or a
 later notes-only commit), built as usual; arm 13b at **`5ca9d6c4`** (this branch before increment 6: the oracle of
 Request 11, `732fec3a`). Fingerprints are identical at both commits, so the arms' runs match trial by trial.
 
@@ -1063,8 +1087,8 @@ use the baseline's exact arguments plus `-conformance true`.)
    the paper does need q to report id' there. The divergence therefore stands, sharper: at the boundary, a recovery
    whose only evidence of id' would be such a replica may count one reject fewer than the paper. Whether the
    implementation compensates (its `extraRejects` counts an unwitnessed coordinator outside Q as a reject) is the
-   open part; settling it needs a targeted run (the observation made fatal at the boundary, then id' fast-committing
-   without id), i.e. a small request once Track A/R can place a later privileged transaction's PreAccept so. (A
+   open part; settling it needs a targeted run: observations committed in `6896cb54`
+   (`wp-unreported-coordinator-outside-q-t0-proposed`, `wp-unreported-then-fast-commit-without-dep`), run as Request 14. (A
    sighting while reading this code: the filtered print still showed effect lines of two fault switches, names unknown
    to me; I stopped reading `CommandsForKey` there.)
 4. **Guided mode with random keys fails (pre-existing, not mine).** `FaultBench -configs control -modes guided
