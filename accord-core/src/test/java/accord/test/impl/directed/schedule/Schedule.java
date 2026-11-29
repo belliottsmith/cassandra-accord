@@ -112,6 +112,35 @@ public class Schedule
     /** a round's mode (R-interleaving.md 4.3): which of composition and catch-up it draws */
     public enum Mode { NONE, COMPOSE, CATCH_UP, BOTH, DRAIN }
 
+    /**
+     * how a round's late part (its recipients outside the cut) is delivered under LEVELS: ROUND (generation 5): one fate
+     * for the whole part at the event, and the delivered part released in blocks by later rounds' catch-up and
+     * composition levels and the liveness rules; SEQUENCE (the user's design, 2026-11-29): the round's own sequence of
+     * segments (further cuts to levels, then the rest's fate), each at a slot drawn uniformly over the round events left
+     * after the previous one (see {@link RoundGenes#seq}, A-control.md Design "Late messages")
+     */
+    public enum Late { ROUND, SEQUENCE }
+
+    /** how often recoveries start at, or steer their quorums to, X's original coordinator: LEGACY (generation 5) or LOW */
+    public enum PlaceCoord { LEGACY, LOW }
+
+    /**
+     * one segment of a round's delivery sequence (Late#SEQUENCE): a further cut to a reach level, or (level null) the
+     * rest, which takes the round's fate; u places it uniformly over the round events left after the previous segment
+     */
+    public static final class Segment
+    {
+        public @javax.annotation.Nullable Levels.Level level;
+        public float u;
+        public Segment(@javax.annotation.Nullable Levels.Level level, float u) { this.level = level; this.u = u; }
+        public String toText() { return (level == null ? "" : level.toString()) + '@' + u; }
+        static Segment parse(String text)
+        {
+            int at = text.indexOf('@');
+            return new Segment(at == 0 ? null : Levels.REACH.parse(text.substring(0, at)), Float.parseFloat(text.substring(at + 1)));
+        }
+    }
+
     // (a round's cut level: Levels.Level by the ladder Levels.CUT, R-simplify.md P4)
 
     /**
@@ -152,6 +181,11 @@ public class Schedule
         public @javax.annotation.Nullable Integer timeoutEvents;
         /** if non-null, the fate of the round's replies held under LEVELLED (R-gaps.md G1; text {@code rfate=}); null: drawn by key ({@link Schedule#drawnReplyFate}) */
         public @javax.annotation.Nullable Fate rfate;
+        /**
+         * under {@link Late#SEQUENCE}, if non-null, the round's delivery sequence (text {@code seq=<level>@<u>,...,@<u>}):
+         * its intermediate segments, then the rest (level null, the round's fate); null: drawn by key ({@link Schedule#drawnSequence})
+         */
+        public @javax.annotation.Nullable List<Segment> seq;
 
         public RoundGenes(Levels.Level cut, float fraction, long cutSeed, Fate fate, long ordSeed, Mode mode, long modeSeed, Levels.Level reply)
         {
@@ -188,6 +222,11 @@ public class Schedule
             }
             if (slow != null) sb.append(" slow=").append(slow);
             if (rfate != null) sb.append(" rfate=").append(rfate);
+            if (seq != null)
+            {
+                sb.append(" seq=");
+                for (int i = 0 ; i < seq.size() ; ++i) sb.append(i == 0 ? "" : ",").append(seq.get(i).toText());
+            }
             if (timeoutEvents != null) sb.append(" to=").append(timeoutEvents == 0 ? "TAIL" : "EVENTS:" + timeoutEvents);
             return sb.toString();
         }
@@ -206,6 +245,12 @@ public class Schedule
                     genes.shards = new ArrayList<>();
                     for (String shard : tokens[i].substring("shards=".length()).split(","))
                         genes.shards.add(ShardGenes.parse(shard));
+                }
+                else if (tokens[i].startsWith("seq="))
+                {
+                    genes.seq = new ArrayList<>();
+                    for (String segment : tokens[i].substring("seq=".length()).split(","))
+                        genes.seq.add(Segment.parse(segment));
                 }
                 else if (tokens[i].startsWith("rfate="))
                     genes.rfate = Fate.valueOf(tokens[i].substring("rfate=".length()));
@@ -236,7 +281,7 @@ public class Schedule
         if (kind != Levels.RoundKind.PRE_ACCEPT) weights[Levels.CUT.index(Levels.Level.FAST)] = 0;
         Levels.Level cut = Levels.CUT.at(pickIndex(weights, unitOf(mix(u + 1))));
         Fate fate = Fate.values()[pickIndex(fateWeights, unitOf(mix(u + 3)))];
-        boolean active = unitOf(mix(u + 6)) < kindActivity[kind.ordinal()];
+        boolean active = late != Late.SEQUENCE && unitOf(mix(u + 6)) < kindActivity[kind.ordinal()];
         Mode mode = active ? Mode.values()[1 + pickIndex(modeWeights, unitOf(mix(u + 7)))] : Mode.NONE;
         Levels.Level reply = Levels.Level.ALL;
         if (replies == Replies.LEVELLED)
@@ -272,6 +317,41 @@ public class Schedule
         if (replyFateWeights == null) return Fate.DELIVER;
         long u = mix(levelsSeed ^ mix(key.hashCode()));
         return pickIndex(replyFateWeights, unitOf(mix(u + 11))) == 1 ? Fate.DROP : Fate.DELIVER;
+    }
+
+    /**
+     * @return under {@link Late#SEQUENCE}, the delivery sequence a round without an explicit one draws: 0 to 2
+     *         intermediate segments by {@link #lateLengthWeights} (salt {@code u+15}), their levels by the catch-up
+     *         weights of the round's kind without NONE (salts {@code u+16}, {@code u+17}), in ascending order with
+     *         repeats merged, then the rest; each segment's u at salts {@code u+20} on
+     */
+    public List<Segment> drawnSequence(String key, Levels.RoundKind kind)
+    {
+        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        int n = pickIndex(lateLengthWeights, unitOf(mix(u + 15)));
+        float[] weights = catchUpWeightsOf(kind).clone();
+        weights[0] = 0;
+        java.util.TreeSet<Integer> levels = new java.util.TreeSet<>();
+        for (int i = 0 ; i < n ; ++i)
+            levels.add(pickIndex(weights, unitOf(mix(u + 16 + i))));
+        List<Segment> seq = new ArrayList<>();
+        int i = 0;
+        for (int level : levels)
+            seq.add(new Segment(Levels.REACH.at(level), (float) unitOf(mix(u + 20 + i++))));
+        seq.add(new Segment(null, (float) unitOf(mix(u + 20 + i))));
+        return seq;
+    }
+
+    /** the catch-up levels' weights of a round kind (in {@link Levels#REACH}'s order) */
+    float[] catchUpWeightsOf(Levels.RoundKind kind)
+    {
+        switch (kind)
+        {
+            case PRE_ACCEPT: return catchUpPreAccept;
+            case ACCEPT: case RECOVER: return catchUpAccept;
+            case COMMIT: case APPLY: return catchUpCommit;
+            default: return catchUpAux;
+        }
     }
 
     /** the round events over which {@link #drawnTimeout} spreads a timeout (as RoundEngine's heal delays) */
@@ -565,6 +645,16 @@ public class Schedule
         public float firstRecoveryCrashChance = 0.75f;
         public float waitingChance = 0.3f;
         public float[] fateWeights = { 0.7f, 0.15f, 0.15f };
+        /** under LEVELS, how a round's late part is delivered (see {@link Late}; text {@code late}, absent: ROUND) */
+        public Late late = Late.ROUND;
+        /** under {@link Late#SEQUENCE}, the weights of 0, 1 and 2 intermediate segments in a round's delivery sequence */
+        public float[] lateLengthWeights = { 0.4f, 0.4f, 0.2f };
+        /** under {@link Late#SEQUENCE}, the round events a run is expected to have per planned flow (its horizon, over which segments' slots are spread; measured at the defaults) */
+        public float lateHorizonPerFlow = 10f;
+        /** see {@link PlaceCoord}; LOW: recoveries placed at X's coordinator only by the X_COORD placement weight, and recovery rounds' cut heads on it at {@link #recoveryCoordHeadWeight} */
+        public PlaceCoord placeCoord = PlaceCoord.LEGACY;
+        /** under {@link PlaceCoord#LOW}, the cut head weight of X's coordinator (X_COORD, and P_COORD when it is X's coordinator) in recovery rounds */
+        public float recoveryCoordHeadWeight = 0.01f;
         /** the chance that a run has node faults (see {@link FaultGenes}); drawn last, so that without them schedules are unchanged */
         public float faultChance = 0.5f;
         /** the maximum number of node faults a run may draw (each is still subject to the failure budget) */
@@ -786,11 +876,12 @@ public class Schedule
          * Defaults are set from protocol plausibility, not tuned to faults (see plans/tracks/A-control.md).
          */
         /**
-         * the relative weights of the roles Y_COORD, BOTH, X_ONLY, Y_ONLY, NEITHER (in {@link Roles#PLACEMENT}'s order);
+         * the relative weights of the roles Y_COORD, BOTH, X_ONLY, Y_ONLY, NEITHER, X_COORD (in {@link Roles#PLACEMENT}'s
+         * order; X_COORD, X's original coordinator, only under {@link PlaceCoord#LOW}, which excludes it from the others);
          * a run with one transaction uses only X_ONLY's and NEITHER's. NEITHER is rare: a node that took part in nothing
          * for X knows it only transitively
          */
-        public float[] placeWeights = { 1, 1, 1, 1, 0.05f };
+        public float[] placeWeights = { 1, 1, 1, 1, 0.05f, 0.05f };
         /**
          * the entry-point distributions of a directly started recovery (R-simplify.md O8), one row of four (in
          * {@link Entry}'s order: RECOVER, PREPARE, INVALIDATE, MAYBE_RECOVER) per {@link StartKnowledge} of the start
@@ -937,6 +1028,7 @@ public class Schedule
                     else if (type == int.class) field.setInt(this, Integer.parseInt(value));
                     else if (type == boolean.class) field.setBoolean(this, Boolean.parseBoolean(value));
                     else if (type == float[].class) field.set(this, value.equals("null") ? null : value.contains(":") ? namedWeights(name, value, (float[]) field.get(this)) : parseFloats(value.replace('/', ',')));
+                    else if (type.isEnum()) field.set(this, enumValue(type, value));
                     else throw new IllegalArgumentException("cannot set " + name + " of type " + type.getSimpleName());
                 }
                 catch (NoSuchFieldException | IllegalAccessException e)
@@ -949,6 +1041,12 @@ public class Schedule
 
 
 
+        @SuppressWarnings({ "unchecked", "rawtypes" })
+        private static Object enumValue(Class<?> type, String value)
+        {
+            return Enum.valueOf((Class) type, value.toUpperCase());
+        }
+
         /** @return a copy of these options (arrays included) */
         public Options copy()
         {
@@ -959,6 +1057,11 @@ public class Schedule
             copy.firstRecoveryCrashChance = firstRecoveryCrashChance;
             copy.waitingChance = waitingChance;
             copy.fateWeights = fateWeights.clone();
+            copy.late = late;
+            copy.lateLengthWeights = lateLengthWeights.clone();
+            copy.lateHorizonPerFlow = lateHorizonPerFlow;
+            copy.placeCoord = placeCoord;
+            copy.recoveryCoordHeadWeight = recoveryCoordHeadWeight;
             copy.faultChance = faultChance;
             copy.maxFaults = maxFaults;
             copy.healChance = healChance;
@@ -1098,6 +1201,13 @@ public class Schedule
      */
     public long levelsSeed;
     public float[] cutLevelWeights, fateWeights;
+    /** see {@link Options#late}; text {@code late <lengthWeights> <horizonPerFlow>} (absent: ROUND) */
+    public Late late = Late.ROUND;
+    public float[] lateLengthWeights = { 0.4f, 0.4f, 0.2f };
+    public float lateHorizonPerFlow = 10f;
+    /** see {@link Options#placeCoord}; text {@code placeCoord <recoveryCoordHeadWeight>} (absent: LEGACY) */
+    public PlaceCoord placeCoord = PlaceCoord.LEGACY;
+    public float recoveryCoordHeadWeight = 0.01f;
     /** (text {@code levelsCuts <PreAccept cut weights>} when set; see {@link Options#preAcceptCutWeights}) */
     public float[] preAcceptCutWeights;
     /** under LEVELS, the run's TxnId skew scale (text {@code levelsSkew <scale>} when above 0; see {@link Options#txnIdSkewWeights}) */
@@ -1285,6 +1395,11 @@ public class Schedule
             schedule.levelsCatchUpOwn = options.levelsCatchUpOwn;
             schedule.crashReplyWeights = options.crashReplyWeights != null ? options.crashReplyWeights.clone() : null;
             schedule.fateWeights = options.fateWeights.clone();
+            schedule.late = options.late;
+            schedule.lateLengthWeights = options.lateLengthWeights.clone();
+            schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
+            schedule.placeCoord = options.placeCoord;
+            schedule.recoveryCoordHeadWeight = options.recoveryCoordHeadWeight;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1384,6 +1499,11 @@ public class Schedule
             schedule.levelsCatchUpOwn = options.levelsCatchUpOwn;
             schedule.crashReplyWeights = options.crashReplyWeights != null ? options.crashReplyWeights.clone() : null;
             schedule.fateWeights = options.fateWeights.clone();
+            schedule.late = options.late;
+            schedule.lateLengthWeights = options.lateLengthWeights.clone();
+            schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
+            schedule.placeCoord = options.placeCoord;
+            schedule.recoveryCoordHeadWeight = options.recoveryCoordHeadWeight;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1435,7 +1555,7 @@ public class Schedule
      */
     static void drawPlace(RandomSource random, Options options, FlowGenes flow, int txnCount)
     {
-        float[] weights = options.placeWeights.clone();
+        float[] weights = options.placeCoord == PlaceCoord.LOW ? java.util.Arrays.copyOf(options.placeWeights, Roles.PLACEMENT.size()) : java.util.Arrays.copyOf(options.placeWeights, 5);
         if (txnCount <= 1)
         {
             weights[Roles.PLACEMENT.index(Roles.Role.Y_COORD)] = 0;
@@ -1671,6 +1791,10 @@ public class Schedule
                 sb.append("slowLevels ").append(floats(slowLevelWeights)).append('\n');
             if (timeoutDelayWeights != null)
                 sb.append("timeoutDelays ").append(floats(timeoutDelayWeights)).append('\n');
+            if (late == Late.SEQUENCE)
+                sb.append("late ").append(floats(lateLengthWeights)).append(' ').append(lateHorizonPerFlow).append('\n');
+            if (placeCoord == PlaceCoord.LOW)
+                sb.append("placeCoord ").append(recoveryCoordHeadWeight).append('\n');
             if (replyFateWeights != null)
                 sb.append("replyFates ").append(floats(replyFateWeights)).append('\n');
             if (levelsCatchUpOwn)
@@ -1922,6 +2046,15 @@ public class Schedule
                         break;
                     case "replyFates":
                         schedule.replyFateWeights = parseFloats(tokens[1]);
+                        break;
+                    case "late":
+                        schedule.late = Late.SEQUENCE;
+                        schedule.lateLengthWeights = parseFloats(tokens[1]);
+                        schedule.lateHorizonPerFlow = Float.parseFloat(tokens[2]);
+                        break;
+                    case "placeCoord":
+                        schedule.placeCoord = PlaceCoord.LOW;
+                        schedule.recoveryCoordHeadWeight = Float.parseFloat(tokens[1]);
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;

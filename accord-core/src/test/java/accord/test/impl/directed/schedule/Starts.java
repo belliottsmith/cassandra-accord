@@ -202,16 +202,19 @@ final class Starts
         int y = conflicting.isEmpty() ? -1 : conflicting.get((int) ((d.mix(index ^ 0x7A11L) >>> 1) % conflicting.size()));
         Set<Id> wy = y < 0 ? Set.of() : d.context.witnesses(y);
         Id cy = y < 0 || d.context.coordinator(y).equals(d.context.coordinator(op)) ? null : d.context.coordinator(y);
+        // (PlaceCoord.LOW: X's original coordinator only by its own role, X_COORD)
+        Id cx = d.schedule.placeCoord == Schedule.PlaceCoord.LOW ? d.context.coordinator(op) : null;
         List<Id> candidates = new ArrayList<>();
         for (Id id : d.nodes)
         {
             if (d.isolated.containsKey(id)) continue;
-            boolean isCy = id.equals(cy), inX = wx.contains(id), inY = wy.contains(id);
+            boolean isCy = id.equals(cy) || id.equals(cx), inX = wx.contains(id), inY = wy.contains(id);
             boolean match;
             switch (role)
             {
                 default: throw new AssertionError(role);
-                case Y_COORD: match = isCy; break;
+                case Y_COORD: match = id.equals(cy) && !id.equals(cx); break;
+                case X_COORD: match = id.equals(d.context.coordinator(op)); break;
                 case BOTH: match = !isCy && inX && inY; break;
                 case X_ONLY: match = !isCy && inX && !inY; break;
                 case Y_ONLY: match = !isCy && inY && !inX; break;
@@ -224,12 +227,18 @@ final class Starts
         {
             outcome = Roles.PLACEMENT.label(role) + " void";
             for (Id id : d.nodes)
-                if (!d.isolated.containsKey(id) && wx.contains(id)) candidates.add(id);
+                if (!d.isolated.containsKey(id) && wx.contains(id) && !id.equals(cx)) candidates.add(id);
+            // (PlaceCoord.LOW: if X's coordinator is its only witness, a replica that has not seen X, else the coordinator)
+            if (candidates.isEmpty() && cx != null)
+                for (Id id : d.nodes)
+                    if (!d.isolated.containsKey(id) && replicas.contains(id) && !id.equals(cx)) candidates.add(id);
+            if (candidates.isEmpty() && cx != null && !d.isolated.containsKey(cx) && wx.contains(cx)) candidates.add(cx);
         }
         flow.placeOutcome = outcome + (y < 0 ? " noY" : "");
         if (candidates.isEmpty())
             return null;
         Id at = candidates.get((int) ((d.mix(index * 0x9E3779B97F4A7C15L ^ 0x91ACEL) >>> 1) % candidates.size()));
+        d.counts.merge("direct placed at X's coordinator " + (!at.equals(d.context.coordinator(op)) ? "no" : role == Roles.Role.X_COORD ? "yes by role" : outcome.endsWith("void") ? "yes void fallback" : "yes"), 1, Integer::sum);
         flow.knowledge = wx.contains(at) ? Schedule.StartKnowledge.WITNESS : role == Roles.Role.NEITHER && !outcome.endsWith("void") ? Schedule.StartKnowledge.NEITHER : Schedule.StartKnowledge.UNSEEN;
         return at;
     }

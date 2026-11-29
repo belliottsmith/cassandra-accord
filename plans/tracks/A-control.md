@@ -4,6 +4,74 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
+  in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).
+  Design, account and pass marks: Design "Late messages per message, and recovery placement". Step 0 (measurement
+  counts only, Fingerprints identical): `levels late <PA|other> after k`, `levels late PA narrow after k`, `levels late
+  fates`, `direct placed at X's coordinator`. Before: `bench/A-late/before-*` (1,500 runs; k1 | k2): 53.1 | 45.9 r/s, decisions
+  1075 | 1200, tail 13.16 | 13.91%, Q6/run 1.299 | 1.247, both 48.05 | 47.96%; narrow PA kept after 4 events 60.6 |
+  57.5% (after 8: 35 | 32%); mixed late fates 1.6 | 5.8% of rounds; placed at X's coordinator 21 | 22%.
+  The user's refinement (09:55): a delivery *sequence* per round, not per-message chances (Design (1) rewritten).
+  - Built (uncommitted at first; options, defaults unchanged: `-schedule-params late=SEQUENCE,placeCoord=LOW`):
+    `Schedule.Late`, `Segment`, `RoundGenes.seq` (text `seq=`), `drawnSequence` (salts u+15..), schedule text lines
+    `late`, `placeCoord`; RoundEngine `Seq`, `fire`, `arrivals`, `early`, `holdReply`; the drawn mode NONE under
+    SEQUENCE; Mutations `mutateSequence` (an extra round-operator field under SEQUENCE; mode case re-draws the seed
+    only); placement role X_COORD (6th weight 0.05), excluded elsewhere under LOW, recovery cut heads on X's coordinator
+    at 0.01; `Options.set` takes enums. Horizon: 224.6 events per run over 23.1 planned flows (keys 2, 400 runs): c = 10.
+  - **Screen arm seq1** (sequence + placement low, `bench/A-late/seq1-*`; k1 | k2): M2 narrow kept after 4 events
+    92.6 | 92.3% (before 60.6 | 57.5%: 1.53x, **pass**); after 8: 84.5 | 84.7% (35 | 32%). M1 segments at their slot
+    51 | 53% (**fail**, mark 60%): early waiter 32 | 30%, drain 15 | 15% (slots past the run's end), early anchor 2%;
+    mixed outcomes low. M3 placed at X's coordinator 7.0 | 7.3% (**fail**, mark 3%): by role 1.3%, void fallback
+    (X's coordinator the only witness) 6.3%. Guards: runs/s 42.6 | 37.2 (-20 | -19%, **fail**), decisions -2.6 |
+    -4.4% (pass), tail (releases / deferred) 26.0 | 25.6% (+13 points, **fail**; the waiter now brings segments
+    forward), **Q6/run 0.853 | 0.793 (-34 | -36%, fail)**, both orders 68.8 | 68.8% (+21 points, a gain).
+    Diagnosis of Q6: PreAccept voter sets are 'all' far more often (22,270 vs 11,701 pairs, k1), because the late
+    parts' effective loss fell: before, 44% of late messages were lost (fate drop 32.7 + fail 33.0 + superseded drop
+    32.3 of 225 per run); seq1 25% (54.5 of 214.6): the superseded rule's drops (rule B) are gone with catch-up.
+  - LOW's void fallback changed: if X's coordinator is X's only witness, a replica that has not seen X (knowledge
+    UNSEEN), and X's coordinator only if there is none.
+  - **Arm place1** (placement LOW alone, ROUND): **passes everything**: M3 1.2 | 1.2% at X's coordinator (by role);
+    runs/s 53.5 | 43.9 (+1 | -4%), decisions -0.3 | -0.3%, tail 13.18 | 13.89%, Q6/run 1.325 | 1.234 (+2 | -1%), both
+    48.0 | 48.2%. Candidate default.
+  - **Arm seq2** (sequence + LOW + fateWeights 0.45/0.3/0.25, the rest's loss matched to the old effective loss):
+    M2 kept after 4 events 92.4 | 92.8% (1.52x | 1.61x, pass; after 8: 85 | 86% vs 35 | 32%); M3 1.2 | 1.2% (pass);
+    M1 segments at their slot 54 | 56% (fail; early waiter 34 | 33%, drain 10%, early anchor 2%), mixed outcomes
+    3.8 | 6.2% (mark 5%: one key passes; the sum.py share mixes event-time and rest-time counts, a weak measure);
+    guards: Q6/run 1.203 | 1.163 (-7.4 | -6.7%, pass), decisions +5.0 | +2.5% (pass), both orders 59.8 | 60.8%
+    (+12 points), **runs/s 42.3 | 36.0 (-20 | -22%, fail)**, **tail 20.7 | 20.6% (+7.5 points, fail)**. Every control
+    run passed in all arms (6 x 1,500 runs). OperatorEffect: `bench/A-late/*-op-k*.txt`.
+  - Why the two guards fail, as far as measured: (tail) under SEQUENCE the waiter brings a whole segment forward where
+    the old model released single messages, and those deliveries count as releases; it is the designed work
+    conservation (a coordinator short of its quorum needs the next segment), not a new stall. (runs/s) per decision
+    +14% (decisions +5%): held messages stay in flight far longer (until their slot, uniform over the ~225 events of
+    a run, or the drain), so every decision scans more in-flight and pending messages; no execution samples (JFR
+    recorded none in this container), so not localised further.
+  - Gates at this state (defaults unchanged): Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule
+    89c18d243ec7d15d identical; **features cacf02353e4d7f61 over 1144** (two new coverage items: late-sequence,
+    place-coord-low; claims late=ROUND, placeCoord=LEGACY on the defaults item); seven tests pass (LevelsTest's named
+    placement weights now six), DirectedBurnTest three times. BurnTest -s 1 not rerun (no main-code change).
+  - **Checkpoint: R35 (decision + measurement request, Requests below).** Not a default yet: sequence fails two
+    guards and one mark fixed in advance; placement passes.
+  - **Requests (R35), 2026-11-29.**
+    1. *Decision for the user:* (a) placement LOW (`placeCoord=LOW`) as the generation-6 default: it passes. (b) The
+       delivery sequence: its mechanism works (narrow PreAccepts kept 1.5x as often after 4 events, 2.5x after 8;
+       common voters seeing both orders +12 points; Q6 -7%), at -20% runs/s and +7.5 points of liveness releases, and
+       only 55% of segments at their own slot (a third brought forward by waiters, a tenth past the run's end). Also
+       which rest-fate law: 0.7/0.15/0.15 (as today's round fate; seq1: Q6 -35%, because the superseded rule's drops
+       went with catch-up) or 0.45/0.3/0.25 (seq2: the old effective loss of late messages, 44%). My proposal: run
+       the detection measurement below first, then decide both defaults in one re-baselining.
+    2. *Measurement (detection power, before any flip; generation 5 with options, so reproducers carry their
+       -schedule-params):* from a clean worktree of this commit, two arms, P = `-schedule-params placeCoord=LOW`, SP =
+       `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25`; as run-queue40.sh (A34): N="-keys 1
+       -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -director schedule -unrewarded @unseen-sites";
+       per arm: controls (@control, directed+guided, 2 trials x 120 s, loop-seed 51, keys 1 and 2, -liveness-detects
+       true; gate: clean), quick (QUICK of queue40, 4 x 120 s, seed 51), hard (HARD of queue40, 8 x 600 s, loop-seed
+       81: compare with `bench/A34-hard`), @unseen (4 x 600 s, seed 81, vs `A34-unseen`), @heldout2 (2 x 600 s, seed
+       81, vs `A34-h2`). About 30 CPU-hours per arm (hard 12 h, heldout2 7.3 h, unseen ~4 h, controls 4.3 h, quick
+       0.5 h); if only one arm fits, SP (P alone already passed its screen). Bench names `A35-<arm>-<part>`.
+    3. Then (after the decision): one re-baselining to generation 6 (plan below), KnownDetections re-recorded,
+       U and E re-establish the held-out material.
+
 - **2026-11-27 (20:05 task: fast-quorum-medium-path's entry; done). Checkpoint: R34.** Merged `directed-burntest`
   (543ed91d, fast forward). F42-repro's detection (trial 8, `-genome -203043195450083169`) replays under the defaults
   (agreement) and passes without the fault, no -nearby needed (`bench/A-known5b/fqmp.out`); added to
@@ -1111,6 +1179,125 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   be merged before R14's controls are clean. Open for the user: the screen's Q6/order-diversity loss (Open questions).
 
 ## Design
+
+### Late messages per message, and recovery placement (the user's decisions 1-4, 2026-11-29)
+
+**How late delivery works today (generation 5; for the user).** At a round's event (rounds open in the order sent; a
+new one at a keyed place among the queued ones) the engine draws, keyed by the run's levels seed and the round's key, a
+cut level per shard; the cut's recipients receive the request at the event. Every other recipient (the round's *late
+part*) takes **one fate for the whole round**: DELIVER/DROP/FAIL 0.7/0.15/0.15 (`fateWeights`, the same in every run;
+per shard only in the half of runs with per-shard genes, `perShardChance`; one exception, `suspectDeliver`, turns an
+elector's DROP/FAIL into DELIVER at 0.75 when a suspect recovery is planned). DROP loses the whole late part at once
+(the sender times out later: in the tail, or after a drawn number of events in G6 runs); FAIL fails it at once. So a
+round loses 0 or all of its late messages, never some. A DELIVER late part joins the pending set, aged by the event, and
+is released **in blocks, by rounds' levels**, not per message:
+- *catch-up*: at each later event whose round is active (mode CATCH_UP, BOTH or DRAIN; activity by kind x mode weights,
+  about half of events), for each earlier round P with pending requests outside the new cut, a level per shard
+  (PreAccept: NONE .25, ONE .1, QUORUM-1 .1, QUORUM .15, SUSPECT_FAST .15, FAST .2, ALL .05): P's pending requests are
+  delivered until P's reach meets the level. Levels are absolute targets, so over later events P's reach climbs to the
+  maximum of the levels drawn so far;
+- *composition*: at a later event of mode COMPOSE/BOTH/DRAIN, P's pending requests to the new cut's members are
+  delivered first (P-first) until an inside level of members know P;
+- *superseded remainders* (in catch-up): once P's flow has sent a later round, P's whole remainder LINGERs, DROPs or is
+  DELIVERed;
+- *liveness rules*: the oldest pending message an anchor needs (a held coordinator, an unstarted recovery), then one a
+  waiter needs (a running flow whose latest round is short of its quorum or reply level), then (only once the tail has
+  nothing to do) any, and the drain at the end.
+Replies: under LEVELLED (70% of runs) a reply not needed for its round's reply level is deferred; in G1 runs (half) one
+fate per round, DELIVER/DROP 0.85/0.15; deferred replies are released by reply catch-up levels, composition, waiters
+and the drain. **Answer to the user's question:** today one fate per round's late part, but the *timing* of its
+delivered part is not the round's own decision: later rounds' catch-up and composition levels, and the liveness rules,
+release it in blocks, so its reach climbs towards the highest level drawn by later events, and narrow rounds rarely
+stay narrow. Measured before (600 control runs, keys 1): late parts with mixed fates 1.5% of rounds (per-shard genes and
+suspectDeliver only); coordinator PreAccept late parts, of those of fate DELIVER, none delivered / some / all: after 4
+events 55/29/16%, after 8 events 28/41/31%. Recovery placements at X's original coordinator: 21% (2.3 of 10.9 per run).
+
+**Design (1), as the user refined it (2026-11-29 09:55): a delivery sequence per round** (option `-schedule-late
+sequence|round`; `round` is today's; `sequence` the default from generation 6). An earlier draft (independent fates and
+geometric delays per message) was set aside before building: the user prefers a qualitative decision per round, which
+keeps control over fates.
+- *Slots.* Under levels a slot is a **round event opened later in the run** (an event whose round still has requests
+  in flight; the count `openedEvents`). The run's length is not known in advance, so the remaining slots at event e are
+  estimated as R(e) = max(H - e, queued + 1), where H, the run's expected number of events, is c x (planned flows),
+  c measured at the defaults (Results "late horizon"); if the run outlives H, R falls to the queued events.
+- *The sequence.* At a round's event, after its early cut, the round's late part (recipients outside the cut) gets a
+  sequence of segments, each (level or fate, u):
+  - 0 to 2 intermediate segments (length weights 0.4/0.4/0.2): each DELIVERs the round's pending requests until its
+    reach in each shard meets a level strictly above the reach before it (the catch-up ladder by kind: ONE, QUORUM-1,
+    QUORUM, SUSPECT_FAST, FAST, ALL; voids step down as catch-up's; a level met already is a counted no-op), in the
+    round's keyed rank (as catch-up's top-up, so a segment is "a further cut");
+  - then the **rest**: every recipient not yet reached takes the round's `fate` gene, DELIVER/DROP/FAIL (`fateWeights`
+    0.7/0.15/0.15; per shard with per-shard genes; suspectDeliver as now). The fate gene keeps its meaning: the fate of
+    what is left at the end.
+  - Each segment's u in [0, 1) places it uniformly over the slots remaining after the previous one: segment i fires at
+    event e(i-1) + 1 + floor(u x R(e(i-1))), with e(0) the round's own event. Its deliveries are placed before that
+    event's cut deliveries or interleaved with them (keyed, `placeBeforeChance` 0.4, as catch-up's).
+  - *DROP and FAIL timing:* a DROP or FAIL rest takes effect at its slot. Until then its requests are in flight
+    (pending, undelivered); at the slot they are lost (DROP: the sender times out afterwards, after its G6 events or in
+    the tail) or failed (FAIL: the sender is told then). So "drop the rest" happens at a time of its own, and a
+    sender's timeout of a dropped request comes after it.
+- *Keyed genes.* Drawn by a keyed hash of the levels seed and the round key (own salts), as the other round genes; an
+  explicit round line carries them as `seq=<level>@<u>,...,@<u>` (the rest's fate is the `fate` token, its u the last).
+  The round operator gets a sequence field: step one segment's level, redraw one u, add or remove an intermediate
+  segment (its other fields unchanged), so mutations stay local.
+- *Catch-up, composition, superseded remainders:* under `sequence` the drawn mode is NONE, so these block releases of
+  requests do not act; the sequence decides when a round's late part arrives (a P-first order at a later round's
+  members happens when P's segment fires at that round's event, placed before it). Explicit modes in texts still act.
+  Replies held under LEVELLED: one rest segment (DELIVER, or DROP in G1 runs by the reply fate), its u keyed alike.
+- *Liveness rules may bring a segment forward, never change it; each is counted* (`levels seq early <rule>`):
+  - anchor (rule D): an anchor that needs a pending request of the round fires the round's next segment now (and the
+    next, while it still needs one); a rest of DROP/FAIL that the anchor needs makes the anchor unreachable, so it
+    falls back as it does today for a round never sent (counted);
+  - waiter: a running flow whose latest round is short fires that round's next segment now, whatever its fate (a
+    dropped rest then times out; the flow proceeds or gives up as the protocol says);
+  - quiescence (rule C, after the tail's timeouts, progress log runs and clock): the segment with the earliest slot
+    fires; the drain at the end of the work as now.
+  The tail is unchanged. So a segment fires at its slot, or early by one of three counted rules, or (if its slot is
+  past the run's end) at quiescence.
+- *Meta-randomisation (3) builds on it* (proposal; Meta exists, `metaChance` 0): per run, (a) the rest-fate weights
+  (Dirichlet around 0.7/0.15/0.15, so some runs lose much, some nothing), (b) the length weights (0 to 2 intermediate
+  segments), (c) the intermediate levels' weights (low levels vs quorum levels), (d) the slot law: u uniform, or
+  skewed early (u^2) or late (sqrt u); each drawn per run keyed by the levels seed and written in the text, with the
+  other features' chances (G3/G5/G1/G6 shares, preAccept cut profiles, anchors) under the same scheme.
+
+**Design (2): recovery placement away from X's coordinator.** A new placement role X_COORD (weight 0.05, NEITHER's),
+and X's coordinator excluded from Y_COORD, BOTH, X_ONLY, Y_ONLY and from the void fallback (unless it is the only
+candidate). Cut heads of recovery rounds (ballot > 0): X_COORD's weight to 0.01, and P_COORD when it is X's coordinator
+likewise 0.01 (`recoveryCoordHeadWeight`); the coordinators' own rounds keep theirs. Catch-up heads act only under
+`round`. Anchors do not choose nodes (none to change). Option `-schedule-place-coord` (`low` default from generation 6,
+`legacy`).
+
+**Screen (pass marks fixed before building; `bench/A-late/`, `measure.sh`: Inventory + QuorumAudit, control, 1,500
+runs warm-up 300, keys 1 and 2, the re-baselining's narrow options; OperatorEffect).**
+- M1 (sequences enacted): of segments drawn, >= 60% fire at their slot (not early, not at quiescence); late parts that
+  end mixed (some recipients delivered, some dropped or failed) >= 5% of rounds with a late part (before 1.5%).
+- M2 (narrow rounds stay narrow): coordinator PreAccepts whose cut left a slow quorum unaware in a shard, still so
+  after 4 events (`levels late PA narrow after 4: kept`): >= 1.25x before, keys 1 and 2.
+- M3 (placement): recoveries placed at X's coordinator <= 3% (before 21%); QuorumAudit's "X's coordinator in Q" falls.
+- Guards (as the re-baselining's): runs/s >= -15%, decisions per run <= +15%, tail share <= +3 points, Q6 per run
+  >= -10%, both-orders share >= -5 points, every control run passes, OperatorEffect's children differing not fewer.
+- Descriptive: PA late parts none/some/all after 4 and 8 events; drops and fails per run; timeouts fired.
+If M1-M3 and the guards pass: default (generation 6), then the re-baselining (R35, below). If a guard fails: report,
+diagnose, no default.
+
+### Generation 6: re-baselining plan for (1) and (2) (prepared 2026-11-29; to apply after the user's decision, R35)
+1. Defaults: `Options.placeCoord = LOW` (and `late = SEQUENCE` with the chosen `fateWeights`, if decided); the old
+   values stay options (`late=ROUND`, `placeCoord=LEGACY`, the old fate weights). `Schedule.GENERATION = 6`; texts
+   begin `generation 6`; `-schedule-defaults 5` is rejected with the retired message (one generation, as decided on
+   2026-11-27). Texts: a missing `late`/`placeCoord` line still reads ROUND/LEGACY, so explicit texts keep replaying.
+2. Because the schedule's draws depend only on option values, a generation-5 genome run with the A35 arm's
+   `-schedule-params` is the same run as that genome under generation-6 defaults equal to them: A35's detections
+   (Reproducers -nearby, then replay without the fault) are the new KnownDetections entries directly; faults without
+   one get a directed search (2 x 300 s, as `discard-k2`).
+3. Fingerprints recorded (Scenario must stay 3b97ed3b913d544d), FeatureCoverage claims re-picked for the new
+   defaults (the late-sequence and place-coord-low items become the defaults' claims, their legacy values items),
+   the seven tests (DirectedBurnTest three times), BurnTest -s 1, glossary `fate`/`catch-up`/`composition` texts
+   say which model they belong to.
+4. recover-await-committed (item 4): U's reconstructed generation-5 schedules are explicit texts without `late` and
+   `placeCoord` lines, so they replay as ROUND/LEGACY under generation 6 too; an entry by text if KnownDetections
+   takes texts (else by genome, once a generation-6 reproducer is found).
+5. U and E re-establish the held-out fingerprints (`heldout/unseen/fingerprint.sh`, `heldout2/fingerprint.sh`); the
+   coordinator's measurement then equals A35's SP (or P) arm, so it need not be repeated.
 
 ### The single re-baselining: plan (prepared 2026-11-27; APPLIED 2026-11-27, see Status and R32)
 

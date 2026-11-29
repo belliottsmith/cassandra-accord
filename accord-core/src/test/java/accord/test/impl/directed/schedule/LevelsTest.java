@@ -57,7 +57,7 @@ public class LevelsTest
                                                             + ",catchUpAccept=QUORUM:0.7/ALL:0.3,placeWeights=Y_COORD:1/X_ONLY:1/NEITHER:0.05"
                                                             + ",targetWeights=X_COORD:1,fateWeights=0.5/0.25/0.25");
         Schedule.Options positional = new Schedule.Options().set("cutHeadWeights=0.45/0.1/0.1/0.05/0.05/0.1/0.1/0.05,catchUpAccept=0/0/0/0.7/0/0/0.3"
-                                                                 + ",placeWeights=1/0/1/0/0.05,targetWeights=0/1/0/0,fateWeights=0.5/0.25/0.25");
+                                                                 + ",placeWeights=1/0/1/0/0.05/0,targetWeights=0/1/0/0,fateWeights=0.5/0.25/0.25");
         Assertions.assertArrayEquals(positional.cutHeadWeights, named.cutHeadWeights);
         Assertions.assertArrayEquals(positional.catchUpAccept, named.catchUpAccept);
         Assertions.assertArrayEquals(positional.placeWeights, named.placeWeights);

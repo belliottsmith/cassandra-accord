@@ -388,6 +388,50 @@ public final class Mutations
         return genes;
     }
 
+    /**
+     * @return a copy of a delivery sequence with one local change: one intermediate segment's level one step on the
+     *         reach ladder (kept strictly between its neighbours, else unchanged), one segment's u redrawn, or an
+     *         intermediate segment added (a level not yet in it, u drawn) or removed
+     */
+    static List<Schedule.Segment> mutateSequence(List<Schedule.Segment> seq, RandomSource random)
+    {
+        List<Schedule.Segment> copy = new ArrayList<>();
+        for (Schedule.Segment segment : seq) copy.add(new Schedule.Segment(segment.level, segment.u));
+        int intermediate = copy.size() - 1;
+        switch (random.nextInt(4))
+        {
+            case 0:
+                if (intermediate > 0)
+                {
+                    int i = random.nextInt(intermediate);
+                    int at = Levels.REACH.index(copy.get(i).level) + (random.nextBoolean() ? 1 : -1);
+                    int lo = i == 0 ? 0 : Levels.REACH.index(copy.get(i - 1).level), hi = i + 1 < intermediate ? Levels.REACH.index(copy.get(i + 1).level) : Levels.REACH.size();
+                    if (at > lo && at < hi) copy.get(i).level = Levels.REACH.at(at);
+                    break;
+                }
+            case 1:
+                copy.get(random.nextInt(copy.size())).u = random.nextFloat();
+                break;
+            case 2:
+            {
+                java.util.TreeMap<Integer, Schedule.Segment> byLevel = new java.util.TreeMap<>();
+                for (int i = 0 ; i < intermediate ; ++i) byLevel.put(Levels.REACH.index(copy.get(i).level), copy.get(i));
+                int level = 1 + random.nextInt(Levels.REACH.size() - 1);
+                if (!byLevel.containsKey(level)) byLevel.put(level, new Schedule.Segment(Levels.REACH.at(level), random.nextFloat()));
+                Schedule.Segment rest = copy.get(intermediate);
+                copy.clear();
+                copy.addAll(byLevel.values());
+                copy.add(rest);
+                break;
+            }
+            case 3:
+                if (intermediate > 0) copy.remove(random.nextInt(intermediate));
+                else copy.get(0).u = random.nextFloat();
+                break;
+        }
+        return copy;
+    }
+
     /** @return one step up or down the use's ladder (R-simplify.md P4), clamped */
     private static Levels.Level step(Levels.Level value, Levels.Ladder ladder, RandomSource random)
     {
@@ -422,6 +466,8 @@ public final class Mutations
             });
         if (s.replyFateWeights != null)
             extra.add(() -> genes.rfate = (genes.rfate != null ? genes.rfate : s.drawnReplyFate(key)) == Schedule.Fate.DROP ? Schedule.Fate.DELIVER : Schedule.Fate.DROP);
+        if (s.late == Schedule.Late.SEQUENCE)
+            extra.add(() -> genes.seq = mutateSequence(genes.seq != null ? genes.seq : s.drawnSequence(key, kind), random));
         int field = random.nextInt(6 + extra.size());
         if (field >= 6) { extra.get(field - 6).run(); return true; }
         switch (field)
@@ -440,7 +486,7 @@ public final class Mutations
             case 2: genes.fate = Schedule.Fate.values()[random.nextInt(Schedule.Fate.values().length)]; break;
             case 3: genes.ordSeed = random.nextLong(); break;
             case 4:
-                if (random.nextBoolean()) genes.modeSeed = random.nextLong();
+                if (s.late == Schedule.Late.SEQUENCE || random.nextBoolean()) genes.modeSeed = random.nextLong(); // (under SEQUENCE the mode is NONE: the seed ranks its segments' deliveries)
                 else genes.mode = Schedule.Mode.values()[random.nextInt(Schedule.Mode.values().length)];
                 break;
             default:
