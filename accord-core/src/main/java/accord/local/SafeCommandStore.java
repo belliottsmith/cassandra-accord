@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import accord.api.Agent;
+import accord.api.BranchEventListener;
 import accord.api.DataStore;
 import accord.api.LocalListeners;
 import accord.api.ProgressLog;
@@ -431,9 +432,17 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
         SaveStatus oldSaveStatus = prev == null ? SaveStatus.Uninitialised : prev.saveStatus();
         SaveStatus newSaveStatus = updated.saveStatus();
         // a re-Accept may propose a later executeAt without changing status, so we must also compare executeAt
-        if (newSaveStatus.status.equals(oldSaveStatus.status) && oldSaveStatus.known.definition().isKnown() && !force
-            && (ProtocolModifiers.Faults.reacceptKeepsMaxConflicts || Objects.equals(prev.executeAt(), updated.executeAt())))
-            return;
+        if (newSaveStatus.status.equals(oldSaveStatus.status) && oldSaveStatus.known.definition().isKnown() && !force)
+        {
+            if (Objects.equals(prev.executeAt(), updated.executeAt()))
+                return;
+            agent().branchEvents().on(BranchEventListener.Branch.REACCEPT_LATER_EXECUTE_AT, updated.txnId());
+            if (ProtocolModifiers.Faults.reacceptKeepsMaxConflicts)
+            {
+                ProtocolModifiers.Faults.activated(ProtocolModifiers.Faults.Fault.REACCEPT_KEEPS_MAX_CONFLICTS);
+                return;
+            }
+        }
 
         TxnId txnId = updated.txnId();
         if (!txnId.isVisible())

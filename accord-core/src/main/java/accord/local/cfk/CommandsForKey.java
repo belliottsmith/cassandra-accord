@@ -1451,7 +1451,13 @@ public class CommandsForKey extends CommandsForKeyUpdate
                 if (loadingFor == null)
                 {
                     TxnId[] missing = txn.missing();
-                    hasAsDep = missing == NO_TXNIDS || Arrays.binarySearch(txn.missing(), testTxnId) < 0;
+                    int idx = missing == NO_TXNIDS ? -1 : Arrays.binarySearch(missing, testTxnId);
+                    if (idx >= 0 && Faults.h2_23 && missing[idx].is(UNSTABLE))
+                    {
+                        Faults.activated(Faults.Fault.H2_23);
+                        idx = -1;
+                    }
+                    hasAsDep = idx < 0;
                 }
                 else if (loadingFor == NOT_LOADING_PRUNED)
                 {
@@ -1474,7 +1480,12 @@ public class CommandsForKey extends CommandsForKeyUpdate
                     }
                 }
 
-                if (txn.compareTo(ACCEPTED) >= 0) dep = hasAsDep ? IS_PROPOSED_OR_STABLE_DEP : IS_NOT_PROPOSED_OR_STABLE_DEP;
+                if (txn.compareTo(ACCEPTED) >= 0 && Faults.h2_03 && txn.compareTo(COMMITTED) < 0)
+                {
+                    Faults.activated(Faults.Fault.H2_03);
+                    dep = txn.is(PrivilegedCoordinatorWithDeps) ? (hasAsDep ? IS_COORD_DEP : IS_NOT_COORD_DEP) : NOT_ELIGIBLE;
+                }
+                else if (txn.compareTo(ACCEPTED) >= 0) dep = hasAsDep ? IS_PROPOSED_OR_STABLE_DEP : IS_NOT_PROPOSED_OR_STABLE_DEP;
                 else if (txn.is(PrivilegedCoordinatorWithDeps)) dep = hasAsDep ? IS_COORD_DEP : IS_NOT_COORD_DEP;
                 else dep = NOT_ELIGIBLE;
             }
@@ -1619,6 +1630,8 @@ public class CommandsForKey extends CommandsForKeyUpdate
         // visit any remaining loadingPruned that were not reached by a matching byId entry above
         if (!Faults.visitSkipsTrailingLoadingPruned)
             visitLoadingPrunedBefore(startedBefore, nextPruned, loadingPruned, testKind, visitor, p1, p2);
+        else if (nextPruned != null && nextPruned.compareTo(startedBefore) < 0)
+            Faults.activated(Faults.Fault.VISIT_SKIPS_TRAILING_LOADING_PRUNED);
 
         if (end <= prunedBeforeById)
         {
@@ -1662,6 +1675,17 @@ public class CommandsForKey extends CommandsForKeyUpdate
 
     public boolean hasUniqueHlcAndIsReadyToExecute(TxnId txnId, Timestamp executeAt, Deps deps)
     {
+        if (!Faults.readyToExecuteSkipsNewest && !Faults.h2_22)
+            return hasUniqueHlcAndIsReadyToExecute(txnId, executeAt, deps, false, false);
+
+        boolean result = hasUniqueHlcAndIsReadyToExecute(txnId, executeAt, deps, Faults.readyToExecuteSkipsNewest, Faults.h2_22);
+        if (result && !hasUniqueHlcAndIsReadyToExecute(txnId, executeAt, deps, false, false))
+            Faults.activated(Faults.h2_22 ? Faults.Fault.H2_22 : Faults.Fault.READY_TO_EXECUTE_SKIPS_NEWEST);
+        return result;
+    }
+
+    private boolean hasUniqueHlcAndIsReadyToExecute(TxnId txnId, Timestamp executeAt, Deps deps, boolean skipNewest, boolean uncommittedExecutesAfter)
+    {
         if (txnId.isWrite() && executeAt.hlc() <= maxUniqueHlc)
             return false;
 
@@ -1669,7 +1693,7 @@ public class CommandsForKey extends CommandsForKeyUpdate
             executeAt = Timestamp.MAX;
 
         DepRelationList list = deps.keyDeps.txnIdsWithFlags(key);
-        int i = list.size() - 1, j = Faults.readyToExecuteSkipsNewest ? byId.length - 1 : byId.length;
+        int i = list.size() - 1, j = skipNewest ? byId.length - 1 : byId.length;
         i: while (i >= 0)
         {
             TxnId d = list.get(i);
@@ -1682,14 +1706,14 @@ public class CommandsForKey extends CommandsForKeyUpdate
                 int c = e.compareTo(d);
                 if (c == 0)
                 {
-                    if (!e.isAtLeast(APPLIED) && (!e.isAtLeast(COMMITTED) || e.executeAt.compareTo(executeAt) < 0))
+                    if (!e.isAtLeast(APPLIED) && ((!e.isAtLeast(COMMITTED) && !(uncommittedExecutesAfter && e.isAtLeast(ACCEPTED))) || e.executeAt.compareTo(executeAt) < 0))
                         return false;
                     --i;
                     continue i;
                 }
                 else if (c > 0)
                 {
-                    if (!e.isAtLeast(APPLIED) && (!e.isAtLeast(COMMITTED) || e.executeAt.compareTo(executeAt) < 0) && txnId.witnesses(e) && e.isManaged())
+                    if (!e.isAtLeast(APPLIED) && ((!e.isAtLeast(COMMITTED) && !(uncommittedExecutesAfter && e.isAtLeast(ACCEPTED))) || e.executeAt.compareTo(executeAt) < 0) && txnId.witnesses(e) && e.isManaged())
                         return false;
                 }
                 else return d.compareTo(redundantBefore()) < 0;
@@ -2094,7 +2118,7 @@ public class CommandsForKey extends CommandsForKeyUpdate
                         int missingCount = 0;
                         for (TxnId missing : txn.missing())
                         {
-                            if (!missing.is(UNSTABLE) && managesExecution(missing) && !isUnready(missing))
+                            if ((!missing.is(UNSTABLE) || Faults.h2_17) && managesExecution(missing) && !isUnready(missing))
                                 ++missingCount;
                         }
                         if (unappliedWrites + (txn.is(Write) ? unappliedReads : 0) == missingCount)
@@ -2169,6 +2193,7 @@ public class CommandsForKey extends CommandsForKeyUpdate
                             // this command's dependency on this key for execution.
                             TxnId[] missing = txn.missing();
                             int missingCount = missing.length;
+                            int unstableCount = 0;
                             if (missingCount > 0)
                             {
                                 int missingFrom = 0;
@@ -2180,12 +2205,19 @@ public class CommandsForKey extends CommandsForKeyUpdate
                                 }
                                 for (int j = missingFrom ; j < missing.length ; ++j)
                                 {
-                                    if (!managesExecution(missing[j]) || missing[j].is(UNSTABLE))
+                                    if (!managesExecution(missing[j]))
                                         --missingCount;
+                                    else if (missing[j].is(UNSTABLE))
+                                    {
+                                        if (Faults.h2_17) ++unstableCount;
+                                        else --missingCount;
+                                    }
                                 }
                             }
                             if (expectMissingCount == missingCount)
                             {
+                                if (unstableCount > 0)
+                                    Faults.activated(Faults.Fault.H2_17);
                                 TxnId txnId = txn.plainTxnId();
                                 long minUniqueHlc = 0;
                                 if (txnId.isWrite() && (maxAppliedUnreadyWriteById < 0 || byId[maxAppliedUnreadyWriteById].executeAt.compareTo(txn.executeAt) < 0))

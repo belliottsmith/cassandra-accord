@@ -162,6 +162,11 @@ public class FastPathTracker extends PreAcceptTracker<FastPathTracker.FastPathSh
         @VisibleForTesting
         public final boolean hasMetMediumPathCriteria()
         {
+            if (ProtocolModifiers.Faults.h2_16 && fastPathAccepts == shard.slowQuorumSize - 1)
+            {
+                ProtocolModifiers.Faults.activated(ProtocolModifiers.Faults.Fault.H2_16);
+                return true;
+            }
             return fastPathAccepts >= shard.slowQuorumSize;
         }
 
@@ -250,6 +255,14 @@ public class FastPathTracker extends PreAcceptTracker<FastPathTracker.FastPathSh
     public boolean hasFastPathAccepted()
     {
         return waitingOnFastPathSuccess == 0;
+    }
+
+    /**
+     * @return true if every shard has received fast path accepts sufficient for the fast quorum of {@code fastPath}
+     */
+    public boolean hasFastPathAccepted(FastPath fastPath)
+    {
+        return all(t -> t.fastPathAccepts >= t.shard.fastQuorumSize(fastPath));
     }
 
     public boolean hasMediumPathAccepted()

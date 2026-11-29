@@ -58,6 +58,11 @@ public class RecoveryTracker extends AbstractTracker<RecoveryTracker.RecoverySha
         {
             if (shard.isInFastPath(from))
                 ++fastPathRejects;
+            else if (Faults.h2_05)
+            {
+                Faults.activated(Faults.Fault.H2_05);
+                ++fastPathRejects;
+            }
             return onSuccess(from);
         }
 
@@ -73,7 +78,13 @@ public class RecoveryTracker extends AbstractTracker<RecoveryTracker.RecoverySha
         public boolean fastPathReliesOnUnwitnessedCoordinatorVote(TxnId recoverId, @Nullable Participants<?> selfCoordVotes)
         {
             int mustContainCoord = shard.fastQuorumSize(recoverId) + fastPathRejects + (selfCoordVotes == null || selfCoordVotes.intersects(shard.range) ? 0 : 1);
-            int electorate = Faults.recoverCoordVoteWaitUsesRf ? shard.nodes.size() : shard.fastPathElectorateSize;
+            int electorate = shard.fastPathElectorateSize;
+            if (Faults.recoverCoordVoteWaitUsesRf && electorate != shard.nodes.size())
+            {
+                if (mustContainCoord == electorate)
+                    Faults.activated(Faults.Fault.RECOVER_COORD_VOTE_WAIT_USES_RF);
+                electorate = shard.nodes.size();
+            }
             Invariants.require(mustContainCoord <= electorate);
             return mustContainCoord == electorate;
         }

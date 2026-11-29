@@ -22,8 +22,10 @@ import java.util.List;
 import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener;
 import accord.api.ExclusiveAsyncExecutor;
 import accord.api.ProtocolModifiers;
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
 import accord.coordinate.CoordinationAdapter.Adapters;
 import accord.coordinate.ExecuteFlag.CoordinationFlags;
@@ -119,11 +121,23 @@ public class CoordinateTransaction extends CoordinatePreAccept<Result>
             contact(null, false);
     }
 
+    /**
+     * The fault {@link Faults#rejectedIgnoredWithoutMediumPath}: the tracker counts medium path votes whether or not
+     * txnId permits the medium path, so we may ignore a REJECTED vote and then take the slow path
+     */
+    private boolean ignoresRejectWithoutMediumPath()
+    {
+        return Faults.rejectedIgnoredWithoutMediumPath && !txnId.hasMediumPath() && tracker.hasMediumPathAccepted()
+               && Faults.activatedIf(true, Faults.Fault.REJECTED_IGNORED_WITHOUT_MEDIUM_PATH);
+    }
+
     @Override
     void onPreAccepted(Topologies topologies, SortedListMap<Node.Id, PreAcceptOk> oks)
     {
         Timestamp executeAt = oks.foldlNonNullValues((ok, prev) -> mergeMaxAndFlags(ok.witnessedAt, prev), Timestamp.NONE);
-        if (executeAt.is(REJECTED) && !(topologies.size() == 1 && (tracker.hasFastPathAccepted() || hasMediumPathAccepted())))
+        if (executeAt.is(REJECTED))
+            node.agent().branchEvents().on(BranchEventListener.Branch.PREACCEPT_REJECTED_VOTE, txnId);
+        if (executeAt.is(REJECTED) && !(topologies.size() == 1 && (tracker.hasFastPathAccepted() || hasMediumPathAccepted() || ignoresRejectWithoutMediumPath())))
         {
             // we special case having fast or medium path accepted with only the latest topology because this is compatible with
             // the behaviour on PreAccept that does not calculate Deps if we are a voting replica and mark REJECTED;

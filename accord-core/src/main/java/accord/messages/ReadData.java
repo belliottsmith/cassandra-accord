@@ -57,6 +57,7 @@ import org.agrona.collections.IntHashSet;
 
 import static accord.api.ProgressLog.BlockedUntil.CanApply;
 import static accord.api.ProgressLog.BlockedUntil.HasStableDeps;
+import static accord.api.ProtocolModifiers.Faults;
 import static accord.api.ProtocolModifiers.dataStoreDetectsFutureReads;
 import static accord.api.ProtocolModifiers.fastReadsMayBypassSafeStore;
 import static accord.api.ProtocolModifiers.fastWritesMayBypassSafeStore;
@@ -388,7 +389,12 @@ public abstract class ReadData extends AbstractRequest<Participants<?>, ReadData
         SaveStatus saveStatus = command.saveStatus;
         ExecuteOn executeOn = executeOn();
         if (saveStatus.compareTo(executeOn.min) < 0) return StoreAction.WAIT;
-        if (saveStatus.compareTo(executeOn.max) > 0 && unsafeToExecute(command)) return StoreAction.OBSOLETE;
+        if (saveStatus.compareTo(executeOn.max) > 0 && (Faults.replicaExecution || unsafeToExecute(command)))
+        {
+            if (Faults.replicaExecution && !unsafeToExecute(command))
+                Faults.activated(Faults.Fault.REPLICA_EXECUTION);
+            return StoreAction.OBSOLETE;
+        }
         return StoreAction.EXECUTE;
     }
 

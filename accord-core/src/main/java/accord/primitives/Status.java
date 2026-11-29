@@ -649,9 +649,15 @@ public enum Status
 
         if (phase.tieBreakWithBallot)
         {
-            c = testBallot.compareTo(thanBallot);
-            if (c != 0)
-                return c > 0;
+            int cb = testBallot.compareTo(thanBallot);
+            int cs = testStatus.compareTo(thanStatus);
+            if (accord.api.ProtocolModifiers.Faults.h2_18 && cs != 0 && cb != 0 && (cs > 0) != (cb > 0))
+            {
+                accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_18);
+                return cs > 0;
+            }
+            if (cb != 0)
+                return cb > 0;
         }
 
         return testStatus.compareTo(thanStatus) > 0;
@@ -662,7 +668,18 @@ public enum Status
         int c = statusA.phase.compareTo(statusB.phase);
         if (c > 0) return a;
         if (c < 0) return b;
-        if ((statusA.phase.tieBreakWithBallot ? ballotA.compareTo(ballotB) : statusA.compareTo(statusB)) >= 0)
+        if (statusA.phase.tieBreakWithBallot)
+        {
+            int cb = ballotA.compareTo(ballotB);
+            int cs = statusA.compareTo(statusB);
+            if (accord.api.ProtocolModifiers.Faults.h2_18 && cs != 0 && cb != 0 && (cs > 0) != (cb > 0))
+            {
+                accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_18);
+                return cs >= 0 ? a : b;
+            }
+            return cb >= 0 ? a : b;
+        }
+        if (statusA.compareTo(statusB) >= 0)
             return a;
         return b;
     }

@@ -266,6 +266,14 @@ public abstract class ReadTracker extends AbstractTracker<ReadTracker.ReadShardT
     }
 
     /**
+     * @return true if the response of {@code node} has been recorded as slow (see {@link #recordSlowResponse}), and not yet received
+     */
+    public boolean isSlow(Id node)
+    {
+        return slow != null && slow.contains(node.id);
+    }
+
+    /**
      * Record a response that immediately satisfies the criteria for the shards the node participates in
      */
     public RequestStatus recordSlowResponse(Id from)

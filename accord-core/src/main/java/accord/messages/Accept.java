@@ -240,7 +240,13 @@ public class Accept extends RouteRequest.WithUnsynced<ReplyList<Accept.AcceptRep
                     return new AcceptReply(successful, Deps.NONE, ExecuteFlags.none());
 
                 //noinspection resource
-                NormalAcceptDepsCalculator calculator = new NormalAcceptDepsCalculator(txnId, executeAt, participants, filterDeps() ? inputDeps : null, successful);
+                Timestamp depsBefore = executeAt;
+                if (accord.api.ProtocolModifiers.Faults.h2_08 && executeAt.compareTo(txnId) > 0)
+                {
+                    accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_08);
+                    depsBefore = txnId;
+                }
+                NormalAcceptDepsCalculator calculator = new NormalAcceptDepsCalculator(txnId, depsBefore, participants, filterDeps() ? inputDeps : null, successful);
                 ReplyList<AcceptReply> reply = calculator.calculate(safeStore, minEpoch, true);
                 if (reply == null)
                     reply = AcceptReply.inThePast(ballot, participants, safeCommand.current());

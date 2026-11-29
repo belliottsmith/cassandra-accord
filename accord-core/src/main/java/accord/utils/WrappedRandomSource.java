@@ -92,6 +92,6 @@ class WrappedRandomSource implements RandomSource
     @Override
     public RandomSource fork()
     {
-        return new WrappedRandomSource(new Random(nextLong()));
+        return new WrappedRandomSource(new Random(RandomSource.mixSeed(nextLong())));
     }
 }

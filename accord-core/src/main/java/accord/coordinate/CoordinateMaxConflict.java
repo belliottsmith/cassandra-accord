@@ -23,6 +23,7 @@ import java.util.function.BiConsumer;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.VisibleForImplementation;
 import accord.coordinate.tracking.AbstractTracker;
@@ -65,6 +66,9 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
         this.tracker = new QuorumTracker(topologies);
     }
 
+    /** for testing: see {@link Faults#onMaxConflict} */
+    private @Nullable Object testToken;
+
     public static AsyncChain<Timestamp> maxConflict(Node node, Routables<?> keysOrRanges)
     {
         return new AsyncChains.Head<>()
@@ -88,6 +92,8 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
             FullRoute<?> route = node.computeRoute(epoch, keysOrRanges, active);
             Topologies topologies = active.withUnsyncedEpochs(route, epoch, epoch, ALL);
             coordinate = new CoordinateMaxConflict(node, node.someExclusiveExecutor(), topologies, route, epoch, Timestamp.NONE, callback);
+            if (Faults.onMaxConflict != null)
+                coordinate.testToken = Faults.onMaxConflict.onStart(node, keysOrRanges, epoch);
         }
         catch (Throwable t)
         {
@@ -107,8 +113,10 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
     @Override
     void onSuccessInternal(Node.Id from, int fromIndex, GetMaxConflictOk reply)
     {
-        maxConflict = Faults.maxConflictEpochMajorMerge ? Timestamp.max(reply.maxConflict, maxConflict) : Timestamp.mergeMax(reply.maxConflict, maxConflict);
+        maxConflict = Faults.mergeMaxConflict(reply.maxConflict, maxConflict);
         executionEpoch = Math.max(executionEpoch, reply.latestEpoch);
+        if (testToken != null && Faults.onMaxConflict != null)
+            Faults.onMaxConflict.onReply(testToken, from, reply.maxConflict);
 
         if (tracker.recordSuccess(from) == Success)
             onPreAcceptedOrNewEpoch();
@@ -137,11 +145,15 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
     @Override
     void onPreAccepted()
     {
-        if (executionEpoch > topologies.currentEpoch() && !Faults.maxConflictIgnoresNewerEpoch)
+        if (executionEpoch > topologies.currentEpoch())
+            node.agent().branchEvents().on(Branch.MAX_CONFLICT_NEWER_EPOCH, null);
+        if (executionEpoch > topologies.currentEpoch() && !Faults.activatedIf(Faults.maxConflictIgnoresNewerEpoch, Faults.Fault.MAX_CONFLICT_IGNORES_NEWER_EPOCH))
         {
             queryNewEpoch(executionEpoch);
             return;
         }
+        if (testToken != null && Faults.onMaxConflict != null)
+            Faults.onMaxConflict.onResult(testToken, maxConflict, executionEpoch);
         finishWithSuccess(maxConflict);
     }
 
@@ -158,6 +170,7 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
         {
             Topologies next = node.topology().active().withUnsyncedEpochs(scope, topologies.currentEpoch() + 1, epoch, ALL);
             coordinate = new CoordinateMaxConflict(node, executor, next, scope, epoch, maxConflict, callback);
+            coordinate.testToken = testToken;
         }
         catch (Throwable t)
         {

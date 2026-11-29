@@ -361,7 +361,25 @@ public interface RandomSource
     default <T> Supplier<T> weightedPicker(T[] objects, float[] proportionalWeights) { return Picker.WeightedObjectPicker.weighted(this, objects, proportionalWeights); }
 
     void setSeed(long seed);
+
+    /**
+     * Return a new source whose sequence is independent of this one's.
+     * Implementations seeding a new {@link java.util.Random} from this source should use {@link #mixSeed}.
+     */
     RandomSource fork();
+
+    /**
+     * Derive a seed for a new {@link java.util.Random} from the output of another (the SplitMix64 finaliser).
+     * {@link java.util.Random}s seeded directly with consecutive outputs of another produce correlated initial
+     * outputs, which can make some combinations of choices across forked sources systematically rare.
+     */
+    static long mixSeed(long seed)
+    {
+        long z = seed + 0x9E3779B97F4A7C15L;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
 
     default long reset()
     {

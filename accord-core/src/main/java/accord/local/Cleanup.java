@@ -416,6 +416,6 @@ public enum Cleanup
      */
     private static Cleanup expungeIfFull(Input input, TxnId txnId)
     {
-        return input.isPartial() ? (Faults.partialCleanupTruncates ? TRUNCATE : NO) : EXPUNGE;
+        return input.isPartial() ? (Faults.activatedIf(Faults.partialCleanupTruncates, Faults.Fault.PARTIAL_CLEANUP_TRUNCATES) ? TRUNCATE : NO) : EXPUNGE;
     }
 }

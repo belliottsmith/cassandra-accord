@@ -80,7 +80,7 @@ public class GetMaxConflict extends RouteRequest.WithUnsynced<GetMaxConflict.Get
     @Override
     public GetMaxConflictOk reduce(GetMaxConflictOk reply1, GetMaxConflictOk reply2)
     {
-        Timestamp maxConflict = Faults.maxConflictEpochMajorMerge ? Timestamp.max(reply1.maxConflict, reply2.maxConflict) : Timestamp.mergeMax(reply1.maxConflict, reply2.maxConflict);
+        Timestamp maxConflict = Faults.mergeMaxConflict(reply1.maxConflict, reply2.maxConflict);
         return new GetMaxConflictOk(maxConflict, Math.max(reply1.latestEpoch, reply2.latestEpoch));
     }
 

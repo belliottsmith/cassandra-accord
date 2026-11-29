@@ -196,6 +196,7 @@ public interface CoordinationAdapter<R>
 
                     if (ProtocolModifiers.Faults.txnInstability)
                     {
+                        ProtocolModifiers.Faults.activated(ProtocolModifiers.Faults.Fault.TXN_INSTABILITY);
                         execute(node, executor, all, route, ballot, SLOW, CoordinationFlags.none(), txnId, txn, executeAt, deps, deps, callback);
                         return;
                     }

@@ -26,6 +26,7 @@ import javax.annotation.Nullable;
 
 import org.agrona.collections.IntHashSet;
 
+import accord.api.BranchEventListener;
 import accord.api.Data;
 import accord.api.ExclusiveAsyncExecutor;
 import accord.api.Result;
@@ -73,6 +74,7 @@ import accord.utils.SortedArrays.SortedArrayList;
 import accord.utils.SortedListSet;
 import accord.utils.UnhandledEnum;
 
+import static accord.api.ProtocolModifiers.Faults;
 import static accord.api.ProtocolModifiers.coordinatorBacklogExecution;
 import static accord.api.ProtocolModifiers.fastReadExecutionMayResendTxn;
 import static accord.api.ProtocolModifiers.fastReadsMayBypassSafeStore;
@@ -463,8 +465,10 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
         }
         else
         {
-            if (!isPrivilegedVoteCommitting)
+            if (!isPrivilegedVoteCommitting || Faults.privilegedCommitFailureSendsStable)
             {
+                if (isPrivilegedVoteCommitting)
+                    Faults.activated(Faults.Fault.PRIVILEGED_COMMIT_FAILURE_SENDS_STABLE);
                 if (txnId.isSomeRead() && !recoverReads())
                 {
                     adapter().persist(node, executor, allTopologies, route, ballot, flags, txnId, txn, executeAt, stableDeps, null, null, null);
@@ -506,7 +510,21 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
     @Override
     public void onFailureExclusive(Id from, Throwable failure)
     {
-        if (isPrivilegedVoteCommitting && from.id == node.id().id && !isDone()) finishWithFailure(failure);
+        if (isPrivilegedVoteCommitting && from.id == node.id().id && !isDone())
+        {
+            node.agent().branchEvents().on(BranchEventListener.Branch.PRIVILEGED_LOCAL_COMMIT_FAILED, txnId);
+            if (Faults.privilegedCommitFailureSendsStable)
+            {
+                Faults.activated(Faults.Fault.PRIVILEGED_COMMIT_FAILURE_SENDS_STABLE);
+                super.onFailureExclusive(from, failure);
+                if (!isDone())
+                    tryFinishOnFailure();
+            }
+            else
+            {
+                finishWithFailure(failure);
+            }
+        }
         else super.onFailureExclusive(from, failure);
     }
 
@@ -566,7 +584,7 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
                '}';
     }
 
-    class LocalExecute extends ReadData
+    public class LocalExecute extends ReadData
     {
         final boolean mayFastExecute;
         private boolean committed;

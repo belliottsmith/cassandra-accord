@@ -43,6 +43,7 @@ import com.google.common.collect.ImmutableSortedMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.Agent;
 import accord.api.DataStore;
 import accord.api.DataStore.FetchKind;
@@ -488,6 +489,11 @@ public abstract class CommandStore implements AbstractAsyncExecutor, ExclusiveAs
         if (executeAt == null) return;
         if (prev != null && prev.executeAt() != null && prev.executeAt().compareToStrict(executeAt) >= 0 && !force) return;
         executeAt = executeAt.flattenUniqueHlc(); // this is what guarantees a bootstrap recipient can compute uniqueHlc safely
+        if (ProtocolModifiers.Faults.h2_01 && executeAt.compareTo(updated.txnId()) > 0)
+        {
+            ProtocolModifiers.Faults.activated(ProtocolModifiers.Faults.Fault.H2_01);
+            executeAt = updated.txnId().flattenUniqueHlc();
+        }
         MaxConflicts updatedMaxConflicts = maxConflicts.update(updated.txnId(), updated.participants().hasTouched(), executeAt);
         if (Invariants.isParanoid())
             Invariants.require(updatedMaxConflicts.getAny(updated.txnId(), updated.participants().hasTouched()).compareTo(executeAt) >= 0);
@@ -585,12 +591,19 @@ public abstract class CommandStore implements AbstractAsyncExecutor, ExclusiveAs
         boolean isExpired = maxConflict.is(REJECTED) || (safeStore.agent().rejectPreAccept(safeStore.node(), txnId) && !txnId.isSyncPoint());
 
         if (isExpired)
+        {
+            safeStore.agent().branchEvents().on(Branch.PREACCEPT_VOTE_EXPIRED, txnId);
             return uniqueTimestampOnConflict(txnId).asRejected();
+        }
 
         Timestamp min = TxnId.mergeMax(txnId, maxConflict);
         if (permitFastPath && txnId == min && txnId.epoch() >= node.epoch())
+        {
+            safeStore.agent().branchEvents().on(Branch.PREACCEPT_VOTE_FAST, txnId);
             return txnId;
+        }
 
+        safeStore.agent().branchEvents().on(Branch.PREACCEPT_VOTE_LATER, txnId);
         return uniqueTimestampOnConflict(min);
     }
 

@@ -20,6 +20,7 @@ package accord.coordinate;
 
 import java.util.function.BiConsumer;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.ExclusiveAsyncExecutor;
 import accord.api.ProtocolModifiers.Faults;
 import accord.coordinate.tracking.AbstractTracker;
@@ -172,6 +173,11 @@ public class Invalidate extends AbstractCoordination<Participants<?>, Outcome, I
                 case PreAccepted:
                     if (tracker.isSafeToInvalidate() || transitivelyInvokedByPriorInvalidation)
                         break;
+                    if (Faults.h2_10)
+                    {
+                        Faults.activated(Faults.Fault.H2_10);
+                        break;
+                    }
 
                 case Applied:
                 case PreApplied:
@@ -200,8 +206,13 @@ public class Invalidate extends AbstractCoordination<Participants<?>, Outcome, I
                     if (!witnessedByInvalidation.hasBeen(AcceptedMedium))
                     {
                         // a shard may be final via a truncated decision without a promise, in which case we cannot relay what we witnessed
-                        if (Faults.invalidateRequiresPromises)
-                            Invariants.require(tracker.all(InvalidationShardTracker::isPromised));
+                        if (!tracker.all(InvalidationShardTracker::isPromised))
+                            node.agent().branchEvents().on(Branch.INVALIDATE_SHARD_NOT_PROMISED, txnId);
+                        if (Faults.invalidateRequiresPromises && !tracker.all(InvalidationShardTracker::isPromised))
+                        {
+                            Faults.activated(Faults.Fault.INVALIDATE_REQUIRES_PROMISES);
+                            Invariants.require(false, "Not all shards promised");
+                        }
                         if (!scope.containsAll(fullRoute) || !tracker.all(InvalidationShardTracker::isPromised))
                             witnessedByInvalidation = null;
                     }

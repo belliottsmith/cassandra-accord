@@ -60,6 +60,14 @@ public interface Agent extends UncaughtExceptionListener
         return SystemEventListener.NOOP;
     }
 
+    /**
+     * For testing: notified of protocol decisions of interest (see {@link BranchEventListener})
+     */
+    default BranchEventListener branchEvents()
+    {
+        return BranchEventListener.NOOP;
+    }
+
     @Override
     void onException(Throwable t);
     void onException(Throwable t, String context);

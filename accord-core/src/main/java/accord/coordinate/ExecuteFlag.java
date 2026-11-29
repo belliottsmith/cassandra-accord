@@ -71,7 +71,12 @@ public enum ExecuteFlag
         {
             // TODO (expected): this is overly restrictive, disabling the optimisation in multi shard cases; should only expect the parts the shard owns to be equal
             if (add != none() && !expectIfReadyToExecute.equals(actualReadyToExecute))
-                add = none(); // HAS_UNIQUE_HLC only accurate if READY_TO_EXECUTE was also accurate
+            {
+                if (accord.api.ProtocolModifiers.Faults.h2_20)
+                    accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_20);
+                else
+                    add = none(); // HAS_UNIQUE_HLC only accurate if READY_TO_EXECUTE was also accurate
+            }
             into.add(id, add);
         }
     }

@@ -21,6 +21,8 @@ package accord.api;
 import accord.local.Command;
 import accord.local.Node;
 import accord.local.SafeCommandStore;
+import accord.messages.Reply;
+import accord.messages.Request;
 import accord.primitives.SaveStatus;
 import accord.primitives.TxnId;
 
@@ -50,6 +52,18 @@ public interface ReplicaEventListener
     default void onApplied(SafeCommandStore safeStore, Command cmd) {}
 
     default void onLocalExecution(Node node, TxnId txnId, Result result) {}
+
+    /**
+     * A request a node delivers to itself (see {@link accord.impl.LocalDelivery}), which no network observes; notified
+     * before it is processed. For testing (e.g. oracles that check replies against the replica's state).
+     */
+    default void onLocalRequest(Node node, Request request) {}
+
+    /**
+     * The successful reply to a request a node delivered to itself, notified before its callback is
+     * @param delivered whether the callback is notified (false if the local delivery had already timed out)
+     */
+    default void onLocalReply(Node node, Request request, Reply reply, boolean delivered) {}
 
     ReplicaEventListener NOOP = new ReplicaEventListener()
     {

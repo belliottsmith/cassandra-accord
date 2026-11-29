@@ -136,7 +136,7 @@ public class TxnState extends WaitingState implements ExecutionContext
         }
         else
         {
-            long nowMicros = owner.node().recentElapsed(MICROSECONDS);
+            long nowMicros = owner.nowMicros();
             long newDeadline = nowMicros + newDelay;
             if (otherDeadline == 0)
             {

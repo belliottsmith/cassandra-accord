@@ -20,6 +20,8 @@ package accord.messages;
 
 import java.util.EnumMap;
 
+import accord.api.BranchEventListener.Branch;
+import accord.api.ProtocolModifiers.Faults;
 import accord.coordinate.Recover.InferredFastPath;
 import accord.local.Command;
 import accord.local.Node;
@@ -32,6 +34,7 @@ import accord.primitives.TxnId;
 import accord.topology.Topologies;
 
 import static accord.messages.Await.Until.CommittedOrNotFastPathCommit;
+import static accord.messages.Await.Until.HasCommittedDeps;
 import static accord.messages.MessageType.StandardMessage.RECOVER_AWAIT_REQ;
 import static accord.messages.MessageType.StandardMessage.RECOVER_AWAIT_RSP;
 import static accord.primitives.Routables.Slice.Minimal;
@@ -70,6 +73,8 @@ public class RecoverAwait extends Await
 
         Command command = safeCommand.current();
         KnownDeps knownDeps = command.known().deps();
+        if (until == HasCommittedDeps && knownDeps == KnownDeps.DepsCommitted)
+            Faults.activated(Faults.Fault.RECOVER_AWAIT_COMMITTED_DEPS);
         if (!knownDeps.hasProposedOrDecidedDeps())
         {
             if (until == CommittedOrNotFastPathCommit && node.id().equals(txnId.node) && command.promised().equals(Ballot.ZERO))
@@ -77,7 +82,13 @@ public class RecoverAwait extends Await
             return;
         }
 
-        if ((knownDeps.hasCommittedOrDecidedDeps() ? command.executeAt() : txnId).compareTo(recoverId) < 0)
+        boolean before = (knownDeps.hasCommittedOrDecidedDeps() ? command.executeAt() : txnId).compareTo(recoverId) < 0;
+        if (!before && Faults.h2_09 && txnId.compareTo(recoverId) < 0 && !txnId.isSyncPoint())
+        {
+            Faults.activated(Faults.Fault.H2_09);
+            before = true;
+        }
+        if (before)
         {
             if (txnId.isSyncPoint() && txnId.hlc() > recoverId.hlc() && command.executeAt().is(HLC_BOUND))
             {
@@ -89,7 +100,15 @@ public class RecoverAwait extends Await
 
         // as BeginRecovery, an UNSTABLE dependency (first found by the Accept round) does not witness recoverId
         Participants<?> participants = scope.intersecting(command.participants().owns(), Minimal);
-        if (!command.partialDeps().isStableDep(recoverId, participants))
+        boolean witnessed = command.partialDeps().isStableDep(recoverId, participants);
+        boolean unstableDep = !witnessed && command.partialDeps().participants(recoverId).containsAll(participants);
+        node.agent().branchEvents().on(witnessed ? Branch.RECOVER_AWAIT_REPLY_WITNESSED : unstableDep ? Branch.RECOVER_AWAIT_REPLY_UNSTABLE_DEP : Branch.RECOVER_AWAIT_REPLY_REJECT, recoverId);
+        if (unstableDep && Faults.recoverAwaitAcceptsUnstableDep)
+        {
+            Faults.activated(Faults.Fault.RECOVER_AWAIT_ACCEPTS_UNSTABLE_DEP);
+            witnessed = true;
+        }
+        if (!witnessed)
         {
             rejects = true;
             node.reply(replyTo, replyContext, RecoverAwaitOk.Reject, null, tracing());

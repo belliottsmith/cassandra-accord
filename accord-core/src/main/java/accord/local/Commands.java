@@ -28,6 +28,7 @@ import javax.annotation.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import accord.api.BranchEventListener;
 import accord.api.Data;
 import accord.api.Result;
 import accord.api.Result.PersistableResult;
@@ -182,6 +183,11 @@ public class Commands
     {
         final Command command = safeCommand.current();
         int compareBallots = command.promised().compareTo(ballot);
+        if (Faults.h2_12 && compareBallots > 0 && !ballot.equals(Ballot.ZERO) && !command.hasBeen(Truncated))
+        {
+            Faults.activated(Faults.Fault.H2_12);
+            compareBallots = 0;
+        }
         if (command.hasBeen(Truncated) || compareBallots > 0)
         {
             AcceptOutcome outcome = !command.hasBeen(Truncated)
@@ -280,12 +286,24 @@ public class Commands
         int compareStatus = status.compareTo(PreCommitted);
         if (compareStatus >= 0 && (compareStatus > 0 || isNotAccept))
         {
-            logger.trace("{}: skipping accept/notaccept - already committed/invalidated ({})", command.txnId(), status);
-            return AcceptOutcome.Redundant;
+            if (compareStatus == 0 && isNotAccept && Faults.notAcceptPrecommitted)
+            {
+                Faults.activated(Faults.Fault.NOT_ACCEPT_PRECOMMITTED);
+            }
+            else
+            {
+                logger.trace("{}: skipping accept/notaccept - already committed/invalidated ({})", command.txnId(), status);
+                return AcceptOutcome.Redundant;
+            }
         }
 
         Ballot promised = command.promised();
         int comparePromised = command.promised().compareTo(ballot);
+        if (!isNotAccept && Faults.h2_02 && comparePromised > 0 && command.acceptedOrCommitted().compareTo(ballot) <= 0)
+        {
+            Faults.activated(Faults.Fault.H2_02);
+            comparePromised = command.acceptedOrCommitted().compareTo(ballot);
+        }
         if (comparePromised > 0 || (comparePromised == 0 && compareStatus == 0 && command.acceptedOrCommitted().compareTo(ballot) == 0))
         {
             if (logger.isTraceEnabled())
@@ -359,8 +377,16 @@ public class Commands
         final Command command = safeCommand.current();
         if (kind == StableFastPath && !command.promised().equals(Ballot.ZERO))
         {
-            safeStore.agent().replicaEvents().onRejectCommitOrStable(safeStore, newSaveStatus, command, CommitOutcome.Rejected);
-            return CommitOutcome.Rejected;
+            safeStore.agent().branchEvents().on(BranchEventListener.Branch.STABLE_FAST_PATH_AFTER_PROMISE, txnId);
+            if (Faults.stableFastPathIgnorePromised)
+            {
+                Faults.activated(Faults.Fault.STABLE_FAST_PATH_IGNORE_PROMISED);
+            }
+            else
+            {
+                safeStore.agent().replicaEvents().onRejectCommitOrStable(safeStore, newSaveStatus, command, CommitOutcome.Rejected);
+                return CommitOutcome.Rejected;
+            }
         }
 
         SaveStatus curStatus = command.saveStatus();
@@ -954,7 +980,7 @@ public class Commands
                 {
                     if (!fastWritesMayBypassSafeStore())
                         replicaExecuteSlowApply(unsafeStore, ballot, txnId, route, txn, data, applyAt, stamp);
-                    else if (data != null && !data.validateReply(txnId, applyAt, applyAt.uniqueHlc()))
+                    else if (!Faults.replicaExecution && data != null && !data.validateReply(txnId, applyAt, applyAt.uniqueHlc()))
                         notifyAfterFailedFastApply(unsafeStore, txnId);
                     else if (stamp == unsafeStore.node.currentStamp() || unsafeStore.unsafeGetSafeToRead().lowerEntry(applyAt).getValue().containsAll(executes))
                         replicaExecuteFastApply(unsafeStore, ballot, txnId, route, txn, data, applyAt, executes);
@@ -1983,7 +2009,12 @@ public class Commands
         }
 
         if (executeAt != null && expectKnown.is(DepsKnown) && haveKnown.compareTo(DepsFromCoordinator) > 0 && executeAt.equals(cur.txnId()) && !cur.acceptedOrCommitted().equals(Ballot.ZERO))
-            return UPDATE_TXN_AND_DEPS_INTERSECT_STABLE;
+        {
+            if (Faults.stableFastPathIgnorePromised)
+                Faults.activated(Faults.Fault.STABLE_FAST_PATH_IGNORE_PROMISED);
+            else
+                return UPDATE_TXN_AND_DEPS_INTERSECT_STABLE;
+        }
 
         return UPDATE_TXN_AND_DEPS;
     }

@@ -368,7 +368,11 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
                 // executeAt is decided so this is not a vote, and we may define the command at our promise
                 Command precommitted = safeCommand.current();
                 if (precommitted.executeAt() != null)
+                {
                     defineAt = precommitted.promised();
+                    if (!defineAt.equals(Ballot.ZERO) && ProtocolModifiers.Faults.activatedIf(ProtocolModifiers.Faults.propagateDefinesAtZeroBallot, ProtocolModifiers.Faults.Fault.PROPAGATE_DEFINES_AT_ZERO_BALLOT))
+                        defineAt = Ballot.ZERO;
+                }
 
             case PreAccepted:
                 // only define if we coordinate the transaction
@@ -572,7 +576,10 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
             case InsufficientEpochs:
             case Rejected:
                 if (ProtocolModifiers.Faults.propagateThrowsOnRetryableCommit)
+                {
+                    ProtocolModifiers.Faults.activated(ProtocolModifiers.Faults.Fault.PROPAGATE_THROWS_ON_RETRYABLE_COMMIT);
                     throw illegalState("Unknown outcome: " + outcome);
+                }
                 // retryable nacks, as Commit reports them
                 return false;
             case Insufficient: throw illegalState("Should have enough information");

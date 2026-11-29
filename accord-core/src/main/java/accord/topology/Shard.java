@@ -152,6 +152,20 @@ public class Shard
 
     public int fastQuorumSize(FastPath fastPath)
     {
+        if (accord.api.ProtocolModifiers.Faults.h2_07)
+        {
+            int size = fastQuorumSize0(fastPath);
+            int d = fastPath == FastPath.Unoptimised ? 1 : fastPath == FastPath.PrivilegedCoordinatorWithoutDeps ? 0 : -1;
+            int alt = Math.max((d + fastPathElectorateSize + rf - recoveryQuorumSize) / 2, (rf / 2) + 1);
+            if (alt != size)
+                accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_07);
+            return alt;
+        }
+        return fastQuorumSize0(fastPath);
+    }
+
+    private int fastQuorumSize0(FastPath fastPath)
+    {
         switch (fastPath)
         {
             default: throw new UnhandledEnum(fastPath);

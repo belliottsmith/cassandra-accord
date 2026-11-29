@@ -42,6 +42,8 @@ public class LocalDelivery<R extends Reply> implements ReplyContext
     // TODO (desired): refactor expiration passing, so we don't need to stash here
     final Node node;
     final Callback<R> callback;
+    /** the request delivered (once {@link #deliver} is invoked), for {@link accord.api.ReplicaEventListener#onLocalReply} */
+    private Request request;
     private long expiresAtMicros;
     private volatile RegisteredTimeout timeout;
 
@@ -66,6 +68,8 @@ public class LocalDelivery<R extends Reply> implements ReplyContext
         RegisteredTimeout timeout = slowOrExpiryTimeout(slowAtMicros);
         if (!timeoutUpdater.compareAndSet(this, null, timeout))
             timeout.cancel();
+        this.request = request;
+        node.agent().replicaEvents().onLocalRequest(node, request);
         return request.process(node, node.id(), this);
     }
 
@@ -74,24 +78,55 @@ public class LocalDelivery<R extends Reply> implements ReplyContext
         if (slowAtMicros <= 0 || slowAtMicros >= expiresAtMicros)
             return expiresTimeout();
 
-        return node.timeouts().registerAt(new Timeouts.Timeout()
-        {
-            @Override public void timeout() { onSlow(); }
-            @Override public int stripe() { return (int)expiresAtMicros; }
-        }, slowAtMicros, MICROSECONDS);
+        return node.timeouts().registerAt(new LocalTimeout(true), slowAtMicros, MICROSECONDS);
     }
 
     private RegisteredTimeout expiresTimeout()
     {
-        return node.timeouts().registerAt(new Timeouts.Timeout()
+        return node.timeouts().registerAt(new LocalTimeout(false), expiresAtMicros, MICROSECONDS);
+    }
+
+    /**
+     * The timeout registered for a local delivery: either reporting the delivery slow to its callback (after which
+     * an expiry timeout is registered), or expiring it (reporting failure to its callback)
+     */
+    public class LocalTimeout implements Timeouts.Timeout
+    {
+        final boolean isSlow;
+
+        private LocalTimeout(boolean isSlow)
         {
-            @Override public void timeout()
-            {
-                if (clearTimeout() != CLEARED_TIMEOUT)
-                    callback.onFailure(node.id(), null);
-            }
-            @Override public int stripe() { return (int)expiresAtMicros; }
-        }, expiresAtMicros, MICROSECONDS);
+            this.isSlow = isSlow;
+        }
+
+        @Override
+        public void timeout()
+        {
+            if (isSlow) onSlow();
+            else if (clearTimeout() != CLEARED_TIMEOUT) callback.onFailure(node.id(), null);
+        }
+
+        @Override
+        public int stripe()
+        {
+            return (int)expiresAtMicros;
+        }
+
+        /**
+         * @return true if this timeout reports the delivery slow, false if it expires it
+         */
+        public boolean isSlow()
+        {
+            return isSlow;
+        }
+
+        /**
+         * @return the callback of the local delivery (for testing)
+         */
+        public Callback<R> callback()
+        {
+            return callback;
+        }
     }
 
     private void onSlow()
@@ -108,7 +143,10 @@ public class LocalDelivery<R extends Reply> implements ReplyContext
     private void onSuccess(R reply)
     {
         // TODO (desired): we can in theory race with a slow or expiry timeout here
-        if (reply.isFinal() ? cancelTimeout() : timeout != CLEARED_TIMEOUT)
+        boolean deliver = reply.isFinal() ? cancelTimeout() : timeout != CLEARED_TIMEOUT;
+        if (request != null)
+            node.agent().replicaEvents().onLocalReply(node, request, reply, deliver);
+        if (deliver)
             callback.onSuccess(node.id(), reply);
     }
 

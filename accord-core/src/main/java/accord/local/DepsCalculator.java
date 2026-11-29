@@ -240,6 +240,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
     private RangeDeps redundant;
     private long sumUnappliedAge, maxUnappliedAge;
     private int unappliedCount;
+    private int unappliedNotStableCount;
     private long maxAppliedHlc;
     private MinDependencyCalculator minDepCalc;
 
@@ -268,6 +269,8 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
         if (status.compareTo(APPLIED) < 0)
         {
             unappliedCount += 1;
+            if (status.compareTo(SummaryStatus.STABLE) < 0)
+                unappliedNotStableCount += 1;
             long age = Math.max(0, executeAt.hlc() - depId.hlc());
             sumUnappliedAge += age;
             if (age > maxUnappliedAge)
@@ -285,7 +288,13 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
     public final ExecuteFlags executeFlags()
     {
         ExecuteFlags flags = ExecuteFlags.none();
-        if (unappliedCount == 0)
+        int count = unappliedCount;
+        if (accord.api.ProtocolModifiers.Faults.h2_21 && count > 0 && unappliedNotStableCount == 0)
+        {
+            accord.api.ProtocolModifiers.Faults.activated(accord.api.ProtocolModifiers.Faults.Fault.H2_21);
+            count = 0;
+        }
+        if (count == 0)
         {
             flags = flags.with(READY_TO_EXECUTE);
             // we don't know whether hlc is unique unless dependencies have applied

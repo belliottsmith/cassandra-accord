@@ -25,7 +25,6 @@ import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -33,6 +32,7 @@ import java.util.function.Function;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
+import com.google.common.annotations.VisibleForTesting;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -579,7 +579,7 @@ public class DefaultProgressLog implements ProgressLog, Consumer<SafeCommandStor
         if (stopped || processing)
             return;
 
-        long nowMicros = node.recentElapsed(TimeUnit.MICROSECONDS) + RUN_AHEAD_MICROS;
+        long nowMicros = nowMicros() + RUN_AHEAD_MICROS;
         processing = true;
         try
         {
@@ -1010,7 +1010,51 @@ public class DefaultProgressLog implements ProgressLog, Consumer<SafeCommandStor
         if (stopped)
             return;
 
-        maybeNotify(node.recentElapsed(MICROSECONDS));
+        maybeNotify(nowMicros());
+    }
+
+    /**
+     * The clock against which timers are scheduled and expired. Overridable for testing, so that a simulation
+     * may decide explicitly when timers fire (see {@link #unsafeRunNow}).
+     */
+    protected long nowMicros()
+    {
+        return node.recentElapsed(MICROSECONDS);
+    }
+
+    /**
+     * Testing only: expire any timer for {@code txnId} immediately, and process it
+     * @return true if there was a timer to expire
+     */
+    @VisibleForTesting
+    public boolean unsafeRunNow(SafeCommandStore safeStore, TxnId txnId)
+    {
+        TxnState state = get(txnId);
+        if (state == null || !state.isScheduled())
+            return false;
+
+        return unsafeRunNow(safeStore, txnId, state.scheduledTimer());
+    }
+
+    @VisibleForTesting
+    public boolean unsafeRunNow(SafeCommandStore safeStore, TxnId txnId, TxnStateKind kind)
+    {
+        TxnState state = get(txnId);
+        if (state == null || !state.isScheduled())
+            return false;
+
+        if (state.scheduledTimer() != kind)
+        {
+            if (state.pendingTimer() != kind)
+                return false;
+            long otherDeadline = state.scheduledTimerDeadline();
+            long now = nowMicros();
+            state.setScheduledTimer(kind);
+            state.setPendingTimerDelay(com.google.common.primitives.Ints.saturatedCast(Math.max(1, otherDeadline - now)));
+        }
+        timers.update(nowMicros(), state);
+        accept(safeStore);
+        return true;
     }
 
     private void maybeNotify(long nowMicros)

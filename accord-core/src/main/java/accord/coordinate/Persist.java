@@ -24,6 +24,7 @@ import java.util.function.Predicate;
 
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.Result.PersistableResult;
 import accord.api.TopologySorter.NodeStatus;
 import accord.coordinate.ExecuteFlag.CoordinationFlags;
@@ -127,11 +128,12 @@ public abstract class Persist extends AbstractCoordination<FullRoute<?>, Void, A
 
             case InsufficientEpochs:
                 Invariants.requireArgument(txnId.isSyncPoint());
+                node.agent().branchEvents().on(Branch.PERSIST_INSUFFICIENT_EPOCHS, txnId);
                 Topologies topologies = tracker.topologies();
                 try { topologies = node.topology().active().preciseEpochs(scope, reply.minEpoch(), tracker.topologies().currentEpoch(), ALL); }
                 catch (TopologyException e) { node.agent().onException(e); }
                 Apply maximal = factory.create(Maximal, from, topologies, txnId, ballot, sendTo, txn, executeAt, stableDeps, writes, result, scope, flags.get(from));
-                if (Faults.persistInsufficientEpochsIsFinal) node.send(from, maximal, tracing);
+                if (Faults.activatedIf(Faults.persistInsufficientEpochsIsFinal, Faults.Fault.PERSIST_INSUFFICIENT_EPOCHS_IS_FINAL)) node.send(from, maximal, tracing);
                 else resend(from, maximal);
                 break;
         }

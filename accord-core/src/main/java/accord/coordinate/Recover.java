@@ -26,6 +26,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.ExclusiveAsyncExecutor;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
@@ -70,6 +71,7 @@ import accord.utils.UnhandledEnum;
 import accord.utils.async.AsyncChain;
 import accord.utils.async.AsyncChains;
 
+import static accord.api.ProtocolModifiers.Faults;
 import static accord.api.ProtocolModifiers.QuorumEpochIntersections;
 import static accord.api.ProtocolModifiers.recoverPartialAcceptPhaseIfNoFastPath;
 import static accord.coordinate.CoordinationAdapter.Factory.Kind.Recovery;
@@ -82,6 +84,7 @@ import static accord.coordinate.tracking.RequestStatus.Failed;
 import static accord.coordinate.tracking.RequestStatus.Success;
 import static accord.messages.Accept.Kind.SLOW;
 import static accord.messages.Await.Until.CommittedOrNotFastPathCommit;
+import static accord.messages.Await.Until.HasCommittedDeps;
 import static accord.messages.Await.Until.HasDecidedExecuteAt;
 import static accord.messages.Await.Until.HasStableDeps;
 import static accord.messages.BeginRecovery.RecoverOk.maxAccepted;
@@ -112,6 +115,11 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
 
         public InferredFastPath merge(InferredFastPath that)
         {
+            if (Faults.h2_06 && this != that)
+            {
+                Faults.activated(Faults.Fault.H2_06);
+                return compareTo(that) <= 0 ? this : that;
+            }
             return compareTo(that) >= 0 ? this : that;
         }
     }
@@ -204,6 +212,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
     {
         super.start();
         node.agent().coordinatorEvents().onRecoveryStarted(txnId, ballot);
+        node.agent().branchEvents().on(Branch.RECOVERY_STARTED, txnId);
         contact((to, nodeStatus) -> nodeStatus.isUnableToCalculateDeps() ? null : new BeginRecovery(to, tracker.topologies(), txnId, committedExecuteAt, flags, txn, scope, ballot));
     }
 
@@ -247,6 +256,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
         return (success, failure) -> {
             callback.accept(success, failure);
             node.agent().coordinatorEvents().onRecoveryStopped(node, txnId, ballot, null, failure);
+            node.agent().branchEvents().on(Branch.RECOVERY_STOPPED, txnId);
         };
     }
 
@@ -263,6 +273,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
             {
                 callback.accept(ProgressToken.APPLIED, null);
                 node.agent().coordinatorEvents().onRecoveryStopped(node, txnId, ballot, success, failure);
+                node.agent().branchEvents().on(Branch.RECOVERY_STOPPED, txnId);
             }
             else if (failure instanceof Redundant)
             {
@@ -275,6 +286,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
             {
                 callback.accept(null, Rethrowable.rethrowable(failure));
                 node.agent().coordinatorEvents().onRecoveryStopped(node, txnId, ballot, success, failure);
+                node.agent().branchEvents().on(Branch.RECOVERY_STOPPED, txnId);
             }
         };
     }
@@ -298,7 +310,10 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 Invariants.require(acceptOrCommitNotTruncated.status.compareTo(Status.PreCommitted) < 0 || executeAt.equals(committedExecuteAt));
                 // if we know from a prior Accept attempt that this is committed we can go straight to the commit phase
                 if (tmp == AcceptedMedium || tmp == AcceptedSlow)
+                {
+                    node.agent().branchEvents().on(Branch.RECOVER_FOUND_ACCEPTED_KNOWN_COMMITTED, txnId);
                     tmp = Status.Committed;
+                }
             }
             status = tmp;
         }
@@ -308,6 +323,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 case Truncated: throw illegalState("Truncate should be filtered");
                 case Invalidated:
                 {
+                    node.agent().branchEvents().on(Branch.RECOVER_FOUND_INVALIDATED, txnId);
                     if (tracing != null)
                         tracing.trace(null, "found Invalidated: committing to all shards.");
 
@@ -317,6 +333,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
 
                 case AcceptedInvalidate:
                 {
+                    node.agent().branchEvents().on(Branch.RECOVER_FOUND_ACCEPTED_INVALIDATE, txnId);
                     if (tracing != null)
                         tracing.trace(null, "found AcceptedInvalidate: continuing Invalidate.");
 
@@ -341,6 +358,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                     case AcceptedSlow:
                         if (!await.isEmpty())
                         {
+                            node.agent().branchEvents().on(Branch.RECOVER_FOUND_ACCEPTED_INCOMPLETE_INVALIDATE, txnId);
                             finishAndInvalidate(oks);
                             return;
                         }
@@ -355,6 +373,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                     case Applied:
                     case PreApplied:
                     {
+                        node.agent().branchEvents().on(Branch.RECOVER_FOUND_APPLIED, txnId);
                         if (tracing != null)
                             tracing.trace(null, "found Applied; persisting.");
 
@@ -366,6 +385,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
 
                     case Stable:
                     {
+                        node.agent().branchEvents().on(Branch.RECOVER_FOUND_STABLE, txnId);
                         if (tracing != null)
                             tracing.trace(null, "found Stable; executing.");
 
@@ -378,6 +398,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                     case PreCommitted:
                     case Committed:
                     {
+                        node.agent().branchEvents().on(Branch.RECOVER_FOUND_COMMITTED, txnId);
                         if (tracing != null)
                             tracing.trace(null, "found Committed; stabilising.");
 
@@ -390,6 +411,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                     case AcceptedSlow:
                     case AcceptedMedium:
                     {
+                        node.agent().branchEvents().on(Branch.RECOVER_FOUND_ACCEPTED, txnId);
                         if (tracing != null)
                             tracing.trace(null, "found Accepted; re-proposing.");
 
@@ -397,6 +419,17 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                         // TODO (desired): if we didn't find Accepted in *every* shard, consider invalidating for consistency of behaviour
                         //     however, note that we may have taken the fast path and recovered, so we can only do this if acceptedOrCommitted=Ballot.ZERO
                         //     (otherwise recovery was attempted and did not invalidate, so it must have determined it needed to complete)
+                        if (Faults.h2_19 && status == AcceptedSlow && executeAt.compareTo(txnId) > 0 && hasMatchingAcceptedSlow(okList, acceptOrCommitNotTruncated))
+                        {
+                            Faults.activated(Faults.Fault.H2_19);
+                            Deps proposeDeps;
+                            try { proposeDeps = merge.mergeProposal(); }
+                            catch (Throwable t) { callback.accept(null, t); return; }
+                            node.withEpochAtLeast(executeAt.epoch(), executor, callback, () -> {
+                                adapter.stabilise(node, executor, tracker.topologies(), scope, ballot, txnId, txn, executeAt, proposeDeps, callback);
+                            });
+                            return;
+                        }
                         propose(SLOW, acceptOrCommitNotTruncated.executeAt, merge, callback);
                     }
                 }
@@ -419,6 +452,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 }
                 if (allShardsTruncated)
                 {
+                    node.agent().branchEvents().on(Branch.RECOVER_ALL_TRUNCATED, txnId);
                     if (tracing != null)
                         tracing.trace(null, "found all shards truncated; terminating.");
                     // TODO (required, correctness): this is not a safe inference in the case of an ErasedOrInvalidOrVestigial response.
@@ -441,15 +475,35 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
         Participants<?> extraCoordVotes = extraCoordinatorVotes(txnId, coordinatorInRecoveryQuorum, okList);
         // a later privileged coordinator that did not witness us implies a reject only if it is a fast path elector in our epoch
         Deps supersedingCoordRejects = Deps.merge(okList, okList.size(), List::get, ok -> ok.supersedingCoordRejects);
-        Predicate<Shard> extraRejects = shard -> supersedingCoordRejects.intersecting(scope, id -> !oks.containsKey(id.node) && (Faults.recoverRejectsForNonElector || shard.isInFastPath(id.node)))
-                                                                        .intersects(shard.range);
+        Predicate<Shard> extraRejects = shard -> {
+            boolean normal = supersedingCoordRejects.intersecting(scope, id -> !oks.containsKey(id.node) && isFastPathElector(shard, id))
+                                                    .intersects(shard.range);
+            if (!normal && Faults.h2_14
+                && supersedingCoordRejects.intersecting(scope, id -> isFastPathElector(shard, id)).intersects(shard.range))
+            {
+                Faults.activated(Faults.Fault.H2_14);
+                return true;
+            }
+            return normal;
+        };
         InferredFastPath fastPath;
-        if (txnId.hasPrivilegedCoordinator() && coordinatorInRecoveryQuorum) fastPath = Reject;
+        if (txnId.hasPrivilegedCoordinator() && coordinatorInRecoveryQuorum)
+        {
+            fastPath = Reject;
+            node.agent().branchEvents().on(Branch.RECOVER_REJECT_COORDINATOR_IN_QUORUM, txnId);
+        }
         else if (txnId.isSyncPoint()) fastPath = Reject;
-        else fastPath = merge(
-                supersedingRejects(okList) ? Reject : Unknown,
+        else
+        {
+            boolean supersedingRejects = supersedingRejects(okList);
+            fastPath = merge(
+                supersedingRejects ? Reject : Unknown,
                 tracker.inferFastPathDecision(txnId, extraCoordVotes, extraRejects)
             );
+            if (supersedingRejects) node.agent().branchEvents().on(Branch.RECOVER_REJECT_SUPERSEDING, txnId);
+            else if (fastPath == Reject) node.agent().branchEvents().on(Branch.RECOVER_REJECT_INFERRED, txnId);
+            else if (fastPath == InferredFastPath.Accept) node.agent().branchEvents().on(Branch.RECOVER_INFERRED_FAST_PATH, txnId);
+        }
 
         switch (fastPath)
         {
@@ -462,11 +516,6 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 return;
             }
             case Accept:
-            {
-                // we still have to wait for earlier transactions to decide themselves so we don't accidentally include
-                // a non-fastpath transaction in our dependencies and permit it to conclude it is safe to execute.
-                // So, we fall-through to Unknown condition - though we don't in principle need to wait for any future transactions
-            }
             case Unknown:
             {
                 // should all be PreAccept
@@ -475,15 +524,25 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 simpleWait = simpleWait.without(simpleNoWait);
                 Deps laterWitnessedCoordRejects = Deps.merge(oks, oks.domainSize(), (map, i) -> selectCoordinatorReplies(map.getKey(i), map.getValue(i)), Function.identity());
 
+                if (fastPath == InferredFastPath.Accept && Faults.recoverAcceptSkipWait)
+                {
+                    if (!simpleWait.isEmpty() || !laterWitnessedCoordRejects.isEmpty())
+                        Faults.activated(Faults.Fault.RECOVER_ACCEPT_SKIP_WAIT);
+                    propose(SLOW, txnId, okList);
+                    return;
+                }
+
                 if (!simpleWait.isEmpty() || !laterWitnessedCoordRejects.isEmpty())
                 {
+                    if (!simpleWait.isEmpty()) node.agent().branchEvents().on(Branch.RECOVER_AWAIT_SIMPLE, txnId);
+                    if (!laterWitnessedCoordRejects.isEmpty()) node.agent().branchEvents().on(Branch.RECOVER_AWAIT_COORD_REJECTS, txnId);
                     // If there exist commands that were proposed a later execution time than us that have not witnessed us,
                     // we have to be certain these commands have not successfully committed without witnessing us (thereby
                     // ruling out a fast path decision for us and changing our recovery decision).
                     // So, we wait for these commands to commit and recompute supersedingRejects for them.
                     // TODO (required): we diverge from the paper by preferring phase over ballot, so that we do not move phase backwards;
                     //  Fedor points out we should therefore wait for Stable rather than Committed deps here (TBC by Lean)
-                    awaitToFinish(AsyncChains.reduce(awaitSimple(node, simpleWait, HasStableDeps),
+                    awaitToFinish(AsyncChains.reduce(awaitSimple(node, simpleWait, Faults.recoverAwaitCommittedDeps ? HasCommittedDeps : HasStableDeps),
                                                      awaitSupersedingCoord(node, laterWitnessedCoordRejects, CommittedOrNotFastPathCommit, extraCoordVotes),
                                                      InferredFastPath::merge)
                                              .invokeIfSuccess((inferred) -> {
@@ -492,6 +551,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                                                      default: throw new UnhandledEnum(inferred);
                                                      case Accept:
                                                      {
+                                                         node.agent().branchEvents().on(Branch.RECOVER_AWAITED_ACCEPT, txnId);
                                                          if (tracing != null)
                                                              tracing.trace(null, "found accepted fast path; proposing.");
                                                          propose(SLOW, txnId, okList);
@@ -499,6 +559,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                                                      }
                                                      case Unknown:
                                                      {
+                                                         node.agent().branchEvents().on(Branch.RECOVER_AWAITED_UNKNOWN_RETRY, txnId);
                                                          if (tracing != null)
                                                              tracing.trace(null, "found unknown fast path decision; retrying.");
                                                          retry(committedExecuteAt, finishAndUnwrapCallback());
@@ -506,6 +567,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                                                      }
                                                      case Reject:
                                                      {
+                                                         node.agent().branchEvents().on(Branch.RECOVER_AWAITED_REJECT, txnId);
                                                          if (tracing != null)
                                                              tracing.trace(null, "found fast path rejection; invoking Invalidate.");
 
@@ -517,6 +579,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 }
                 else
                 {
+                    node.agent().branchEvents().on(Branch.RECOVER_PROPOSE_TXNID, txnId);
                     if (tracing != null)
                         tracing.trace(null, "found unknown fast path decision, but no preceding or superseding transactions awaiting decisions; proposing.");
                     propose(SLOW, txnId, okList);
@@ -530,13 +593,40 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
         return LatestDeps.merge(nullableRecoverOkList, ok -> ok == null ? null : ok.deps);
     }
 
+    private boolean hasMatchingAcceptedSlow(List<RecoverOk> okList, RecoverOk target)
+    {
+        int count = 0;
+        for (RecoverOk ok : okList)
+        {
+            if (ok != null && ok.status == AcceptedSlow && target.executeAt.equals(ok.executeAt) && target.accepted.equals(ok.accepted))
+                ++count;
+        }
+        return count >= tracker.topologies().current().get(0).slowQuorumSize;
+    }
+
     private void awaitPartialSimple(List<RecoverOk> nullableRecoverOkList, Participants<?> participants, Runnable whenReady)
     {
         Deps earlierWait = Deps.merge(nullableRecoverOkList, nullableRecoverOkList.size(), List::get, ok -> ok.simpleWait);
         Deps earlierNoWait = Deps.merge(nullableRecoverOkList, nullableRecoverOkList.size(), List::get, ok -> ok.simpleNoWait);
         earlierWait = earlierWait.without(earlierNoWait);
         earlierWait = earlierWait.intersecting(participants);
+        if (Faults.h2_11 && !earlierWait.isEmpty())
+        {
+            Faults.activated(Faults.Fault.H2_11);
+            earlierWait = Deps.NONE;
+        }
         awaitToFinish(awaitSimple(node, earlierWait, HasDecidedExecuteAt).invokeIfSuccess(whenReady));
+    }
+
+    private boolean isFastPathElector(Shard shard, TxnId id)
+    {
+        if (shard.isInFastPath(id.node))
+            return true;
+        node.agent().branchEvents().on(Branch.RECOVER_COORD_REJECT_NOT_ELECTOR, txnId);
+        if (!Faults.recoverRejectsForNonElector)
+            return false;
+        Faults.activated(Faults.Fault.RECOVER_REJECTS_FOR_NON_ELECTOR);
+        return true;
     }
 
     private static boolean supersedingRejects(List<RecoverOk> oks)
@@ -649,6 +739,8 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
 
     private void retry(Timestamp executeAt, BiConsumer<? super Outcome, Throwable> callback)
     {
+        // this attempt stops here, and the retry (a new Recover) reports its own start: keep the lifecycle events paired
+        node.agent().branchEvents().on(Branch.RECOVERY_STOPPED, txnId);
         Ballot ballot = node.uniqueTimestamp(Ballot::fromValues);
         Recover.recover(node, tracker.topologies(), ballot, txnId, txn, scope, executeAt, isFastPathDecided(flags), reportTo, callback);
     }
@@ -728,6 +820,12 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
 
         if (reliesOnAwaitIdCoordVote.isEmpty())
             return AsyncChains.success(InferredFastPath.Accept);
+        node.agent().branchEvents().on(Branch.RECOVER_RELIES_ON_COORD_VOTE, txnId);
+        if (Faults.h2_15)
+        {
+            Faults.activated(Faults.Fault.H2_15);
+            return AsyncChains.success(InferredFastPath.Accept);
+        }
 
         long requireEpoch = waitOn.maxTxnId(txnId).epoch();
         return node.withEpochExact(requireEpoch, executor, () -> {

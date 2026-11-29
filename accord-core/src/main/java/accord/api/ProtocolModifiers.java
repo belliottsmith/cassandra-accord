@@ -18,7 +18,9 @@
 
 package accord.api;
 
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -232,7 +234,7 @@ public class ProtocolModifiers
         {
             Invariants.require(dataStoreDetectsFutureReads || (fastWriteExecution != MAY_BYPASS_SAFESTORE && fastReadExecution != MAY_BYPASS_SAFESTORE), "MAY_BYPASS_SAFESTORE is only permitted when dataStoreDetectsFutureReads");
             Invariants.require(permitCoordinatorLocalExecution || (!permittedFastPaths.contains(PrivilegedCoordinatorWithDeps) && !permittedFastPaths.contains(PrivilegedCoordinatorWithoutDeps)), "Privileged coordinator optimisations require coordinator local execution");
-            Invariants.require(replicaExecution != ReplicaExecution.ALL || dataStoreDetectsFutureReads, "ReplicaExecution.ALL requires that the data store can detect future reads, as it does not validate the command state after a read, and so the read may race with its own write");
+            Invariants.require(Faults.replicaExecution || replicaExecution != ReplicaExecution.ALL || dataStoreDetectsFutureReads, "ReplicaExecution.ALL requires that the data store can detect future reads, as it does not validate the command state after a read, and so the read may race with its own write");
         }
     }
 
@@ -381,6 +383,16 @@ public class ProtocolModifiers
     }
 
     private static ReplicaExecution replicaExecution = Configure.replicaExecution;
+
+    /**
+     * @return a description of the modifiers that determine how transactions execute (e.g. for logging a test's configuration)
+     */
+    public static String describeExecution()
+    {
+        return "replicaExecution=" + replicaExecution + " coordinatorBacklogExecution=" + coordinatorBacklogExecution
+               + " fastReadExecution=" + fastReadExecution + " fastWriteExecution=" + fastWriteExecution
+               + " dataStoreDetectsFutureReads=" + dataStoreDetectsFutureReads;
+    }
     private static final Predicate<? super Txn> permitReplicaExecution = Configure.permitReplicaExecution;
 
     public static boolean mayExecuteAtReplica(TxnId txnId)
@@ -527,103 +539,326 @@ public class ProtocolModifiers
         public static final Include preacceptOrRecover, preacceptOrCommit;
     }
 
+    /**
+     * Deliberately (re)introduce known faults, so that we may validate our ability to detect them in testing.
+     * These are not final so that tests may switch them between runs in the same JVM (to avoid repeated JIT compilation).
+     */
     public static class Faults
     {
-        static class Spec
+        public enum Fault
         {
-            // note that {txn,syncPoint}DiscardPreAcceptDeps faults expect filterDuplicateDependenciesFromAcceptReply to be off
-            boolean txnInstability, txnDiscardPreAcceptDeps;
-            boolean syncPointInstability, syncPointDiscardPreAcceptDeps;
-
-            // the following reintroduce fixed bugs, to verify that a burn test detects them
-            // a re-Accept at a later executeAt without a status change does not raise maxConflicts
-            boolean reacceptKeepsMaxConflicts;
-            // recovery infers a fast path reject from a later privileged coordinator that is not a fast path elector in our epoch
-            boolean recoverRejectsForNonElector;
-            // recovery only waits on a later privileged coordinator's vote if the fast quorum includes every replica, not every elector
-            boolean recoverCoordVoteWaitUsesRf;
-            // LatestDeps keeps the left entry on a PreAccept-phase tie, so may drop DepsFromCoordinator depending on reply order
-            boolean latestDepsTieKeepsLeft;
-            // Invalidate requires a promise from every shard even when a shard is final only by virtue of a truncated decision
-            boolean invalidateRequiresPromises;
-            // max conflicts are merged using epoch-major Timestamp.max, so the highest hlc may be dropped
-            boolean maxConflictEpochMajorMerge;
-            // CoordinateMaxConflict does not query the quorums of a newer epoch reported by a replica
-            boolean maxConflictIgnoresNewerEpoch;
-            // Persist treats an InsufficientEpochs Apply reply as final and resends untracked, so stops accounting for the replica
-            boolean persistInsufficientEpochsIsFinal;
-            // TopologyManager drains retired pending epochs without checking PendingEpochs is non-empty
-            boolean retiredDrainIgnoresEmpty;
-            // CommandsForKey.hasUniqueHlcAndIsReadyToExecute never examines the newest byId entry
-            boolean readyToExecuteSkipsNewest;
-            // CommandsForKey.visit(startedBefore) omits visible loadingPruned entries not followed by a byId entry
-            boolean visitSkipsTrailingLoadingPruned;
-            // partial journal compaction may TRUNCATE (dropping the outcome) a record that full compaction would retain
-            boolean partialCleanupTruncates;
-            // Propagate throws on InsufficientEpochs or Rejected commit outcomes, rather than retrying
-            boolean propagateThrowsOnRetryableCommit;
-            // Node.nextTxnId(Txn, FastPath, MediumPath) grants a privileged coordinator fast path across multiple keys or local shards
-            boolean privilegedMultiShard;
-            // LatestDeps keeps only the coordinatedDeps of the entry that wins a reduction, dropping those of a DepsFromCoordinator entry
-            boolean latestDepsDropsCoordinatorDeps;
-            // BeginRecovery does not wait on an earlier, proposed but not stable, dependency that may execute after us
-            boolean recoverSkipsUnstableEarlierDep;
-
+            /** skip stabilising before execution */
+            TXN_INSTABILITY,
+            /** discard the PreAccept round's dependencies (expects filterDuplicateDependenciesFromAcceptReply to be off) */
+            TXN_DISCARD_PREACCEPT_DEPS,
+            SYNC_POINT_INSTABILITY,
+            /** discard the PreAccept round's dependencies (expects filterDuplicateDependenciesFromAcceptReply to be off) */
+            SYNC_POINT_DISCARD_PREACCEPT_DEPS,
             /**
-             * Enable the faults named (comma separated) in {@code accord.faults}
+             * The fast quorum medium path (see {@link #permitFastQuorumMediumPath}) skips Stabilise on Accept(SLOW)
+             * when a fast quorum of replicas accept, even though AcceptedSlow only records PreAccept deps (< txnId)
+             * and not AcceptOk deps in [txnId, executeAt), allowing a single replica that becomes Stable to report
+             * simpleNoWait for an earlier transaction while recovery of the slow-path transaction loses the later dep.
              */
-            Spec()
-            {
-                for (String name : System.getProperty("accord.faults", "").split(","))
-                {
-                    name = name.trim();
-                    if (name.isEmpty())
-                        continue;
+            FAST_QUORUM_MEDIUM_PATH,
+            /**
+             * The fast quorum medium path (see {@link #permitFastQuorumMediumPath}) uses the privileged coordinator fast
+             * quorum sizes, but does not implement the privileged coordinator optimisation for the Accept round, so may
+             * execute with an unsafely small quorum.
+             */
+            PRIVILEGED_FAST_QUORUM_MEDIUM_PATH,
+            /**
+             * When replying to BeginRecovery(txnId), the privileged coordinator of a later transaction testTxnId does
+             * not record its own coordinator deps, so fails to report testTxnId in supersedingCoordRejects (the WP set)
+             * when it did not vote for txnId's fast path.
+             */
+            PRIVILEGED_COORD_RECOVERY_WP,
+            /**
+             * In Recover, await Committed deps (HasCommittedDeps) rather than Stable deps (HasStableDeps) for simpleWait
+             * transactions (cf. ffb198436).
+             */
+            RECOVER_AWAIT_COMMITTED_DEPS,
+            /**
+             * In BeginRecovery.Visitor, add an earlier transaction with IS_PROPOSED_OR_STABLE_DEP to simpleNoWait even
+             * when its status is COMMITTED or ACCEPTED (rather than only when STABLE or APPLIED; cf. b86550c154).
+             */
+            BEGIN_RECOVERY_COMMITTED_NO_WAIT,
+            /**
+             * In Propose.mergeNewDeps, do not mark dependencies < txnId that were not in PreAccept deps as UNSTABLE
+             * when TrackStable is enabled (cf. d5ac6b6ab / 8229cbf26).
+             */
+            PROPOSE_NO_MARK_UNSTABLE,
+            /**
+             * In LatestDeps.Merge.forProposal, ignore coordinatedDeps for DepsFromCoordinator and use only replicas'
+             * locally computed deps (cf. d3c593558).
+             */
+            PRIVILEGED_RECOVERY_IGNORE_COORD_DEPS,
+            /**
+             * In Commands.commit / validate, do not reject StableFastPath when a recovery ballot has been promised,
+             * and do not intersect UNSTABLE flags from an accepted recovery proposal (cf. 62b6d6883).
+             */
+            STABLE_FAST_PATH_IGNORE_PROMISED,
+            /**
+             * In ExecuteTxn.onDone, send Stable messages on failure even when isPrivilegedVoteCommitting (i.e. when
+             * the privileged coordinator's own local fast-path commit failed; cf. 8229cbf26).
+             */
+            PRIVILEGED_COMMIT_FAILURE_SENDS_STABLE,
+            /**
+             * In BeginRecovery, do not wait for earlier PreAccepted/NotAccepted transactions when either transaction
+             * uses a privileged coordinator fast path (cf. cd7f49564 / f543f7dae).
+             */
+            PRIVILEGED_SKIP_EARLIER_WAIT,
+            /**
+             * In Recover, when inferFastPathDecision returns Accept, propose immediately without awaiting simpleWait
+             * (cf. 344c20b6d).
+             */
+            RECOVER_ACCEPT_SKIP_WAIT,
+            /**
+             * In Commands.maybeRejectAccept, allow NotAccept (AcceptedInvalidate) when already PreCommitted (cf. 154c05f50).
+             */
+            NOT_ACCEPT_PRECOMMITTED,
+            /**
+             * Permit privileged coordinator fast paths across multiple keys or shards without multi-shard coordinator
+             * optimisation (cf. fc4a76988, and Node.nextTxnId's multi key check).
+             */
+            PRIVILEGED_MULTI_SHARD,
+            /**
+             * Replica execution of all single-key writes without dataStoreDetectsFutureReads or blind-write ReadData
+             * handling (cf. fc4a76988).
+             */
+            REPLICA_EXECUTION,
 
-                    try { Spec.class.getDeclaredField(name).setBoolean(this, true); }
-                    catch (NoSuchFieldException | IllegalAccessException e) { throw new IllegalArgumentException("Unknown fault: " + name, e); }
-                }
-            }
+            // The following reintroduce bugs fixed alongside the directed burn test (see the field of the same name, in
+            // camel case, for each). Some concern topology changes, multiple epochs, pruning or journal compaction, which
+            // the directed burn test does not (yet) exercise.
+            REACCEPT_KEEPS_MAX_CONFLICTS,
+            RECOVER_REJECTS_FOR_NON_ELECTOR,
+            RECOVER_COORD_VOTE_WAIT_USES_RF,
+            LATEST_DEPS_TIE_KEEPS_LEFT,
+            INVALIDATE_REQUIRES_PROMISES,
+            MAX_CONFLICT_EPOCH_MAJOR_MERGE,
+            MAX_CONFLICT_IGNORES_NEWER_EPOCH,
+            PERSIST_INSUFFICIENT_EPOCHS_IS_FINAL,
+            RETIRED_DRAIN_IGNORES_EMPTY,
+            READY_TO_EXECUTE_SKIPS_NEWEST,
+            VISIT_SKIPS_TRAILING_LOADING_PRUNED,
+            PARTIAL_CLEANUP_TRUNCATES,
+            PROPAGATE_THROWS_ON_RETRYABLE_COMMIT,
+            LATEST_DEPS_DROPS_COORDINATOR_DEPS,
+            RECOVER_SKIPS_UNSTABLE_EARLIER_DEP,
+            REJECTED_IGNORED_WITHOUT_MEDIUM_PATH,
+            RECOVER_AWAIT_ACCEPTS_UNSTABLE_DEP,
+            PROPAGATE_DEFINES_AT_ZERO_BALLOT,
+
+            // held-out set 2 (FaultBench group HELDOUT2); deliberately undocumented here
+            H2_01, H2_02, H2_03, H2_04, H2_05, H2_06, H2_07, H2_08, H2_09, H2_10, H2_11, H2_12,
+            H2_13, H2_14, H2_15, H2_16, H2_17, H2_18, H2_19, H2_20, H2_21, H2_22, H2_23, H2_24
         }
 
+        /** for testing: the number of times each fault has (or may have) altered behaviour */
+        public static final long[] activations = new long[Fault.values().length];
+
+        /** for testing: notified of every activation (e.g. to record when in a run a fault was first activated) */
+        public static java.util.function.Consumer<Fault> onActivated;
+
+        public static void activated(Fault fault)
+        {
+            ++activations[fault.ordinal()];
+            java.util.function.Consumer<Fault> listener = onActivated;
+            if (listener != null)
+                listener.accept(fault);
+        }
+
+        /**
+         * @return {@code enabled}, counting an activation of {@code fault} if true
+         */
+        public static boolean activatedIf(boolean enabled, Fault fault)
+        {
+            if (enabled)
+                activated(fault);
+            return enabled;
+        }
+
+        /**
+         * Merge max conflicts with {@link Timestamp#mergeMax}, or (with {@link #maxConflictEpochMajorMerge}) with the
+         * epoch-major {@link Timestamp#max}, which may drop the highest hlc
+         */
+        public static Timestamp mergeMaxConflict(Timestamp a, Timestamp b)
+        {
+            Timestamp merged = Timestamp.mergeMax(a, b);
+            if (!maxConflictEpochMajorMerge)
+                return merged;
+            Timestamp faulty = Timestamp.max(a, b);
+            if (!faulty.equals(merged))
+                activated(Fault.MAX_CONFLICT_EPOCH_MAJOR_MERGE);
+            return faulty;
+        }
+
+        /** for testing: notified of the dependencies discarded by the discard pre-accept deps faults */
+        public static BiConsumer<TxnId, Deps> onDiscardedDeps;
+
+        /**
+         * for testing: notified when a max conflict query begins (returning a token, e.g. a snapshot of replicas'
+         * state) and when it decides its result, with the newest epoch any reply reported
+         */
+        public interface MaxConflictListener
+        {
+            Object onStart(accord.local.Node node, accord.primitives.Routables<?> scope, long epoch);
+            /** a reply counted towards the query's result (before it decides) */
+            default void onReply(Object token, accord.local.Node.Id from, Timestamp maxConflict) {}
+            void onResult(Object token, Timestamp result, long latestEpochReported);
+        }
+        public static MaxConflictListener onMaxConflict;
+
+        public static boolean txnInstability, txnDiscardPreAcceptDeps;
+        public static boolean syncPointInstability, syncPointDiscardPreAcceptDeps;
+        public static boolean fastQuorumMediumPath = true;
+        public static boolean privilegedFastQuorumMediumPath;
+        public static boolean privilegedCoordRecoveryWp;
+        public static boolean recoverAwaitCommittedDeps;
+        public static boolean beginRecoveryCommittedNoWait;
+        public static boolean proposeNoMarkUnstable;
+        public static boolean privilegedRecoveryIgnoreCoordDeps;
+        public static boolean stableFastPathIgnorePromised;
+        public static boolean privilegedCommitFailureSendsStable;
+        public static boolean privilegedSkipEarlierWait;
+        public static boolean recoverAcceptSkipWait;
+        public static boolean notAcceptPrecommitted;
+        public static boolean privilegedMultiShard;
+        public static boolean replicaExecution;
+
+        // the following reintroduce bugs fixed alongside the directed burn test
+        // a re-Accept at a later executeAt without a status change does not raise maxConflicts
+        public static boolean reacceptKeepsMaxConflicts;
+        // recovery infers a fast path reject from a later privileged coordinator that is not a fast path elector in our epoch
+        public static boolean recoverRejectsForNonElector;
+        // recovery only waits on a later privileged coordinator's vote if the fast quorum includes every replica, not every elector
+        public static boolean recoverCoordVoteWaitUsesRf;
+        // LatestDeps keeps the left entry on a PreAccept-phase tie, so may drop DepsFromCoordinator depending on reply order
+        public static boolean latestDepsTieKeepsLeft;
+        // Invalidate requires a promise from every shard even when a shard is final only by virtue of a truncated decision
+        public static boolean invalidateRequiresPromises;
+        // max conflicts are merged using epoch-major Timestamp.max, so the highest hlc may be dropped
+        public static boolean maxConflictEpochMajorMerge;
+        // CoordinateMaxConflict does not query the quorums of a newer epoch reported by a replica
+        public static boolean maxConflictIgnoresNewerEpoch;
+        // Persist treats an InsufficientEpochs Apply reply as final and resends untracked, so stops accounting for the replica
+        public static boolean persistInsufficientEpochsIsFinal;
+        // TopologyManager drains retired pending epochs without checking PendingEpochs is non-empty
+        public static boolean retiredDrainIgnoresEmpty;
+        // CommandsForKey.hasUniqueHlcAndIsReadyToExecute never examines the newest byId entry
+        public static boolean readyToExecuteSkipsNewest;
+        // CommandsForKey.visit(startedBefore) omits visible loadingPruned entries not followed by a byId entry
+        public static boolean visitSkipsTrailingLoadingPruned;
+        // partial journal compaction may TRUNCATE (dropping the outcome) a record that full compaction would retain
+        public static boolean partialCleanupTruncates;
+        // Propagate throws on InsufficientEpochs or Rejected commit outcomes, rather than retrying
+        public static boolean propagateThrowsOnRetryableCommit;
+        // LatestDeps keeps only the coordinatedDeps of the entry that wins a reduction, dropping those of a DepsFromCoordinator entry
+        public static boolean latestDepsDropsCoordinatorDeps;
+        // BeginRecovery does not wait on an earlier, proposed but not stable, dependency that may execute after us
+        public static boolean recoverSkipsUnstableEarlierDep;
+        // a NoMediumPath coordinator ignores a REJECTED vote when the tracker counts medium path votes, and so may
+        // commit a REJECTED-flagged executeAt on the slow path
+        public static boolean rejectedIgnoredWithoutMediumPath;
+        // RecoverAwait treats an UNSTABLE dependency (first found by the Accept round) as witnessing the recovering transaction
+        public static boolean recoverAwaitAcceptsUnstableDep;
+        // Propagate of a recovered (promised > ZERO) PreCommitted/Committed transaction defines it with a Ballot.ZERO
+        // preaccept, which the raised promise rejects, so the home store does not install the definition
+        public static boolean propagateDefinesAtZeroBallot;
+
+        // held-out set 2 (FaultBench group HELDOUT2); deliberately undocumented here
+        public static boolean h2_01, h2_02, h2_03, h2_04, h2_05, h2_06, h2_07, h2_08, h2_09, h2_10, h2_11, h2_12,
+                              h2_13, h2_14, h2_15, h2_16, h2_17, h2_18, h2_19, h2_20, h2_21, h2_22, h2_23, h2_24;
+
+        /*
+         * Enable the faults named (comma separated, by field name, e.g. -Daccord.faults=latestDepsTieKeepsLeft) in
+         * {@code accord.faults}. Declared after the fields, so that their initialisers do not overwrite these settings.
+         * Note that {@link #unsafeSet} overrides these.
+         */
         static
         {
-            Spec spec = new Spec();
-            txnInstability = spec.txnInstability;
-            txnDiscardPreAcceptDeps = spec.txnDiscardPreAcceptDeps;
-            syncPointInstability = spec.syncPointInstability;
-            syncPointDiscardPreAcceptDeps = spec.syncPointDiscardPreAcceptDeps;
-            reacceptKeepsMaxConflicts = spec.reacceptKeepsMaxConflicts;
-            recoverRejectsForNonElector = spec.recoverRejectsForNonElector;
-            recoverCoordVoteWaitUsesRf = spec.recoverCoordVoteWaitUsesRf;
-            latestDepsTieKeepsLeft = spec.latestDepsTieKeepsLeft;
-            invalidateRequiresPromises = spec.invalidateRequiresPromises;
-            maxConflictEpochMajorMerge = spec.maxConflictEpochMajorMerge;
-            maxConflictIgnoresNewerEpoch = spec.maxConflictIgnoresNewerEpoch;
-            persistInsufficientEpochsIsFinal = spec.persistInsufficientEpochsIsFinal;
-            retiredDrainIgnoresEmpty = spec.retiredDrainIgnoresEmpty;
-            readyToExecuteSkipsNewest = spec.readyToExecuteSkipsNewest;
-            visitSkipsTrailingLoadingPruned = spec.visitSkipsTrailingLoadingPruned;
-            partialCleanupTruncates = spec.partialCleanupTruncates;
-            propagateThrowsOnRetryableCommit = spec.propagateThrowsOnRetryableCommit;
-            privilegedMultiShard = spec.privilegedMultiShard;
-            latestDepsDropsCoordinatorDeps = spec.latestDepsDropsCoordinatorDeps;
-            recoverSkipsUnstableEarlierDep = spec.recoverSkipsUnstableEarlierDep;
-        }
+            for (String name : System.getProperty("accord.faults", "").split(","))
+            {
+                name = name.trim();
+                if (name.isEmpty())
+                    continue;
 
-        public static final boolean txnInstability, txnDiscardPreAcceptDeps;
-        public static final boolean syncPointInstability, syncPointDiscardPreAcceptDeps;
-        public static final boolean reacceptKeepsMaxConflicts, recoverRejectsForNonElector, recoverCoordVoteWaitUsesRf;
-        public static final boolean latestDepsTieKeepsLeft, invalidateRequiresPromises;
-        public static final boolean maxConflictEpochMajorMerge, maxConflictIgnoresNewerEpoch;
-        public static final boolean persistInsufficientEpochsIsFinal, retiredDrainIgnoresEmpty;
-        public static final boolean readyToExecuteSkipsNewest, visitSkipsTrailingLoadingPruned;
-        public static final boolean partialCleanupTruncates, propagateThrowsOnRetryableCommit, privilegedMultiShard;
-        public static final boolean latestDepsDropsCoordinatorDeps, recoverSkipsUnstableEarlierDep;
+                try { Faults.class.getField(name).setBoolean(null, true); }
+                catch (NoSuchFieldException | IllegalAccessException | IllegalArgumentException e) { throw new IllegalArgumentException("Unknown fault: " + name, e); }
+            }
+        }
 
         public static boolean discardPreAcceptDeps(TxnId txnId)
         {
             return (txnDiscardPreAcceptDeps | syncPointDiscardPreAcceptDeps)
                    && (txnId.isSyncPoint() ? syncPointDiscardPreAcceptDeps : txnDiscardPreAcceptDeps);
+        }
+
+        /**
+         * Testing only: enable exactly the specified faults
+         */
+        public static void unsafeSet(Set<Fault> faults)
+        {
+            txnInstability = faults.contains(Fault.TXN_INSTABILITY);
+            txnDiscardPreAcceptDeps = faults.contains(Fault.TXN_DISCARD_PREACCEPT_DEPS);
+            syncPointInstability = faults.contains(Fault.SYNC_POINT_INSTABILITY);
+            syncPointDiscardPreAcceptDeps = faults.contains(Fault.SYNC_POINT_DISCARD_PREACCEPT_DEPS);
+            fastQuorumMediumPath = faults.contains(Fault.FAST_QUORUM_MEDIUM_PATH) || faults.contains(Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH);
+            privilegedFastQuorumMediumPath = faults.contains(Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH);
+            privilegedCoordRecoveryWp = faults.contains(Fault.PRIVILEGED_COORD_RECOVERY_WP);
+            recoverAwaitCommittedDeps = faults.contains(Fault.RECOVER_AWAIT_COMMITTED_DEPS);
+            beginRecoveryCommittedNoWait = faults.contains(Fault.BEGIN_RECOVERY_COMMITTED_NO_WAIT);
+            proposeNoMarkUnstable = faults.contains(Fault.PROPOSE_NO_MARK_UNSTABLE);
+            privilegedRecoveryIgnoreCoordDeps = faults.contains(Fault.PRIVILEGED_RECOVERY_IGNORE_COORD_DEPS);
+            stableFastPathIgnorePromised = faults.contains(Fault.STABLE_FAST_PATH_IGNORE_PROMISED);
+            privilegedCommitFailureSendsStable = faults.contains(Fault.PRIVILEGED_COMMIT_FAILURE_SENDS_STABLE);
+            privilegedSkipEarlierWait = faults.contains(Fault.PRIVILEGED_SKIP_EARLIER_WAIT);
+            recoverAcceptSkipWait = faults.contains(Fault.RECOVER_ACCEPT_SKIP_WAIT);
+            notAcceptPrecommitted = faults.contains(Fault.NOT_ACCEPT_PRECOMMITTED);
+            privilegedMultiShard = faults.contains(Fault.PRIVILEGED_MULTI_SHARD);
+            replicaExecution = faults.contains(Fault.REPLICA_EXECUTION);
+            reacceptKeepsMaxConflicts = faults.contains(Fault.REACCEPT_KEEPS_MAX_CONFLICTS);
+            recoverRejectsForNonElector = faults.contains(Fault.RECOVER_REJECTS_FOR_NON_ELECTOR);
+            recoverCoordVoteWaitUsesRf = faults.contains(Fault.RECOVER_COORD_VOTE_WAIT_USES_RF);
+            latestDepsTieKeepsLeft = faults.contains(Fault.LATEST_DEPS_TIE_KEEPS_LEFT);
+            invalidateRequiresPromises = faults.contains(Fault.INVALIDATE_REQUIRES_PROMISES);
+            maxConflictEpochMajorMerge = faults.contains(Fault.MAX_CONFLICT_EPOCH_MAJOR_MERGE);
+            maxConflictIgnoresNewerEpoch = faults.contains(Fault.MAX_CONFLICT_IGNORES_NEWER_EPOCH);
+            persistInsufficientEpochsIsFinal = faults.contains(Fault.PERSIST_INSUFFICIENT_EPOCHS_IS_FINAL);
+            retiredDrainIgnoresEmpty = faults.contains(Fault.RETIRED_DRAIN_IGNORES_EMPTY);
+            readyToExecuteSkipsNewest = faults.contains(Fault.READY_TO_EXECUTE_SKIPS_NEWEST);
+            visitSkipsTrailingLoadingPruned = faults.contains(Fault.VISIT_SKIPS_TRAILING_LOADING_PRUNED);
+            partialCleanupTruncates = faults.contains(Fault.PARTIAL_CLEANUP_TRUNCATES);
+            propagateThrowsOnRetryableCommit = faults.contains(Fault.PROPAGATE_THROWS_ON_RETRYABLE_COMMIT);
+            latestDepsDropsCoordinatorDeps = faults.contains(Fault.LATEST_DEPS_DROPS_COORDINATOR_DEPS);
+            recoverSkipsUnstableEarlierDep = faults.contains(Fault.RECOVER_SKIPS_UNSTABLE_EARLIER_DEP);
+            rejectedIgnoredWithoutMediumPath = faults.contains(Fault.REJECTED_IGNORED_WITHOUT_MEDIUM_PATH);
+            recoverAwaitAcceptsUnstableDep = faults.contains(Fault.RECOVER_AWAIT_ACCEPTS_UNSTABLE_DEP);
+            propagateDefinesAtZeroBallot = faults.contains(Fault.PROPAGATE_DEFINES_AT_ZERO_BALLOT);
+            h2_01 = faults.contains(Fault.H2_01);
+            h2_02 = faults.contains(Fault.H2_02);
+            h2_03 = faults.contains(Fault.H2_03);
+            h2_04 = faults.contains(Fault.H2_04);
+            h2_05 = faults.contains(Fault.H2_05);
+            h2_06 = faults.contains(Fault.H2_06);
+            h2_07 = faults.contains(Fault.H2_07);
+            h2_08 = faults.contains(Fault.H2_08);
+            h2_09 = faults.contains(Fault.H2_09);
+            h2_10 = faults.contains(Fault.H2_10);
+            h2_11 = faults.contains(Fault.H2_11);
+            h2_12 = faults.contains(Fault.H2_12);
+            h2_13 = faults.contains(Fault.H2_13);
+            h2_14 = faults.contains(Fault.H2_14);
+            h2_15 = faults.contains(Fault.H2_15);
+            h2_16 = faults.contains(Fault.H2_16);
+            h2_17 = faults.contains(Fault.H2_17);
+            h2_18 = faults.contains(Fault.H2_18);
+            h2_19 = faults.contains(Fault.H2_19);
+            h2_20 = faults.contains(Fault.H2_20);
+            h2_21 = faults.contains(Fault.H2_21);
+            h2_22 = faults.contains(Fault.H2_22);
+            h2_23 = faults.contains(Fault.H2_23);
+            h2_24 = faults.contains(Fault.H2_24);
         }
     }}

@@ -22,6 +22,7 @@ import java.util.function.BiConsumer;
 
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener.Branch;
 import accord.api.ProtocolModifiers;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.RoutingKey;
@@ -49,6 +50,7 @@ import accord.primitives.Status;
 import accord.primitives.Timestamp;
 import accord.primitives.Txn;
 import accord.primitives.TxnId;
+import accord.primitives.TxnId.FastPath;
 import accord.topology.Topologies;
 import accord.utils.Invariants;
 import accord.utils.SortedListMap;
@@ -88,7 +90,9 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         this.deps = deps;
         this.executeAt = executeAt;
         // TODO (expected): fast quorum medium path requires its own coordinator optimisation implementation to use the smaller fast quorums
-        this.tracker = kind == SLOW && ProtocolModifiers.permitFastQuorumMediumPath() ? new FastPathTracker(topologies, Unoptimised) : new QuorumTracker(topologies);
+        this.tracker = kind == SLOW && ProtocolModifiers.permitFastQuorumMediumPath() && Faults.fastQuorumMediumPath
+                       ? new FastPathTracker(topologies, Faults.privilegedFastQuorumMediumPath ? txnId.fastPath() : Unoptimised)
+                       : new QuorumTracker(topologies);
         this.acceptFlags = AcceptFlags.encode(txnId, require != scope);
         Invariants.require(txnId.isSyncPoint() || deps.maxTxnId(txnId).compareTo(executeAt) <= 0,
                            "Attempted to propose %s with an earlier executeAt than a conflicting transaction it witnessed: %s vs executeAt: %s", txnId, deps, executeAt);
@@ -168,6 +172,15 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         Deps deps = mergeDeps(newDeps);
         if (kind == MEDIUM || tracker.hasFastPathAccepted())
         {
+            if (kind != MEDIUM)
+            {
+                if (Faults.privilegedFastQuorumMediumPath && txnId.fastPath() != FastPath.Unoptimised
+                    && !((FastPathTracker) tracker).hasFastPathAccepted(FastPath.Unoptimised))
+                    Faults.activated(Faults.Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH);
+                else if (Faults.fastQuorumMediumPath)
+                    Faults.activated(Faults.Fault.FAST_QUORUM_MEDIUM_PATH);
+                node.agent().branchEvents().on(Branch.PROPOSE_FAST_QUORUM_MEDIUM_PATH, txnId);
+            }
             ExecutePath path = ballot.equals(Ballot.ZERO) ? ExecutePath.MEDIUM : ExecutePath.RECOVER;
             node.agent().coordinatorEvents().onAccepted(txnId, ballot, path);
             adapter().execute(node, executor, tracker.topologies(), scope, ballot, path, CoordinationFlags.none(), txnId, txn, executeAt, deps, newDeps, finishAndTakeCallback());
@@ -175,6 +188,7 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         else
         {
             ExecutePath path = ballot.equals(Ballot.ZERO) ? ExecutePath.SLOW : ExecutePath.RECOVER;
+            node.agent().branchEvents().on(Branch.PROPOSE_STABILISE, txnId);
             node.agent().coordinatorEvents().onAccepted(txnId, ballot, path);
             adapter().stabilise(node, executor, tracker.topologies(), scope, ballot, txnId, txn, executeAt, deps, finishAndTakeCallback());
         }
@@ -187,7 +201,16 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
 
     Deps mergeDeps(Deps newDeps)
     {
-        return Faults.discardPreAcceptDeps(txnId) ? newDeps : newDeps.with(deps);
+        if (!Faults.discardPreAcceptDeps(txnId))
+            return newDeps.with(deps);
+
+        if (newDeps.with(deps).txnIdCount() != newDeps.txnIdCount())
+        {
+            Faults.activated(txnId.isSyncPoint() ? Faults.Fault.SYNC_POINT_DISCARD_PREACCEPT_DEPS : Faults.Fault.TXN_DISCARD_PREACCEPT_DEPS);
+            if (Faults.onDiscardedDeps != null)
+                Faults.onDiscardedDeps.accept(txnId, deps.without(newDeps));
+        }
+        return newDeps;
     }
 
     Deps mergeNewDeps()
@@ -198,8 +221,19 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
 
         Deps deps = Deps.merge(oks, oks.domainSize(), SortedListMap::getValue, ok -> ok.deps);
         if (Faults.discardPreAcceptDeps(txnId))
+        {
+            // the fault also skips TrackStable's treatment of the new deps (below): count it when that changes them,
+            // as it does what PROPOSE_NO_MARK_UNSTABLE does (found by directed testing's attribution of detections)
+            // (as PROPOSE_NO_MARK_UNSTABLE counts it: a dep before txnId that would be marked UNSTABLE; Deps.equals ignores flags)
+            if (txnId.is(TrackStable) && !Faults.proposeNoMarkUnstable && !deps.isEmpty() && deps.minTxnId(txnId).compareTo(txnId) < 0)
+                Faults.activated(txnId.isSyncPoint() ? Faults.Fault.SYNC_POINT_DISCARD_PREACCEPT_DEPS : Faults.Fault.TXN_DISCARD_PREACCEPT_DEPS);
             return deps;
+        }
+        return trackStable(deps);
+    }
 
+    private Deps trackStable(Deps deps)
+    {
         if (txnId.is(TrackStable))
         {
             // we must not propose as stable any dep < txnId that we did not propose as part of this phase
@@ -210,7 +244,15 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
                 deps = deps.without(this.deps);
             }
 
-            deps = deps.markUnstableBefore(txnId);
+            if (Faults.proposeNoMarkUnstable)
+            {
+                if (!deps.isEmpty() && deps.minTxnId(txnId).compareTo(txnId) < 0)
+                    Faults.activated(Faults.Fault.PROPOSE_NO_MARK_UNSTABLE);
+            }
+            else
+            {
+                deps = deps.markUnstableBefore(txnId);
+            }
         }
 
         return deps;

@@ -203,8 +203,13 @@ public class LatestDeps extends ReducingRangeMap<LatestDeps.LatestEntry>
          */
         static @Nullable Deps mergeCoordinatedDeps(AbstractEntry v1, AbstractEntry v2)
         {
-            if (v2.known != DepsFromCoordinator || v2.coordinatedDeps == null || v1.known == DepsProposedFixed || Faults.latestDepsDropsCoordinatorDeps)
+            if (v2.known != DepsFromCoordinator || v2.coordinatedDeps == null || v1.known == DepsProposedFixed)
                 return v1.coordinatedDeps;
+            if (Faults.latestDepsDropsCoordinatorDeps || Faults.privilegedRecoveryIgnoreCoordDeps)
+            {
+                Faults.activated(Faults.privilegedRecoveryIgnoreCoordDeps ? Faults.Fault.PRIVILEGED_RECOVERY_IGNORE_COORD_DEPS : Faults.Fault.LATEST_DEPS_DROPS_COORDINATOR_DEPS);
+                return v1.coordinatedDeps;
+            }
             return v1.coordinatedDeps == null ? v2.coordinatedDeps : v1.coordinatedDeps.with(v2.coordinatedDeps);
         }
 
@@ -217,7 +222,16 @@ public class LatestDeps extends ReducingRangeMap<LatestDeps.LatestEntry>
 
             int c = a.known.phase.compareTo(b.known.phase);
             if (c == 0 && a.known.phase.tieBreakWithBallot) c = a.ballot.compareTo(b.ballot);
-            if (c == 0 && !Faults.latestDepsTieKeepsLeft) c = a.known.compareTo(b.known); // e.g. so DepsFromCoordinator supersedes DepsUnknown regardless of order
+            if (c == 0)
+            {
+                // e.g. so DepsFromCoordinator supersedes DepsUnknown regardless of order
+                c = a.known.compareTo(b.known);
+                if (c < 0 && Faults.latestDepsTieKeepsLeft)
+                {
+                    Faults.activated(Faults.Fault.LATEST_DEPS_TIE_KEEPS_LEFT);
+                    c = 0;
+                }
+            }
             if (c < 0)
             {
                 T tmp = a;
@@ -526,6 +540,12 @@ public class LatestDeps extends ReducingRangeMap<LatestDeps.LatestEntry>
                     return e.merge.stream().map(d -> getter.apply(d, slice));
                 case DepsFromCoordinator:
                     Stream<V> merge = e.merge.stream().map(d -> getter.apply(d, slice));
+                    if (Faults.privilegedRecoveryIgnoreCoordDeps)
+                    {
+                        if (e.coordinatedDeps != null && !e.coordinatedDeps.isEmpty())
+                            Faults.activated(Faults.Fault.PRIVILEGED_RECOVERY_IGNORE_COORD_DEPS);
+                        return merge;
+                    }
                     return Stream.concat(Stream.of(getter.apply(e.coordinatedDeps, slice)), merge);
                 case DepsProposedFixed: case DepsProposed: case DepsProposedFromCoordinator:
                     return Stream.of(getter.apply(e.coordinatedDeps, slice));

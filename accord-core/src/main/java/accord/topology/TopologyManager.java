@@ -565,7 +565,7 @@ public class TopologyManager
                     {
                         if (abort = active.isEmpty())
                         {
-                            while ((ProtocolModifiers.Faults.retiredDrainIgnoresEmpty || !this.pending.isEmpty()) && this.pending.minEpoch() <= pending.epoch)
+                            while ((!this.pending.isEmpty() || ProtocolModifiers.Faults.activatedIf(ProtocolModifiers.Faults.retiredDrainIgnoresEmpty, ProtocolModifiers.Faults.Fault.RETIRED_DRAIN_IGNORES_EMPTY)) && this.pending.minEpoch() <= pending.epoch)
                                 this.pending.removeFirst(this.pending.minEpoch());
                             update = !this.pending.isEmpty() && this.pending.atIndex(0).topology() != null;
                         }

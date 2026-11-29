@@ -34,6 +34,6 @@ public class DefaultRandom extends WrappedRandomSource
 
     @Override
     public DefaultRandom fork() {
-        return new DefaultRandom(nextLong());
+        return new DefaultRandom(RandomSource.mixSeed(nextLong()));
     }
 }

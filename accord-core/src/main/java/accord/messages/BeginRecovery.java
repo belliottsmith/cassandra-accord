@@ -22,6 +22,8 @@ import java.util.Collection;
 
 import javax.annotation.Nullable;
 
+import accord.api.BranchEventListener;
+import accord.api.BranchEventListener.Branch;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
 import accord.local.Command;
@@ -192,6 +194,7 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
         Deps laterCoordRejects;
         if (command.hasBeen(AcceptedMedium) || !recoverFastPath())
         {
+            safeStore.agent().branchEvents().on(Branch.RECOVER_REPLY_ALREADY_ACCEPTED, txnId);
             supersedingRejects = true;
             simpleNoWait = simpleWait = Deps.NONE;
             laterCoordRejects = Deps.NONE;
@@ -202,7 +205,7 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
             // superseding transaction we coordinated. This is used for computing the WP set from the protocol,
             // without requiring that we persist the deps we sent to peers.
             boolean selfVotedFastPath = command.is(PreAccepted) && txnId.equals(command.executeAt());
-            try (Visitor visitor = new Visitor(selfVotedFastPath))
+            try (Visitor visitor = new Visitor(safeStore.agent().branchEvents(), selfVotedFastPath))
             {
                 safeStore.visit(participants.owns(), txnId, txnId.witnessedBy(), visitor);
                 supersedingRejects = visitor.supersedingRejects;
@@ -340,13 +343,15 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
 
     class Visitor implements CommandSummaries.SupersedingCommandVisitor, AutoCloseable
     {
+        final BranchEventListener events;
         final boolean selfVotedFastPath;
         Deps.Builder simpleWait, simpleNoWait;
         Deps.Builder supersedingCoordRejects;
         boolean supersedingRejects;
 
-        Visitor(boolean selfVotedFastPath)
+        Visitor(BranchEventListener events, boolean selfVotedFastPath)
         {
+            this.events = events;
             this.selfVotedFastPath = selfVotedFastPath;
         }
 
@@ -379,10 +384,11 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                         case COMMITTED:
                         case ACCEPTED:
                             if (testExecuteAt.is(HLC_BOUND))
-                                return markSupersedingRejects();
+                                return markSupersedingRejects(Branch.RECOVER_REPLY_REJECT_SYNC_POINT);
                             if (status != ACCEPTED)
                                 break;
                         case PREACCEPTED:
+                            events.on(Branch.RECOVER_REPLY_WAIT_SYNC_POINT, txnId);
                             ensureSimpleWait().add(keyOrRange, testTxnId);
                         case NOTACCEPTED:
                         case INVALIDATED:
@@ -393,11 +399,26 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 {
                     default: throw new UnhandledEnum(dep);
                     case IS_PROPOSED_OR_STABLE_DEP:
+                        // (branch events report the situation, whether or not a fault then mishandles it)
+                        if (status == STABLE || status == APPLIED) events.on(Branch.RECOVER_REPLY_NO_WAIT_STABLE, txnId);
+                        else if ((status == ACCEPTED || status == COMMITTED) && testExecuteAt.compareTo(txnId) > 0) events.on(Branch.RECOVER_REPLY_WAIT_UNSTABLE_DEP, txnId);
                         // TODO (expected): unlike NOT_ELIGIBLE, we do not report INVALIDATED as simpleNoWait; confirm whether we should
-                        if (status == STABLE || status == APPLIED)
+                        if (status == STABLE || status == APPLIED || Faults.beginRecoveryCommittedNoWait)
+                        {
+                            if (status != STABLE && status != APPLIED)
+                                Faults.activated(Faults.Fault.BEGIN_RECOVERY_COMMITTED_NO_WAIT);
                             ensureSimpleNoWait().add(keyOrRange, testTxnId);
-                        else if ((status == ACCEPTED || status == COMMITTED) && testExecuteAt.compareTo(txnId) > 0 && !Faults.recoverSkipsUnstableEarlierDep)
-                            ensureSimpleWait().add(keyOrRange, testTxnId); // not yet stable, and may execute after us: wait for it to decide its deps
+                        }
+                        else if ((status == ACCEPTED || status == COMMITTED) && testExecuteAt.compareTo(txnId) > 0)
+                        {
+                            // not yet stable, and may execute after us: wait for it to decide its deps
+                            if (Faults.recoverSkipsUnstableEarlierDep)
+                            {
+                                Faults.activated(Faults.Fault.RECOVER_SKIPS_UNSTABLE_EARLIER_DEP);
+                                break;
+                            }
+                            ensureSimpleWait().add(keyOrRange, testTxnId);
+                        }
                         break;
 
                     case IS_NOT_PROPOSED_OR_STABLE_DEP:
@@ -408,7 +429,12 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                          * witnessed us we are safe to propose the pre-accept timestamp regardless, whereas if any transaction
                          * has not witnessed us we can safely invalidate.
                          */
-                        return markSupersedingRejects();
+                        if (Faults.h2_13 && status != STABLE && status != APPLIED)
+                        {
+                            Faults.activated(Faults.Fault.H2_13);
+                            break;
+                        }
+                        return markSupersedingRejects(Branch.RECOVER_REPLY_REJECT_EARLIER_NOT_WITNESSING);
 
                     case SELF_COORD:
                     case SELF_COORD_RECOVERY:
@@ -418,12 +444,26 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                         {
                             case INVALIDATED:
                                 // TODO (desired): optionally exclude these and other normally-unnecessary entries on e.g. first recovery attempt
+                                events.on(Branch.RECOVER_REPLY_NO_WAIT_INVALIDATED, txnId);
                                 ensureSimpleNoWait().add(keyOrRange, testTxnId);
                                 break;
 
                             case ACCEPTED:
                                 if (testExecuteAt.compareTo(txnId) > 0)
+                                {
+                                    events.on(Branch.RECOVER_REPLY_WAIT_ACCEPTED, txnId);
+                                    if (Faults.h2_04)
+                                    {
+                                        Faults.activated(Faults.Fault.H2_04);
+                                        break;
+                                    }
                                     ensureSimpleWait().add(keyOrRange, testTxnId);
+                                }
+                                else if (Faults.h2_24)
+                                {
+                                    Faults.activated(Faults.Fault.H2_24);
+                                    ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                                }
                                 break;
 
                             case PREACCEPTED:
@@ -433,7 +473,15 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                                 // (that is, if either transaction use the optimisation, we must wait for the earlier transaction)
                                 // TODO (desired): compute against shard whether this is a necessary wait condition - for many quorum configurations it isn't
                                 if (testTxnId.hasPrivilegedCoordinator() || txnId.hasPrivilegedCoordinator())
+                                {
+                                    events.on(Branch.RECOVER_REPLY_WAIT_PRIVILEGED, txnId);
+                                    if (Faults.privilegedSkipEarlierWait)
+                                    {
+                                        Faults.activated(Faults.Fault.PRIVILEGED_SKIP_EARLIER_WAIT);
+                                        break;
+                                    }
                                     ensureSimpleWait().add(keyOrRange, testTxnId);
+                                }
                         }
                 }
             }
@@ -448,7 +496,7 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                          * the fast path. This is central to safe recovery, as if every transaction that executes later has
                          * witnessed us we are safe to propose the pre-accept timestamp regardless, whereas if any transaction
                          */
-                        return markSupersedingRejects();
+                        return markSupersedingRejects(Branch.RECOVER_REPLY_REJECT_LATER_NOT_WITNESSING);
 
                     case NOT_ELIGIBLE:
                         // the command doesn't have any coordinator deps; or we are its coordinator and cannot commit on the privileged fast path
@@ -457,17 +505,26 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                     case IS_COORD_DEP:
                         // the original coordinator witnessed us, so if it takes the fast or medium path we will be a durable dependency
                         // if it doesn't, it will take the slow path (and witness us), or be invalidated (in which case it doesn't matter)
+                        if (dep == IsDep.IS_COORD_DEP) events.on(Branch.RECOVER_REPLY_COORD_DEP, txnId);
                         break;
                     case SELF_COORD_RECOVERY:
                         // we are a privileged voter for this superseding transaction, and we cannot fast commit
+                        events.on(Branch.RECOVER_REPLY_SELF_COORD_RECOVERY, txnId);
                         break;
                     case SELF_COORD:
                         // we are a privileged voter for this superseding transaction, so we can infer whether we voted by our own timestamp
                         // note: we adopt this status for any privileged coordinator, but only PrivilegedCoordinatorWithDeps requires us to report
+                        events.on(selfVotedFastPath ? Branch.RECOVER_REPLY_SELF_COORD_VOTED : Branch.RECOVER_REPLY_SELF_COORD_NOT_VOTED, txnId);
                         if (selfVotedFastPath || !testTxnId.is(PrivilegedCoordinatorWithDeps))
                             break;
+                        if (Faults.privilegedCoordRecoveryWp)
+                        {
+                            Faults.activated(Faults.Fault.PRIVILEGED_COORD_RECOVERY_WP);
+                            break;
+                        }
                     case IS_NOT_COORD_DEP:
                         Invariants.requireArgument(testTxnId.is(PrivilegedCoordinatorWithDeps));
+                        events.on(Branch.RECOVER_REPLY_COORD_REJECTS, txnId);
                         ensureSupersedingCoordRejects().add(keyOrRange, testTxnId);
                 }
                 if (testTxnId.isSyncPoint())
@@ -480,8 +537,9 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
             return true;
         }
 
-        private boolean markSupersedingRejects()
+        private boolean markSupersedingRejects(Branch branch)
         {
+            events.on(branch, txnId);
             this.supersedingRejects = true;
             return false;
         }
