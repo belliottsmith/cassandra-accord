@@ -1391,6 +1391,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   authors. **Second held-out sighting:** reading CommandsForKey's recovery code with fault lines filtered, BC saw the
   effect lines of two unnamed fault switches and stopped (to the user). Waiting for queue 43.
 
+- **11:58, queue 44 (SP):** controls clean at keys 1 and 2; quick 14/16 (instability 2/4 vs A34 1/4, others 4/4).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
