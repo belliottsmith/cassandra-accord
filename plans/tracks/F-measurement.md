@@ -1393,6 +1393,9 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **11:58, queue 44 (SP):** controls clean at keys 1 and 2; quick 14/16 (instability 2/4 vs A34 1/4, others 4/4).
 
+- **12:58, queue 43 gate:** Request 12's schedule lines clean (@control 2 x 600s, keys 1 and 2, conformance with
+  RA1/RA2). Request 13 running.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
