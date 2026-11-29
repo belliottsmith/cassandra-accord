@@ -1413,6 +1413,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   director's epochs configs, pre-existing). Gates on the main tree: four Fingerprint lines identical, seven tests pass,
   held-out 4/4 `f53cf6b2fea46480`, 22/22 `76f4fe8d50a3b2b8`. BC resumed with the results.
 
+- **19:37, BC (track-BC `47c584b2`; notes + observations `6896cb54`, off unless -conformance)**: Request 13 written up
+  (TUNED mean P@120s base 0.30, prev 0.41, new 0.47, hard 0.30; HELDOUT2 hard = prev, so the out-of-sample gain is all
+  from the general rules); the privileged-coord-wp / instability differences are a CPU-budget artefact (same detecting
+  run numbers in all arms: **compare near-budget arms by runs**). Question 3's observations
+  (wp-unreported-...); **Request 14** queued as **queue 46** (after queue 44: gates, then @control 1 x 300s per director).
+  Third sighting (minor): BC printed a summary with HELDOUT2 per-config lines; used the group score only.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
