@@ -126,7 +126,7 @@ a keyed rank, led by drawn role heads. A cut met by the sender alone reaches one
 ## rank-heads | Rank heads (roles)
 - kind: gene
 - match: `levels cut head`, `levels catch-up head`, `levels recovery Y head`
-- params: cutHeadWeights, cutHeadYCoordWeights, catchUpHeadWeights, recoveryYHeadWeights
+- params: cutHeadWeights, cutHeadYCoordWeights, catchUpHeadWeights, recoveryYHeadWeights, recoveryCoordHeadWeight
 - code: RoundEngine#anchorHeads, Roles
 - design: R §3, §15
 - see: cut, catch-up
@@ -253,6 +253,24 @@ For pending messages of an earlier round P to members of S's cut: deliver some *
 that member, in S's window) until an inside level is met; the rest are **S-first** (stay pending). Notes read
 `levels composition <kind S><<kind P> <level> ...`.
 **Randomised:** the inside level per (S, P, shard) from `insideLevelWeights`, keyed by `mix(modeSeed(S), key(P), shard)`.
+
+## sequence | Delivery sequence
+- kind: gene
+- match: `levels seq`
+- params: late, lateLengthWeights, lateHorizonPerFlow
+- code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, Schedule#drawnSequence
+- design: A "Late messages per message, and recovery placement"
+- see: fate, pending-set, catch-up, releases
+
+Under `late` SEQUENCE, a round's late part (its recipients outside the cut) follows the round's own sequence: 0 to 2
+further cuts, each topping its reach up to a level, then the rest, which takes the round's fate (DELIVER, DROP or FAIL).
+Each segment fires at a slot drawn uniformly over the round events left after the previous one (the run's horizon,
+`lateHorizonPerFlow` x planned flows, estimates them); its deliveries go before the event's cut or with it. A liveness
+rule that needs a held message brings the next segment forward (counted `early anchor`, `early waiter`, `at
+quiescence`, `drain`); it never changes it. Catch-up and composition do not act (the drawn mode is NONE); deferred
+replies follow one rest segment of their own.
+**Randomised:** the length from `lateLengthWeights`, the levels from the round kind's catch-up weights (without NONE),
+each segment's slot by its u; keyed by the round key; text `seq=`.
 
 ## catch-up | Catch-up
 - kind: rule
@@ -418,7 +436,7 @@ telling clients their outcome from a reachable replica. Repeated rounds (retry l
 ## direct-starts | Direct starts of recoveries
 - kind: gene
 - match: `direct `, `schedule start direct`
-- params: placeWeights, entryWeights, invalidateHomeWeight
+- params: placeWeights, placeCoord, entryWeights, invalidateHomeWeight
 - code: Starts#directStart, Roles
 - design: A "A2 as built", "Recovery placement by role", "Direct Invalidate's shard"
 - see: anchors, flow
@@ -426,7 +444,7 @@ telling clients their outcome from a reachable replica. Repeated rounds (retry l
 The director starts a planned recovery itself, at a node chosen by a role gene (X's coordinator, intersection,
 witness of one side, neither), through `Recover`, `Invalidate`, `PrepareRecovery` or `MaybeRecover`, by what the
 start node knows.
-**Randomised:** the role from `placeWeights`; the entry point from `entryWeights` (one row of four per start knowledge: witness, unseen, neither; drawn once, R-simplify.md O8); keyed by the flow (its start index).
+**Randomised:** the role from `placeWeights` (under `placeCoord` LOW, X's original coordinator is a role of its own, X_COORD, at NEITHER's weight, and excluded from the others and, unless it is the only witness, from the void fallback; recovery rounds' cut heads name it at `recoveryCoordHeadWeight`); the entry point from `entryWeights` (one row of four per start knowledge: witness, unseen, neither; drawn once, R-simplify.md O8); keyed by the flow (its start index).
 
 ## fetches | Fetches and sources
 - kind: gene

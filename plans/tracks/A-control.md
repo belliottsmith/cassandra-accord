@@ -12,6 +12,65 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   1075 | 1200, tail 13.16 | 13.91%, Q6/run 1.299 | 1.247, both 48.05 | 47.96%; narrow PA kept after 4 events 60.6 |
   57.5% (after 8: 35 | 32%); mixed late fates 1.6 | 5.8% of rounds; placed at X's coordinator 21 | 22%.
   The user's refinement (09:55): a delivery *sequence* per round, not per-message chances (Design (1) rewritten).
+  - Built (uncommitted at first; options, defaults unchanged: `-schedule-params late=SEQUENCE,placeCoord=LOW`):
+    `Schedule.Late`, `Segment`, `RoundGenes.seq` (text `seq=`), `drawnSequence` (salts u+15..), schedule text lines
+    `late`, `placeCoord`; RoundEngine `Seq`, `fire`, `arrivals`, `early`, `holdReply`; the drawn mode NONE under
+    SEQUENCE; Mutations `mutateSequence` (an extra round-operator field under SEQUENCE; mode case re-draws the seed
+    only); placement role X_COORD (6th weight 0.05), excluded elsewhere under LOW, recovery cut heads on X's coordinator
+    at 0.01; `Options.set` takes enums. Horizon: 224.6 events per run over 23.1 planned flows (keys 2, 400 runs): c = 10.
+  - **Screen arm seq1** (sequence + placement low, `bench/A-late/seq1-*`; k1 | k2): M2 narrow kept after 4 events
+    92.6 | 92.3% (before 60.6 | 57.5%: 1.53x, **pass**); after 8: 84.5 | 84.7% (35 | 32%). M1 segments at their slot
+    51 | 53% (**fail**, mark 60%): early waiter 32 | 30%, drain 15 | 15% (slots past the run's end), early anchor 2%;
+    mixed outcomes low. M3 placed at X's coordinator 7.0 | 7.3% (**fail**, mark 3%): by role 1.3%, void fallback
+    (X's coordinator the only witness) 6.3%. Guards: runs/s 42.6 | 37.2 (-20 | -19%, **fail**), decisions -2.6 |
+    -4.4% (pass), tail (releases / deferred) 26.0 | 25.6% (+13 points, **fail**; the waiter now brings segments
+    forward), **Q6/run 0.853 | 0.793 (-34 | -36%, fail)**, both orders 68.8 | 68.8% (+21 points, a gain).
+    Diagnosis of Q6: PreAccept voter sets are 'all' far more often (22,270 vs 11,701 pairs, k1), because the late
+    parts' effective loss fell: before, 44% of late messages were lost (fate drop 32.7 + fail 33.0 + superseded drop
+    32.3 of 225 per run); seq1 25% (54.5 of 214.6): the superseded rule's drops (rule B) are gone with catch-up.
+  - LOW's void fallback changed: if X's coordinator is X's only witness, a replica that has not seen X (knowledge
+    UNSEEN), and X's coordinator only if there is none.
+  - **Arm place1** (placement LOW alone, ROUND): **passes everything**: M3 1.2 | 1.2% at X's coordinator (by role);
+    runs/s 53.5 | 43.9 (+1 | -4%), decisions -0.3 | -0.3%, tail 13.18 | 13.89%, Q6/run 1.325 | 1.234 (+2 | -1%), both
+    48.0 | 48.2%. Candidate default.
+  - **Arm seq2** (sequence + LOW + fateWeights 0.45/0.3/0.25, the rest's loss matched to the old effective loss):
+    M2 kept after 4 events 92.4 | 92.8% (1.52x | 1.61x, pass; after 8: 85 | 86% vs 35 | 32%); M3 1.2 | 1.2% (pass);
+    M1 segments at their slot 54 | 56% (fail; early waiter 34 | 33%, drain 10%, early anchor 2%), mixed outcomes
+    3.8 | 6.2% (mark 5%: one key passes; the sum.py share mixes event-time and rest-time counts, a weak measure);
+    guards: Q6/run 1.203 | 1.163 (-7.4 | -6.7%, pass), decisions +5.0 | +2.5% (pass), both orders 59.8 | 60.8%
+    (+12 points), **runs/s 42.3 | 36.0 (-20 | -22%, fail)**, **tail 20.7 | 20.6% (+7.5 points, fail)**. Every control
+    run passed in all arms (6 x 1,500 runs). OperatorEffect: `bench/A-late/*-op-k*.txt`.
+  - Why the two guards fail, as far as measured: (tail) under SEQUENCE the waiter brings a whole segment forward where
+    the old model released single messages, and those deliveries count as releases; it is the designed work
+    conservation (a coordinator short of its quorum needs the next segment), not a new stall. (runs/s) per decision
+    +14% (decisions +5%): held messages stay in flight far longer (until their slot, uniform over the ~225 events of
+    a run, or the drain), so every decision scans more in-flight and pending messages; no execution samples (JFR
+    recorded none in this container), so not localised further.
+  - Gates at this state (defaults unchanged): Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule
+    89c18d243ec7d15d identical; **features cacf02353e4d7f61 over 1144** (two new coverage items: late-sequence,
+    place-coord-low; claims late=ROUND, placeCoord=LEGACY on the defaults item); seven tests pass (LevelsTest's named
+    placement weights now six), DirectedBurnTest three times. BurnTest -s 1 not rerun (no main-code change).
+  - **Checkpoint: R35 (decision + measurement request, Requests below).** Not a default yet: sequence fails two
+    guards and one mark fixed in advance; placement passes.
+  - **Requests (R35), 2026-11-29.**
+    1. *Decision for the user:* (a) placement LOW (`placeCoord=LOW`) as the generation-6 default: it passes. (b) The
+       delivery sequence: its mechanism works (narrow PreAccepts kept 1.5x as often after 4 events, 2.5x after 8;
+       common voters seeing both orders +12 points; Q6 -7%), at -20% runs/s and +7.5 points of liveness releases, and
+       only 55% of segments at their own slot (a third brought forward by waiters, a tenth past the run's end). Also
+       which rest-fate law: 0.7/0.15/0.15 (as today's round fate; seq1: Q6 -35%, because the superseded rule's drops
+       went with catch-up) or 0.45/0.3/0.25 (seq2: the old effective loss of late messages, 44%). My proposal: run
+       the detection measurement below first, then decide both defaults in one re-baselining.
+    2. *Measurement (detection power, before any flip; generation 5 with options, so reproducers carry their
+       -schedule-params):* from a clean worktree of this commit, two arms, P = `-schedule-params placeCoord=LOW`, SP =
+       `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25`; as run-queue40.sh (A34): N="-keys 1
+       -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -director schedule -unrewarded @unseen-sites";
+       per arm: controls (@control, directed+guided, 2 trials x 120 s, loop-seed 51, keys 1 and 2, -liveness-detects
+       true; gate: clean), quick (QUICK of queue40, 4 x 120 s, seed 51), hard (HARD of queue40, 8 x 600 s, loop-seed
+       81: compare with `bench/A34-hard`), @unseen (4 x 600 s, seed 81, vs `A34-unseen`), @heldout2 (2 x 600 s, seed
+       81, vs `A34-h2`). About 30 CPU-hours per arm (hard 12 h, heldout2 7.3 h, unseen ~4 h, controls 4.3 h, quick
+       0.5 h); if only one arm fits, SP (P alone already passed its screen). Bench names `A35-<arm>-<part>`.
+    3. Then (after the decision): one re-baselining to generation 6 (plan below), KnownDetections re-recorded,
+       U and E re-establish the held-out material.
 
 - **2026-11-27 (20:05 task: fast-quorum-medium-path's entry; done). Checkpoint: R34.** Merged `directed-burntest`
   (543ed91d, fast forward). F42-repro's detection (trial 8, `-genome -203043195450083169`) replays under the defaults

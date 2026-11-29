@@ -173,7 +173,7 @@ public class FeatureCoverage
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
                  "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
@@ -202,6 +202,8 @@ public class FeatureCoverage
         feature2("cut-head-y", " -schedule-params gapShares=0/1/0/0", 100, "cutHeadYCoordWeights"),
         feature("timeout-delays", " -schedule-params gapShares=0/0/0/1,timeoutDelayWeights=0.3/0.7", 40, "timeoutDelayWeights"),
         feature("reply-fates", " -schedule-params gapShares=0/0/1/0,replyFateWeights=0.7/0.3", 40, "replyFateWeights"),
+        feature("late-sequence", " -schedule-params late=SEQUENCE", 40, "late=SEQUENCE", "lateLengthWeights", "lateHorizonPerFlow"),
+        feature("place-coord-low", " -schedule-params placeCoord=LOW", 100, "placeCoord=LOW", "recoveryCoordHeadWeight"),
         feature("gap-shares", " -schedule-params gapShares=0.5/0.5/0.5/0.5", 40, "gapShares"),
         feature("catch-up-own", " -schedule-params levelsCatchUpOwn=true", 40, "levelsCatchUpOwn=true"),
         feature("progress-log", " -schedule-progress-log 0.5", 40, "progressLogChance"),

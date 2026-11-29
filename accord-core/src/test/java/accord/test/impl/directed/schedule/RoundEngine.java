@@ -75,6 +75,192 @@ public class RoundEngine extends ScheduleDirector
         LateTrack(Round round, Set<Id> deliver, long at) { this.round = round; this.deliver = deliver; this.at = at; }
     }
     final List<LateTrack> lateTracks = new ArrayList<>();
+
+    /**
+     * Under {@link Schedule.Late#SEQUENCE}: a round's delivery sequence as it is enacted (A-control.md Design "Late
+     * messages"): its late messages held pending with their rest fates, its segments, the next one and its slot (the
+     * opened event it is due at), and the event the previous one fired at. A reply sequence holds the round's
+     * deferred replies (one rest segment, DELIVER).
+     */
+    static final class Seq
+    {
+        final Round round;
+        final String key;
+        final Schedule.RoundGenes genes;
+        final List<Schedule.Segment> segments;
+        final boolean replies;
+        final Map<InFlight, Schedule.Fate> held = new LinkedHashMap<>();
+        int next;
+        long due, prevAt;
+        boolean delivered;
+        Seq(Round round, String key, Schedule.RoundGenes genes, List<Schedule.Segment> segments, boolean replies) { this.round = round; this.key = key; this.genes = genes; this.segments = segments; this.replies = replies; }
+    }
+    final List<Seq> seqs = new ArrayList<>();
+    /** the messages in flight at this decision */
+    private Set<InFlight> inFlightSet = Collections.emptySet();
+    final Map<InFlight, Seq> seqOf = new IdentityHashMap<>();
+    final Map<Round, Seq> replySeqOf = new IdentityHashMap<>();
+    final Map<Round, Integer> replySeqCount = new IdentityHashMap<>();
+    /** the run's horizon in round events (see {@link Schedule#lateHorizonPerFlow}), set as the first event opens */
+    long horizon = -1;
+
+    private boolean sequences() { return schedule.late == Schedule.Late.SEQUENCE; }
+
+    /** the slot of the sequence's next segment: uniform over the round events left after the previous one (estimated) */
+    private void schedule(Seq q)
+    {
+        long left = Math.max(horizon - q.prevAt, queue.size() + 1);
+        q.due = q.prevAt + 1 + (long) Math.floor(q.segments.get(q.next).u * left);
+    }
+
+    /**
+     * Enact the sequence's next segment (and, while those are no-ops, the ones after it): a further cut tops up the
+     * round's reach in each shard to its level (its held messages ranked by the round's mode seed, electors only for
+     * an elector level); the rest gives each held message still pending its fate (DROP registers its timeout).
+     * @return the actions, in rank order
+     */
+    private List<Action> fire(Seq q, String how)
+    {
+        List<Action> actions = new ArrayList<>();
+        Levels.RoundKind kind = Levels.RoundKind.of(q.round.kind);
+        String prefix = "levels seq " + (q.replies ? "replies" : abbreviation(q.round.kind)) + ' ';
+        while (q.next < q.segments.size() && actions.isEmpty())
+        {
+            Schedule.Segment segment = q.segments.get(q.next++);
+            List<InFlight> pending = new ArrayList<>();
+            for (InFlight m : q.held.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) pending.add(m);
+            pending.sort((a, b) -> Long.compare(mixKey(q.genes.modeSeed ^ a.dst().id), mixKey(q.genes.modeSeed ^ b.dst().id)));
+            if (segment.level == null)
+            {
+                boolean lost = false;
+                for (InFlight m : pending)
+                {
+                    Schedule.Fate fate = q.held.get(m);
+                    pendingSet.remove(m);
+                    switch (fate)
+                    {
+                        case DELIVER: actions.add(new Action(m, DELIVER, "levels seq " + how)); break;
+                        case DROP: actions.add(new Action(m, DROP, "levels fate drop")); registerTimeout(q.round, q.key, q.genes, m); lost = true; break;
+                        case FAIL: actions.add(new Action(m, FAIL, "levels fate fail")); lost = true; break;
+                    }
+                }
+                counts.merge(prefix + "rest " + how + (pending.isEmpty() ? " no-op" : ""), 1, Integer::sum);
+                if (!q.replies && !pending.isEmpty()) counts.merge("levels seq outcome " + (lost && (q.delivered || pending.size() < q.held.size()) ? "mixed" : "uniform"), 1, Integer::sum);
+                break;
+            }
+            String label = Roles.labelOf(q.round);
+            int op = label == null ? -1 : opOf(label);
+            List<Shard> shards = op < 0 ? null : context.shards(op);
+            accord.primitives.TxnId txnId = op < 0 ? null : context.txnId(op);
+            int shardCount = shards == null || shards.isEmpty() ? 1 : shards.size();
+            for (int si = 0 ; si < shardCount ; ++si)
+            {
+                Shard shard = shards == null || shards.isEmpty() ? null : shards.get(si);
+                int target;
+                boolean electors = false;
+                if (shard == null) target = segment.level == Levels.Level.ALL ? Integer.MAX_VALUE : 1;
+                else
+                {
+                    Levels.Params params = Levels.Params.of(shard, txnId == null ? accord.primitives.TxnId.FastPath.Unoptimised : txnId.fastPath());
+                    Levels.Level effective = segment.level;
+                    target = Levels.reach(effective, kind, params);
+                    while (target == Levels.VOID && Levels.REACH.index(effective) > 0)
+                    {
+                        effective = Levels.REACH.at(Levels.REACH.index(effective) - 1);
+                        target = Levels.reach(effective, kind, params);
+                    }
+                    electors = Levels.electorsOnly(effective);
+                }
+                int have = 0;
+                if (shard != null)
+                    for (Id id : shard.nodes)
+                        if ((!electors || shard.isInFastPath(id)) && (q.replies ? q.round.replyDelivered.containsKey(id) : Roles.witness(q.round, id))) ++have;
+                for (InFlight m : pending)
+                {
+                    if (have >= target) break;
+                    Id id = q.replies ? m.src() : m.dst();
+                    if (shard != null && (!shard.contains(id) || (electors && !shard.isInFastPath(id)))) continue;
+                    if (!pendingSet.containsKey(m)) continue;
+                    pendingSet.remove(m);
+                    actions.add(new Action(m, DELIVER, "levels seq " + how));
+                    ++have;
+                }
+            }
+            counts.merge(prefix + segment.level + ' ' + how + (actions.isEmpty() ? " no-op" : ""), 1, Integer::sum);
+        }
+        if (!actions.isEmpty()) q.delivered |= actions.stream().anyMatch(a -> a.verb == DELIVER);
+        q.prevAt = openedEvents;
+        if (q.next < q.segments.size()) schedule(q);
+        else
+        {
+            seqs.remove(q);
+            for (InFlight m : q.held.keySet()) seqOf.remove(m, q);
+        }
+        return actions;
+    }
+
+    /** the due segments as an event opens: their deliveries placed before the event's cut or with it (keyed), in slot order */
+    private void arrivals(List<Action> before, List<Action> with)
+    {
+        List<Seq> due = new ArrayList<>();
+        for (Seq q : seqs) if (q.due <= openedEvents) due.add(q);
+        due.sort((a, b) -> Long.compare(a.due, b.due));
+        for (Seq q : due)
+        {
+            for (Action a : fire(q, "at slot"))
+            {
+                if (a.verb != DELIVER) { window.add(a); continue; }
+                boolean isBefore = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ a.message.dst().id ^ a.message.src().id * 31 ^ 0xBEF2L)) < schedule.placeBeforeChance;
+                (isBefore ? before : with).add(a);
+            }
+        }
+    }
+
+    /**
+     * a liveness rule's release of a held message brings its sequence's next segment forward (counted by the rule);
+     * @return true if that enacted something (now at the window's head), false if the message is not held
+     */
+    private boolean early(InFlight release, String rule)
+    {
+        Seq q = seqOf.get(release);
+        if (q == null) return false;
+        if (rule.equals("at quiescence") || rule.equals("drain"))
+            for (Seq other : seqs) if (other.due < q.due && heldPending(other)) q = other;
+        List<Action> actions = fire(q, rule);
+        if (actions.isEmpty()) return false;
+        List<Action> rest = new ArrayList<>(window);
+        window.clear();
+        window.addAll(actions);
+        window.addAll(rest);
+        return true;
+    }
+
+    private boolean heldPending(Seq q)
+    {
+        for (InFlight m : q.held.keySet()) if (pendingSet.containsKey(m)) return true;
+        return false;
+    }
+
+    /** under SEQUENCE, a deferred reply joins its round's reply sequence (a new one once the previous has fired) */
+    private void holdReply(InFlight reply)
+    {
+        Round round = parts.round(reply);
+        if (round == null) return;
+        Seq q = replySeqOf.get(round);
+        if (q == null || q.next >= q.segments.size())
+        {
+            int k = replySeqCount.merge(round, 1, Integer::sum);
+            String key = keyOf(round);
+            float u = (float) unit(mixKey(schedule.levelsSeed ^ mixKey(("rseq:" + key).hashCode()) ^ k));
+            q = new Seq(round, key, genesOf(key, Levels.RoundKind.of(round.kind)), List.of(new Schedule.Segment(null, u)), true);
+            q.prevAt = openedEvents;
+            schedule(q);
+            replySeqOf.put(round, q);
+            seqs.add(q);
+        }
+        q.held.put(reply, Schedule.Fate.DELIVER);
+        seqOf.put(reply, q);
+    }
     /** the round events opened (with requests in flight) */
     long openedEvents;
 
@@ -144,6 +330,7 @@ public class RoundEngine extends ScheduleDirector
         Set<InFlight> inFlight = Collections.newSetFromMap(new IdentityHashMap<>());
         inFlight.addAll(choices.messages);
         inFlightNow = choices.messages;
+        inFlightSet = inFlight;
         pendingSet.keySet().retainAll(inFlight);
         if (windowFrom.size() > 256) windowFrom.keySet().retainAll(inFlight);
         if (gapTracked.size() > 256) gapTracked.keySet().retainAll(inFlight);
@@ -256,6 +443,7 @@ public class RoundEngine extends ScheduleDirector
                 Decision lost = replyFate(message, choices);
                 if (lost != null) return released(false, count(lost));
                 pendingSet.put(message, eventCount);
+                if (sequences()) holdReply(message);
                 counts.merge("levels reply deferred", 1, Integer::sum);
                 continue;
             }
@@ -285,12 +473,16 @@ public class RoundEngine extends ScheduleDirector
         //    quorum or reply level, 14.2), then the oldest
         reserved = reservations();
         InFlight release = anchorPending(choices);
+        if (release != null && early(release, "early anchor"))
+            return redecide(simulation, choices);
         if (release != null)
         {
             pendingSet.remove(release);
             return released(true, count(deliver(release, "levels release anchor", null)));
         }
         release = oldestPending(true);
+        if (release != null && early(release, "early waiter"))
+            return redecide(simulation, choices);
         if (release != null)
         {
             pendingSet.remove(release);
@@ -300,6 +492,8 @@ public class RoundEngine extends ScheduleDirector
         //  happen, i.e. after heals, fallback starts and the positions tail's timeouts, progress log runs and clock; the
         //  drain at the end of the work is unchanged)
         release = !simulation.isWorkComplete() ? null : oldestPending(false);
+        if (release != null && early(release, "drain"))
+            return redecide(simulation, choices);
         if (release != null)
         {
             pendingSet.remove(release);
@@ -340,6 +534,8 @@ public class RoundEngine extends ScheduleDirector
         if (tail == null)
         {
             release = oldestPending(false);
+            if (release != null && early(release, simulation.isWorkComplete() ? "drain" : "at quiescence"))
+                return redecide(simulation, choices);
             if (release != null)
             {
                 pendingSet.remove(release);
@@ -626,6 +822,9 @@ public class RoundEngine extends ScheduleDirector
         if (requests.isEmpty())
             return;
         ++openedEvents;
+        counts.merge("levels late horizon events", 1, Integer::sum);
+        if (openedEvents == 1) counts.merge("levels late horizon flows", flows.size(), Integer::sum);
+        if (horizon < 0) horizon = Math.round(schedule.lateHorizonPerFlow * flows.size());
         lateStats(round);
         String key = keyOf(round);
         Schedule.RoundGenes genes = genesOf(key, Levels.RoundKind.of(round.kind));
@@ -664,17 +863,39 @@ public class RoundEngine extends ScheduleDirector
         List<InFlight> inCut = new ArrayList<>(), awaited = new ArrayList<>();
         Set<Id> lateDeliver = new HashSet<>();
         Set<Schedule.Fate> lateFates = java.util.EnumSet.noneOf(Schedule.Fate.class);
+        Seq seq = null;
+        if (sequences() && genes.fate != null)
+        {
+            seq = new Seq(round, key, genes, genes.seq != null ? genes.seq : schedule.drawnSequence(key, Levels.RoundKind.of(round.kind)), false);
+            counts.merge("levels seq drawn " + (seq.segments.size() - 1), 1, Integer::sum);
+        }
         for (InFlight message : requests)
         {
             if (cut.contains(message.dst())) { inCut.add(message); continue; }
             Schedule.Fate fate = fateOf(round, genes, message.dst());
             if (!message.dst().equals(round.flow.node)) lateFates.add(fate);
+            if (sequences() && seq != null)
+            {
+                pendingSet.put(message, event.index);
+                counts.merge("levels deferred", 1, Integer::sum);
+                seq.held.put(message, fate);
+                seqOf.put(message, seq);
+                if (fate != Schedule.Fate.FAIL) awaited.add(message);
+                if (fate == Schedule.Fate.DELIVER && !message.dst().equals(round.flow.node)) lateDeliver.add(message.dst());
+                continue;
+            }
             switch (fate)
             {
                 case DELIVER: pendingSet.put(message, event.index); counts.merge("levels deferred", 1, Integer::sum); awaited.add(message); if (!message.dst().equals(round.flow.node)) lateDeliver.add(message.dst()); break;
                 case DROP: window.add(new Action(message, DROP, "levels fate drop")); awaited.add(message); registerTimeout(round, key, genes, message); break;
                 case FAIL: window.add(new Action(message, FAIL, "levels fate fail")); break;
             }
+        }
+        if (seq != null && !seq.held.isEmpty())
+        {
+            seq.prevAt = openedEvents;
+            schedule(seq);
+            seqs.add(seq);
         }
         if (lateFates.size() > 0) counts.merge("levels late fates " + (lateFates.size() > 1 ? "mixed" : "uniform"), 1, Integer::sum);
         if (!lateFates.isEmpty())
@@ -703,6 +924,8 @@ public class RoundEngine extends ScheduleDirector
             compose(event, genes, cut, before, skip);
         if (genes.mode == Schedule.Mode.CATCH_UP || genes.mode == Schedule.Mode.BOTH || genes.mode == Schedule.Mode.DRAIN)
             catchUp(event, genes, cut, before, with);
+        if (sequences())
+            arrivals(before, with);
         for (InFlight message : inCut) with.add(new Action(message, DELIVER, "levels cut"));
         // the before-group, then the cut interleaved with the deliveries placed with it, by the order seed
         with.sort((a, b) -> Long.compare(orderKey(genes.ordSeed, a.message), orderKey(genes.ordSeed, b.message)));
@@ -2953,6 +3176,13 @@ public class RoundEngine extends ScheduleDirector
             id -> lp != null && Roles.witness(lp, id),
             id -> lp != null && !Roles.witness(lp, id),
             yCoords::contains);
+        if (schedule.placeCoord == Schedule.PlaceCoord.LOW && round.ballot > 0)
+        {
+            // (a recovery's round: X's original coordinator, which knows the most, as a head only rarely)
+            w = w.clone();
+            w[3] = Math.min(w[3], schedule.recoveryCoordHeadWeight);
+            if (xCoord.equals(pc)) w[4] = Math.min(w[4], schedule.recoveryCoordHeadWeight);
+        }
         float[] present = w.clone();
         for (int i = 1 ; i < roles.size() && i < present.length ; ++i)
         {

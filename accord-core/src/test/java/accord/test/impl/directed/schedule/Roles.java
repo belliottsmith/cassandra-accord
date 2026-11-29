@@ -142,7 +142,7 @@ public final class Roles
     /** a recovery's Y head (R's section 15), after the implicit ANY */
     public static final RoleSet Y_HEADS = new RoleSet("recovery Y head", Role.Y_ACCEPTED_X_VOTED, "ACCEPTED(Y,b>0)&VOTED(X)&!DECIDED(X)", Role.Y_DECIDED, "DECIDED(Y)&!DECIDED(X)");
     /** where a directly started recovery is placed (see {@link Schedule.FlowGenes#place}; Y by the gene's index) */
-    public static final RoleSet PLACEMENT = new RoleSet("placement", Role.Y_COORD, Role.BOTH, Role.X_ONLY, Role.Y_ONLY, Role.NEITHER);
+    public static final RoleSet PLACEMENT = new RoleSet("placement", Role.Y_COORD, Role.BOTH, Role.X_ONLY, Role.Y_ONLY, Role.NEITHER, Role.X_COORD);
     /** a node fault's target (see {@link Schedule.FaultGenes#target}) */
     public static final RoleSet FAULT_TARGETS = new RoleSet("fault target", Role.ANY, Role.X_COORD, Role.RECIPIENT, Role.RECOVERER, Role.NODE);
     /** where a transaction's coordinator is (see {@link ScheduleConfig.TxnConfig#coordinatorRole}; Y: the latest earlier transaction sharing a key) */
