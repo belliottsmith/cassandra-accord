@@ -64,6 +64,49 @@ public class RoundEngine extends ScheduleDirector
     }
 
     final Map<Round, Event> events = new IdentityHashMap<>();
+    /** (measurement, the late-delivery screen) a round's recipients outside its cut of fate DELIVER, and the number of the event it opened at */
+    static final class LateTrack
+    {
+        final Round round;
+        final Set<Id> deliver;
+        final long at;
+        /** for a coordinator's PreAccept whose reach at its event left a slow quorum unaware in some shard: that shard (else null) */
+        @Nullable Shard narrow;
+        LateTrack(Round round, Set<Id> deliver, long at) { this.round = round; this.deliver = deliver; this.at = at; }
+    }
+    final List<LateTrack> lateTracks = new ArrayList<>();
+    /** the round events opened (with requests in flight) */
+    long openedEvents;
+
+    /**
+     * (measurement) as an event opens, before its deliveries: for each earlier round 1, 2, 4 and 8 events back, how many of
+     * the recipients outside its cut whose fate was DELIVER have received it: none (the round is still at its cut),
+     * some, or all; counted {@code levels late <PA|other> after <k>: none|some|all}
+     */
+    private void lateStats(Round opening)
+    {
+        for (java.util.Iterator<LateTrack> it = lateTracks.iterator() ; it.hasNext() ; )
+        {
+            LateTrack t = it.next();
+            long k = openedEvents - t.at;
+            if (k > 8) { it.remove(); continue; }
+            if (k != 1 && k != 2 && k != 4 && k != 8) continue;
+            int got = 0;
+            for (Id id : t.deliver) if (t.round.delivered.containsKey(id)) ++got;
+            String kind = Levels.RoundKind.of(t.round.kind) == Levels.RoundKind.PRE_ACCEPT ? "PA" : "other";
+            if (!t.deliver.isEmpty()) counts.merge("levels late " + kind + " after " + k + ": " + (got == 0 ? "none" : got < t.deliver.size() ? "some" : "all"), 1, Integer::sum);
+            if (t.narrow != null)
+                counts.merge("levels late PA narrow after " + k + ": " + (narrow(t.round, t.narrow) ? "kept" : "lost"), 1, Integer::sum);
+        }
+    }
+
+    /** @return true if the round's reach in the shard (its sender included) leaves a slow quorum that has not received it */
+    private static boolean narrow(Round round, Shard shard)
+    {
+        int reach = 0;
+        for (Id id : shard.nodes) if (Roles.witness(round, id)) ++reach;
+        return reach <= shard.nodes.size() - Shard.slowQuorumSize(shard.nodes.size());
+    }
     final ArrayDeque<Event> queue = new ArrayDeque<>();
     final ArrayDeque<Action> window = new ArrayDeque<>();
     /** the pending set: sent, undelivered requests of fate DELIVER, by the event that deferred them (their age) */
@@ -582,6 +625,8 @@ public class RoundEngine extends ScheduleDirector
                 requests.add(message);
         if (requests.isEmpty())
             return;
+        ++openedEvents;
+        lateStats(round);
         String key = keyOf(round);
         Schedule.RoundGenes genes = genesOf(key, Levels.RoundKind.of(round.kind));
         int yOp = coordinatorPreAcceptOp(round);
@@ -617,15 +662,39 @@ public class RoundEngine extends ScheduleDirector
         if (yOp > 0)
             overlapStats(yOp, cut);
         List<InFlight> inCut = new ArrayList<>(), awaited = new ArrayList<>();
+        Set<Id> lateDeliver = new HashSet<>();
+        Set<Schedule.Fate> lateFates = java.util.EnumSet.noneOf(Schedule.Fate.class);
         for (InFlight message : requests)
         {
             if (cut.contains(message.dst())) { inCut.add(message); continue; }
-            switch (fateOf(round, genes, message.dst()))
+            Schedule.Fate fate = fateOf(round, genes, message.dst());
+            if (!message.dst().equals(round.flow.node)) lateFates.add(fate);
+            switch (fate)
             {
-                case DELIVER: pendingSet.put(message, event.index); counts.merge("levels deferred", 1, Integer::sum); awaited.add(message); break;
+                case DELIVER: pendingSet.put(message, event.index); counts.merge("levels deferred", 1, Integer::sum); awaited.add(message); if (!message.dst().equals(round.flow.node)) lateDeliver.add(message.dst()); break;
                 case DROP: window.add(new Action(message, DROP, "levels fate drop")); awaited.add(message); registerTimeout(round, key, genes, message); break;
                 case FAIL: window.add(new Action(message, FAIL, "levels fate fail")); break;
             }
+        }
+        if (lateFates.size() > 0) counts.merge("levels late fates " + (lateFates.size() > 1 ? "mixed" : "uniform"), 1, Integer::sum);
+        if (!lateFates.isEmpty())
+        {
+            LateTrack t = new LateTrack(round, lateDeliver, openedEvents);
+            if (round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && Levels.RoundKind.of(round.kind) == Levels.RoundKind.PRE_ACCEPT)
+            {
+                String label = Roles.labelOf(round);
+                int op = label == null ? -1 : opOf(label);
+                if (op >= 0)
+                {
+                    for (Shard shard : context.shards(op))
+                    {
+                        int reach = 0;
+                        for (Id id : shard.nodes) if (cut.contains(id) || id.equals(round.flow.node)) ++reach;
+                        if (reach <= shard.nodes.size() - Shard.slowQuorumSize(shard.nodes.size())) { t.narrow = shard; break; }
+                    }
+                }
+            }
+            lateTracks.add(t);
         }
         if (schedule.slowLevelWeights != null || genes.slow != null)
             slowMarks(round, key, genes, cut, requests, awaited);

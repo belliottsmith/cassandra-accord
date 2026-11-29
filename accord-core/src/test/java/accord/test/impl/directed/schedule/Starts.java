@@ -230,6 +230,7 @@ final class Starts
         if (candidates.isEmpty())
             return null;
         Id at = candidates.get((int) ((d.mix(index * 0x9E3779B97F4A7C15L ^ 0x91ACEL) >>> 1) % candidates.size()));
+        d.counts.merge("direct placed at X's coordinator " + (at.equals(d.context.coordinator(op)) ? "yes" : "no"), 1, Integer::sum);
         flow.knowledge = wx.contains(at) ? Schedule.StartKnowledge.WITNESS : role == Roles.Role.NEITHER && !outcome.endsWith("void") ? Schedule.StartKnowledge.NEITHER : Schedule.StartKnowledge.UNSEEN;
         return at;
     }
