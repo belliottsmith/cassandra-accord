@@ -1553,6 +1553,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Proposals: P1 waiter fix, P2 Home runs as keyed genes, P3 past-the-end segments before the drain, P4 indexes, P5 rule
   C as a keyed per-message chance. **A fresh on P4 (pure refactor), P1, P3 (options) with screens; P2, P5 for the user.**
 
+- **20:15, queue 47 ended after hard: S3N2 hard 35/72** (A35-P 29, gen 5 27) at 889 runs per CPU-s (P 888, SP 621):
+  mean P@600s 0.38 -> 0.49 vs P; discard-preaccept-deps 5.0x (p 0.002), recover-accept-skip-wait 4 -> 7 (3.2x, p 0.06),
+  medium-path-quorum 3 -> 4, privileged-skip-earlier-wait 6 -> 7, committed-no-wait 0 -> 2, privileged-coord-wp 8 -> 7.
+  The first sequence arm ahead of the baseline. @unseen/@heldout2 skipped (superseded by S4bO). **Queue 49** (S4bO)
+  restarted to follow queue 48 (S4b), since R's review found no fault in the stall logic that the sequence causes.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
