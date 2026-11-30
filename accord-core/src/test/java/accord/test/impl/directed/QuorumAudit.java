@@ -149,6 +149,7 @@ public class QuorumAudit
                 Map<String, Integer> run = new TreeMap<>();
                 Audit audit = new Audit(r.parts.rounds, r.parts.flows, r.director.context(), run);
                 audit.crashedAt = r.director::coordinatorCrashedAt;
+                audit.decisions = r.parts.decisions;
                 if (r.director instanceof accord.test.impl.directed.schedule.RoundEngine) audit.injections = ((accord.test.impl.directed.schedule.RoundEngine) r.director).injections;
                 audit.audit();
                 // (whether a plan's inverted TxnId order gene took effect: Scenario.uniqueTimesPolicy gives it 10 below the
@@ -196,6 +197,8 @@ public class QuorumAudit
 
         /** op's original coordinator's crash call, or -1 (measurement; none if not set) */
         java.util.function.IntToLongFunction crashedAt = op -> -1;
+        /** (measurement) the run's decisions, if recorded (see {@link QuorumParticipation#quorumRace}) */
+        @javax.annotation.Nullable List<accord.test.impl.directed.schedule.Rounds.DecisionRecord> decisions;
         /** the levels engine's MaxConflicts injections (node, timestamp), if any */
         List<Object[]> injections = java.util.Collections.emptyList();
 
@@ -380,6 +383,8 @@ public class QuorumAudit
             }
             QuorumParticipation.audit(this);
             QuorumParticipation.stalls(this);
+            QuorumParticipation.stallOutcomes(this);
+            QuorumParticipation.quorumRace(this);
         }
 
         void recoveryRelations(String kind, int op, String x, TxnId txnId, Flow rec, Map<Id, Long> q, Round pa, List<Shard> shards, Id coordinator)
