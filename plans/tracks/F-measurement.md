@@ -1451,6 +1451,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   -32%. None significant. To the user: placement LOW as the default; the sequence not as is (cost, and fewer
   activations per run), but as a metarandomised per-run share once its cost is cut.
 
+- **(11-30) the user on R35:** LOW will be the default; some version of the sequence must be adopted; first find what
+  slows it, whether it explores qualitatively different participation (coordinators in quorums, overlaps), and review
+  the cut distribution (most mass on predicted-interesting cuts: suspected quorum overlaps, above all quorums with
+  neither original coordinator). No re-baselining (new genomes) until these are settled; A35-P is the reference arm.
+  A fresh on (1) profile, (2) participation measures, (3) cut distribution, (4) a revised arm. U fresh on the funnel for
+  BC's question 3 (the 67 instances: T's cuts/fates, crash, recovery, how far T got) and a panel of rare-situation
+  rates on controls as a yardstick for generator arms and meta-randomisation.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
