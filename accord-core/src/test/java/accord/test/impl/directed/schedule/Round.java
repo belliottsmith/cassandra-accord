@@ -39,6 +39,8 @@ public final class Round
     public final int ballot;
     /** the kind of request (its message type, e.g. {@code PRE_ACCEPT}, or a topology step, e.g. {@code TopologyNotify}) */
     public final String kind;
+    /** {@link Levels.RoundKind#of} of {@link #kind} (cached: the engine asks it per message per decision) */
+    public final Levels.RoundKind roundKind;
     /** the index of this round among the flow's rounds of the same transaction, ballot and kind (from 1) */
     public final int occurrence;
     /** the call at which the round was (first) sent */
@@ -72,6 +74,7 @@ public final class Round
         this.txn = txn;
         this.ballot = ballot;
         this.kind = kind;
+        this.roundKind = Levels.RoundKind.of(kind);
         this.occurrence = occurrence;
         this.sentAt = sentAt;
     }

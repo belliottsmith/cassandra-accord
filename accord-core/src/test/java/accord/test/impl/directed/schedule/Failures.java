@@ -151,7 +151,7 @@ final class Failures
         List<accord.topology.Shard> shards = d.context.shards(op);
         accord.primitives.TxnId txnId = d.context.txnId(op);
         if (shards == null || shards.isEmpty() || txnId == null) return "?";
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         int worst = 3;
         for (accord.topology.Shard shard : shards)
         {
