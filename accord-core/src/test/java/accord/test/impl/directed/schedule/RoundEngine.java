@@ -2689,6 +2689,13 @@ public class RoundEngine extends ScheduleDirector
             if (busy.contains(flow)) continue;
             flow.crash.done = true;
             counts.merge("levels crash slot " + flow.genes.crashAfter + " dead: fired after slot " + slotOf(flow, e.getValue()) + " " + e.getValue().kind, 1, Integer::sum);
+            {
+                // measurement (R36 (2)): was the flow still awaiting replies of its last round (lost ones: it waits for timeouts)?
+                int awaited = 0;
+                for (accord.test.impl.directed.DirectedNetwork.AwaitingReply a : choices.awaitingReplies)
+                    if (parts.round(a) == e.getValue()) ++awaited;
+                counts.merge("levels crash dead after " + e.getValue().kind + ": " + (awaited == 0 ? "nothing awaited" : "awaiting " + (awaited == 1 ? "1 reply" : "2+ replies")), 1, Integer::sum);
+            }
             failures.crash(flow, simulation.calls());
         }
     }

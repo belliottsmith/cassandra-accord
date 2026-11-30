@@ -14,6 +14,34 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features c9f7c569d56c70c1 over 1312**;
     the eight tests pass (cleanTest, XML times checked). Rule noted: a new option or count category needs its
     glossary entry and coverage claim in the same commit, and the eight tests after each change.
+  - **(1) Where NEITHER quorums are lost** (`8589a25e`: engine counts `levels part recovery Q`, per recovery BEGIN
+    round and shard when its flow sends its next round; 'coordinator' = X's or any key-sharing transaction's;
+    `bench/A-part/r37/`, Inventory control 1,500 runs). P, keys 1 (per run, of 13.9): **recoverer a coordinator 9.79
+    (70%)**, too few non-coordinator replicas in the shard 2.85 (20%), a coordinator in the cut 0.77 (at quorum
+    0.58, above 0.12, below 0.07), a coordinator's reply from outside the cut 0.17, NEITHER 0.27 (2%). Keys 2 alike
+    (15.5 / 4.7 / 1.5 / 0.27 / 0.49 of 22.4). With the head (PN2), the headed rounds end NEITHER 0.34 of 0.42
+    eligible (81%; outside the cut 0.05, in the cut 0.03); S3N2 alike (0.38 of 0.43). **So the cut head works where
+    it can act; 90% of recovery quorums are decided before the cut: by who recovers (planned placements 5.6 per run:
+    Y_COORD 1.9, BOTH 1.7, X_ONLY 0.9, Y_ONLY 0.9, X_COORD 0.13, NEITHER 0.04; unplanned HOME recoveries by progress
+    logs, 13 per run, at nodes the protocol picks) and by topology (three or more coordinators among a shard's
+    replicas).** The levers for the user's 'most interesting' case are placement (a recoverer that coordinates
+    nothing key-sharing) and topology (non-replica coordinators), not cut composition.
+  - **(2) Coordinator stalls by reason** (`8589a25e`: QuorumAudit `part coord stall`; per run k1 | k2, P -> S3):
+    crashed after hearing a slow quorum 0.49 -> 0.77 | 0.48 -> 0.79 (**+0.28: most of the +0.40**), a recovery of X
+    begun with X undecided and a slow quorum heard 0.21 -> 0.34 | 0.23 -> 0.36 (+0.13), the rest unchanged (short
+    of a quorum, decided by another flow). The crashes: **dead crashes** (a crash gene at a slot the flow never
+    reaches fires once nothing of the flow is in flight) after PRE_ACCEPT rose 0.85 -> 1.09 per run (slot 1 0.29 ->
+    0.36, slot 2 0.28 -> 0.36, slot 3 0.28 -> 0.36); split (uncommitted count `levels crash dead after <kind>:
+    awaiting|nothing awaited`, 1,000 runs k1): with nothing awaited 0.42 -> 0.64 (+0.22), awaiting replies 0.44 ->
+    0.45. **Diagnosis:** the coordinator has heard every reply it awaits and has nothing in flight, but has not yet
+    sent its Accept (its next step is local work, not a message), and the dead-crash rule fires in that window.
+    Under ROUND the coordinator usually completes its quorum while other requests of its round are still in flight,
+    which holds the rule back; under SEQUENCE the reply completing the quorum is more often the flow's last
+    message in flight. It is the director's doing (a premature rule), in both models, more under SEQUENCE. Fix to
+    propose (next): a dead crash fires only once the flow's node has no ready local work either (or at the tail's
+    quiescence), as an option with the legacy timing kept; screen R1 again (no next round, fast decisions) and the
+    activations per run. The +0.13 'recovery begun while X undecided' is likely the same window (anchors reached
+    while the coordinator is between replies and its next send), unmeasured.
 
 - **2026-11-30 (task: the user's decisions on R35: LOW the default, some version of SEQUENCE to adopt; nail both
   down before generation 6; in progress).** Reference arm A35-P. Steps: (1) why SEQUENCE is slow, (2) is it
