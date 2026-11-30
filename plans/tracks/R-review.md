@@ -4,6 +4,10 @@ Owner: Track R agent (`worktrees/wt-R`, branch `track-R`, from track-A `0f0c735b
 Measurement-only code: `QuorumAudit` (`4dd4dafe`). Bench directory: `bench/R-quorums/`. Fingerprints identical.
 
 ## Status
+- 2026-11-30, session 8: **checkpoint: targeted review of stall detection and the liveness tail**, `R-tail.md`
+  (measurement `098bace5`, not to merge; bench `bench/R-tail/`). SEQUENCE does not make the tail fire more; the tail's
+  recoveries follow crashed coordinators and failed recoveries/decision fates (design); the waiter rule misses some
+  real waiters (bug, about a tenth of the tail's recoveries); a tenth of SEQUENCE segments fall to the drain.
 - 2026-11-23, session 1: **checkpoint reached.** Review complete. It has the inventory (section 1), the quorum audit
   (section 2, with three short checks), and the ranked proposals with a vocabulary for interacting quorums (section
   3). Nothing is implemented: Track A owns the schedule package. No requests are pending; section 5 has optional
