@@ -4,6 +4,46 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (task: the user's decisions on R35: LOW the default, some version of SEQUENCE to adopt; nail both
+  down before generation 6; in progress).** Reference arm A35-P. Steps: (1) why SEQUENCE is slow, (2) is it
+  qualitatively different (participation), (3) cut distribution, (4) revised arm + request.
+  - **(1) Profile** (`bench/A-seqprof/`: `prof.sh`, async-profiler cpu 20 s on Inventory control keys 1, 4,000 runs;
+    `diff.py` per-run ms by frame). Before: ROUND 55.8 r/s (17.9 ms/run), SEQUENCE (seq2 params) 44.0 (22.7 ms/run):
+    +4.8 ms/run, of which the director's `decide` +3.2, the harness/protocol the rest. The cause: **SEQUENCE holds
+    2.06x the in-flight messages and 3.9x the pending ones per decision** (`levels scan` counts, 600 runs: in flight
+    24.8 vs 51.1, pending 11.5 vs 44.9; decide calls per run +12%, decisions +6.5%), and the director scans every
+    in-flight message several times per decision. The largest avoidable item: `Rounds.roundOf` (new RequestKey,
+    boxed `Objects.hash`, `isReply`) per message per scan, +1.2-1.4 ms/run; `roundsOf` (all rounds scanned per anchor
+    check, 9% of ROUND's time); a `List.contains` in `gapAtEvent`. **Fixed (`db9f426b`, Fingerprints identical,
+    seq2 counts identical):** SEQUENCE 44.0 -> 49.7 r/s (+13%), ROUND 55.8 -> 57.1 (+2%); gap 19% -> 13%. The rest is
+    O(in-flight) per decision in the harness (`collect`) and the director's own scans (the identity set, step 1's
+    registration loop, prelude's classification), cheap per message now; not removable without making the scans
+    incremental (left: diminishing).
+  - **Activations per run** (A35 hard, SP/P): 0.93-0.97 for most faults, 1.06 privileged-coord-wp, but
+    FAST_QUORUM_MEDIUM_PATH 0.79/0.81 and PRIVILEGED_FAST_QUORUM_MEDIUM 0.89; A35's SP runs/s are -30% vs P (more
+    than Inventory's -19%). Diagnosis in (2).
+  - **(2) Participation** (`12d6f5e9`: `QuorumParticipation`, QuorumAudit 'part' counts; `bench/A-part/`: `qa.sh`,
+    `part.py <regex> <arms>`; control 1,500 runs, keys 1 | 2; arms g5 (defaults), P (placeCoord=LOW), SP (seq2)).
+    Per pair of conflicting transactions (X, Y) and shard, both coordinators replicas:
+    - Recovery quorums holding NEITHER coordinator: g5 10.0% | 9.6%, P 10.8% | 10.4%, SP 10.7% | 10.4% of recovery
+      quorums (both 33 | 33%, X's only 34 | 32%, Y's only 24 | 24%, in g5). LOW adds about 0.8 points; SEQUENCE nothing
+      beyond LOW (+4% more recoveries per run). Of NEITHER's: begun before X's decision was sent 47% (P 50%, SP 53%);
+      after, Q straddling the decision 0.55 | 0.64 per run (g5), 0.61 | 0.69 (P), 0.73 | 0.86 (SP: +19 | +25% vs P,
+      the one conjunction SEQUENCE clearly raises); at minimal overlap (excess 0) with X's heard Accept quorum 0.87 |
+      1.35 per run in all arms.
+    - X's heard decision quorum vs Y's heard PreAccept quorum: SP has fewer minimal Accept overlaps (common 1 minimal
+      1.86 vs 2.07 per run k1, -10%; common 0 -26%), more fast decisions' overlaps (common 3+ +20%); a single common
+      voter that is Y's coordinator, X first at none: 0.59 vs 0.80 (-27%); neither coordinator +10%.
+    - **Coordinator paths (why fewer activations):** SP vs P per run, k1 | k2: fast decisions 0.152 vs 0.220 | 0.179
+      vs 0.257 (-31%), medium 0.208 vs 0.215 | 0.211 vs 0.228, slow 5.53 vs 5.87 | 5.60 vs 5.89 (-6%), **no next round
+      1.44 vs 1.15 | 1.47 vs 1.13 (+25-30%)**: more coordinators never decide. Cause, as far as measured: under
+      SEQUENCE the rest's DROP/FAIL (0.3 + 0.25 in seq2) hits rounds still waiting for it (the waiter brings the rest
+      forward whatever its fate, and a dropped rest times out), where ROUND's losses fell a third on superseded
+      remainders (rule B: the flow had moved on). seq2 matched the loss in amount, not in where it falls. Fewer
+      coordinator decisions means fewer evaluations of the PreAccept outcome (the medium-path activations -20%).
+    - So: SEQUENCE does not reach qualitatively new participation; it shifts timing (more straddling recoveries,
+      more both-orders voters, narrow rounds kept), at the cost of coordinators' progress.
+
 - **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
   in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).
   Design, account and pass marks: Design "Late messages per message, and recovery placement". Step 0 (measurement
