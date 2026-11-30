@@ -205,6 +205,7 @@ public class FeatureCoverage
         feature("late-sequence", " -schedule-params late=SEQUENCE", 40, "late=SEQUENCE", "lateLengthWeights", "lateHorizonPerFlow", "seqHeadRank=false"),
         feature("rest-superseded", " -schedule-params late=SEQUENCE,restSupersededDrop=0.6", 40, "restSupersededDrop"),
         feature("seq-head-rank", " -schedule-params late=SEQUENCE,seqHeadRank=true", 40, "seqHeadRank=true"),
+        feature("seq-older-first", " -schedule-params late=SEQUENCE,seqOlderFirst=0.75", 40, "seqOlderFirst"),
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
         feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),

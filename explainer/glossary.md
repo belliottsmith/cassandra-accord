@@ -259,8 +259,8 @@ that member, in S's window) until an inside level is met; the rest are **S-first
 ## sequence | Delivery sequence
 - kind: gene
 - match: `levels seq`
-- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank
-- code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, Schedule#drawnSequence
+- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst
+- code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, RoundEngine#olderFirst, Schedule#drawnSequence
 - design: A "Late messages per message, and recovery placement"
 - see: fate, pending-set, catch-up, releases
 
@@ -272,7 +272,11 @@ rule that needs a held message brings the next segment forward (counted `early a
 quiescence`, `drain`); it never changes it. Catch-up and composition do not act (the drawn mode is NONE); deferred
 replies follow one rest segment of their own. Options (off by default): `restSupersededDrop`, a request round's rest
 that fires once its flow has moved on is dropped at that chance (rule B's analogue, `rest superseded drop|fate`), else
-takes its fate; `seqHeadRank`, further cuts take the held messages in the cut's rank (its heads first).
+takes its fate; `seqHeadRank`, further cuts take the held messages in the cut's rank (its heads first);
+`seqOlderFirst`, when a round of another flow of the same transaction (e.g. a recovery's) opens its event, each held
+request of an earlier round of that transaction to a member of its cut (fate DELIVER, the earlier round still its
+flow's latest) is delivered before the event's deliveries at that keyed chance (`levels seq older first <kind>:
+delivered|kept`), so a request is rarely overtaken at its recipient by its transaction's later requests.
 **Randomised:** the length from `lateLengthWeights`, the levels from the round kind's catch-up weights (without NONE),
 each segment's slot by its u; keyed by the round key; text `seq=`.
 

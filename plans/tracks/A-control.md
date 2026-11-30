@@ -4,6 +4,54 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (15:10 task: SEQUENCE's extra coordinations with no next round, by outcome; cause; fix as an option;
+  in progress).** R38 merged (52173889).
+  - **Measurement (`50e6eb19`, counts only; Scenario, schedule, known-schedule, features Fingerprints identical):**
+    QuorumAudit `part coord end: <outcome>` for each original coordinator with no round after its PreAccept: the
+    first of its reply to the client (HeartBeat = its coordination failed: preempted if a PreAcceptNack was heard,
+    else timed out, failed requests, other; Invalidated; Applied/Lost) and its crash, else the run's end (crash and
+    run end with the PreAccept's state then: all heard, a slow quorum heard with replies outstanding, short; and
+    superseded / a recovery begun); `part coord preempted` (state at the Nack; the nacker's PreAccept; the
+    preempting round), `part coord race` (slow quorum vs the first recovery round of X), `part coord PA overtaken`
+    (a replica where a later request of another flow's recovery of X was delivered before X's PreAccept). Rounds
+    records non-Ok reply classes and a submission's first client reply. (QuorumAudit counts are not features: no
+    glossary entry needed.) `bench/A-part/r39/` (`measure.sh`, `sum.py <regex> <arms>`; control 1,500 runs, keys 1|2).
+  - **Result (per run, k1 | k2; P = ROUND+LOW, S3 = SEQUENCE+LOW+restSupersededDrop 0.6, S4b = the R38 arm).** No
+    next round P 1.150 | 1.131, S3 1.547 | 1.573, S4b 1.517 | 1.523. By outcome, P -> S3: **preempted (a
+    PreAcceptNack heard) 0.763 -> 1.173 | 0.763 -> 1.195 (+0.41 | +0.43: all of the excess)**; invalidated 0.26 ->
+    0.26; replied Applied 0.03 -> 0.05; Lost 0.06 -> 0.05; crashed before any outcome 0.04 -> 0.03 (so the crash is
+    not the cause: R37's 'crashed after a slow quorum' coordinators were preempted first, then crashed); timed out,
+    failed requests, run ended still waiting, superseded while waiting: about 0 in all arms. Of the preempted, at
+    the Nack **short of a slow quorum** 0.71 -> 1.11 (a slow quorum heard, awaiting the fast path, 0.05 -> 0.07).
+    The race (recovery of X begun before/after the slow quorum) is the same in both models (a recovery begins
+    before the quorum at 4.57 vs 4.62 per run); what differs is **overtaking**: replicas where a later recovery
+    request of X was delivered before X's PreAccept, the PreAccept delivered later, 2.20 | 2.33 -> 4.54 | 4.93
+    (2.1x; S4b 4.11 | 4.40). The nacking replica's PreAccept was in flight over 100 calls in 40% (ROUND 27%).
+    **Cause:** under SEQUENCE a round's late part arrives at its segments' slots (uniform over the remaining run)
+    or by a liveness rule, with no regard to its recipients' later deliveries; under ROUND, composition (P-first:
+    a later round's cut members get an earlier round's pending requests first) and catch-up deliver X's pending
+    PreAccept before a recovery's Begin reaches the same replica (the quorum-completing request is P-first or
+    catch-up in 576 of 1,362 coordinator quorums in 200 runs, under SEQUENCE early waiter/anchor 540). So the late
+    PreAccept is overtaken at its recipients by its own transaction's recovery, sent many events later, the replica
+    promises the recovery's ballot first and Nacks the PreAccept. The protocol responds correctly (a Nack defers to
+    the recovery); the frequency is SEQUENCE's mechanism: a request sent before a recovery's timeout overtaken by
+    the recovery's own requests at the same replica twice as often as under ROUND (and in a real system, rarely).
+  - **Fix (option, off; `seqOlderFirst`):** under SEQUENCE, when a round of another flow of the same transaction
+    opens its event, each held request of an earlier round of that transaction to a member of its cut, of fate
+    DELIVER and whose round is still its flow's latest, is delivered before the event's deliveries at a keyed chance
+    per (earlier round, recipient) (counts `levels seq older first <kind>: delivered|kept`; text `seqOlderFirst`).
+    Fates are unchanged (DROP/FAIL rests are still lost at their slots), a segment met already is a counted no-op.
+  - **Screen R39 (marks fixed before running; `bench/A-part/r39/measure2.sh`, Inventory + QuorumAudit, control
+    1,500 runs warm-up 300, keys 1 and 2; P's and S3's, S4b's Inventory from r38, their QuorumAudit from r39).**
+    Arms: S3O = S3 + seqOlderFirst=0.75; S4bO = S4b + seqOlderFirst=0.75; S3O1 = S3 + seqOlderFirst=1 (dose,
+    descriptive).
+    - O1 (S3O, S4bO): preempted coordinators per run <= 1.15x P's; no next round <= 1.10x P's (R1).
+    - O2: PreAccepts overtaken at a replica, then delivered, per run <= 1.3x P's.
+    - O3: fast decisions per run >= 0.85x P's (R1); narrow PreAccepts kept after 4 events >= 1.25x P's (R2:
+      SEQUENCE's gain kept).
+    - Guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported; S4bO's
+      NEITHER marks (N1, N2) reported against S4b.
+
 - **2026-11-30 (14:30 task: dead-crash timing, a non-coordinator recoverer, progress-log placement; in progress).**
   R37 merged (80061124). Built (`dc918d82`, options off, Fingerprints identical but features 927feb1e4f9c0c1b over
   1658; eight tests pass): `deadCrashAt` IMMEDIATE|QUIESCENT (the dead-crash rule only once the director and its

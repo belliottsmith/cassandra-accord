@@ -234,6 +234,38 @@ public class RoundEngine extends ScheduleDirector
     }
 
     /**
+     * Under {@link Schedule#seqOlderFirst}: the held requests of earlier rounds of the opened round's transaction, by
+     * other flows, to members of its cut (fate DELIVER, the earlier round still its flow's latest) are delivered
+     * before the event's deliveries, each at the keyed chance (counted {@code levels seq older first <kind>:
+     * delivered|kept})
+     */
+    private void olderFirst(Round round, Set<Id> cut, List<Action> before)
+    {
+        String label = Roles.labelOf(round);
+        if (label == null) return;
+        for (Seq q : seqs)
+        {
+            if (q.replies || q.round.flow == round.flow || q.round.sentAt >= round.sentAt || !label.equals(Roles.labelOf(q.round))) continue;
+            Round latest = null;
+            for (Map.Entry<InFlight, Schedule.Fate> e : q.held.entrySet())
+            {
+                InFlight m = e.getKey();
+                if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                if (latest == null)
+                {
+                    for (Round r : parts.rounds) if (r.flow == q.round.flow) latest = r;
+                    if (latest != q.round) break;
+                }
+                boolean first = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ m.dst().id * 0x9E3779B97F4A7C15L ^ 0x01DEF1L)) < schedule.seqOlderFirst;
+                counts.merge("levels seq older first " + abbreviation(q.round.kind) + (first ? ": delivered" : ": kept"), 1, Integer::sum);
+                if (!first) continue;
+                pendingSet.remove(m);
+                before.add(new Action(m, DELIVER, "levels seq older first"));
+            }
+        }
+    }
+
+    /**
      * a liveness rule's release of a held message brings its sequence's next segment forward (counted by the rule);
      * @return true if that enacted something (now at the window's head), false if the message is not held
      */
@@ -945,6 +977,8 @@ public class RoundEngine extends ScheduleDirector
         if (schedule.slowLevelWeights != null || genes.slow != null)
             slowMarks(round, key, genes, cut, requests, awaited);
         counts.merge("levels mode " + genes.mode, 1, Integer::sum);
+        if (sequences() && schedule.seqOlderFirst > 0)
+            olderFirst(round, cut, before);
         if (genes.mode == Schedule.Mode.COMPOSE || genes.mode == Schedule.Mode.BOTH || genes.mode == Schedule.Mode.DRAIN)
             compose(event, genes, cut, before, skip);
         if (genes.mode == Schedule.Mode.CATCH_UP || genes.mode == Schedule.Mode.BOTH || genes.mode == Schedule.Mode.DRAIN)
