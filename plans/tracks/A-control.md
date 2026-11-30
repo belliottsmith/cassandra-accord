@@ -24,6 +24,8 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       overlap with X's heard Accept quorum, per run) >= 1.3x.
     - H (PA): Home runs per run >= 0.8x P's; their share at coordinators falls (descriptive).
     - S4 guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported.
+  - **Screen R38b (marks as R38's N1/N2 and S4's guards, fixed before running).** PAT = PA +
+    coordinatorRoleWeights=0.3/0.4/0.3 (fewer replica coordinators: topology); S4b = S4 without deadCrashAt.
 
 - **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
   coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
