@@ -24,6 +24,24 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       overlap with X's heard Accept quorum, per run) >= 1.3x.
     - H (PA): Home runs per run >= 0.8x P's; their share at coordinators falls (descriptive).
     - S4 guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported.
+  - **Screen R38 results** (keys 1 | 2; runs/s noisy: queue 47 and U share the machine).
+    - D1 **fail, and my diagnosis of R37 (2) was wrong.** Under QUIESCENT the dead crashes after PRE_ACCEPT with
+      nothing awaited are unchanged (P 0.415, PD 0.415; S3 0.637, S3D 0.637 per run): the coordinator is not between
+      a reply and its next send; its coordination has ended (nothing awaited, nothing in flight, at quiescence too),
+      so the crash fires after a coordination that sent no next round, and the rule is not premature. Delaying it
+      makes things worse: no next round PD 1.39 | 1.37 vs P 1.15 | 1.13, S3D 1.78 | 1.80 vs S3 1.55 | 1.57 (later
+      crashes leave more time for recoveries to preempt). D2: crashed flows 7.41 per run in all arms (pass). So
+      `deadCrashAt` stays off (legacy), and SEQUENCE's +0.22 coordinations ending without a next round remain to be
+      explained (next: by the coordination's outcome, e.g. preempted, invalidated, timed out).
+    - N1 **fail, narrowly**: NEITHER share PA 14.7 | 16.5% (1.36 | 1.49x P's 10.8 | 11.1%), S4 13.7 | 13.9% (1.27 |
+      1.25x). N2 **fail**: PA 1.17 | 1.23x, S4 1.25 | 1.19x. Where it goes now (PA, k1, per run): recoverer a
+      coordinator 9.79 -> 5.72, but too few non-coordinator replicas 2.85 -> 6.08 (the recoveries moved away from
+      coordinators land in shards where no such quorum exists: three or more of the five replicas coordinate), and
+      the head acts on what is left (NEITHER 0.58, was 0.27). **The binding constraint is topology.**
+    - H pass (S4): Home runs 16.0 per run vs P 16.1; at a key-sharing coordinator 7.3 (45%) vs 11.8 (73%); PA
+      alike.
+    - S4 guards vs P: runs/s -5 | -9% (pass), decisions -3.8 | -3.9% (pass), Q6 +0.3 | +2.4% (pass), both orders
+      +4.3 | +5.6 points (pass), tail +7.3 | +5.8 points (reported); no next round 1.81 | 1.83 (QUIESCENT's harm).
   - **Screen R38b (marks as R38's N1/N2 and S4's guards, fixed before running).** PAT = PA +
     coordinatorRoleWeights=0.3/0.4/0.3 (fewer replica coordinators: topology); S4b = S4 without deadCrashAt.
 
