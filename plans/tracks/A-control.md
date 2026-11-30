@@ -4,6 +4,59 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (19:55 task: R-tail.md P4, P1, P3; in progress, checkpoint R41).** Read R-tail.md in full. Bench
+  `bench/A-p4/` (`eq.sh <tag>`: Inventory control 400 runs keys 1|2 for P and S4bO, full output minus run speed and
+  log lines, compared with `eq-base-*`; `prof.sh`, `leaf.py` (async-profiler, per frame); `speed.sh` (matched
+  before/after runs/s, classes copied to /tmp); `p3.sh`, `tot.py <file> <regex>...` (per-run totals); `gates.sh`
+  (build, four Fingerprints, the eight tests incl. ParallelBenchHeldOutTest)).
+  - **P4 (`845bac17`, pure refactor; four Fingerprints byte-identical, eq outputs byte-identical for P and S4bO at
+    keys 1 and 2; eight tests pass; BurnTest -s 1 956/0/41/2/1).** Profile first (S4bO, keys 1): the director is
+    ~45% of the main thread; the hot spots were `roundsOf` (the rounds index rebuilt every decision), `Roles.firstReached`
+    and the other Roles predicates (every round scanned per call), `Levels.RoundKind.of` (string tests per message),
+    the pending-set scans only ~1-2%. Built: `Held` (held messages in the order held, indexed by round, each with its
+    first-held number so that a search over the index breaks exact ties as the scan did; rebuilt if a request key is
+    remapped); the waiter rule, anchor releases and rule E's reservations search the rounds holding messages (isShort
+    asked for exactly the rounds the scan asked it for, since genes/keys are cached lazily); `Rounds.latestOf` (each
+    flow's latest round) and `Rounds.roundsOf(label, kind)` (incremental, rebuilt only when a flow's label is set:
+    `labelEpoch`) used by the engine and Roles; `Round.roundKind` cached; SEQUENCE's live sequences in a TreeSet by
+    (due, order added) for arrivals and the drain's earliest-due search (a LinkedHashSet keeps the order added for
+    olderFirst); the in-flight identity set presized. Not built: the 'new messages only' delta for step 1 and the
+    crash-time drop of a flow's held messages (the profile shows no gain worth the risk; the step-1 loop is two
+    identity lookups per message). **Runs/s, matched (`speed.txt`, 2 reps, 1200 runs warm-up 300, alternating):**
+    P k1 47.1 -> 59.1 (+25%), k2 38.7 -> 49.2 (+27%); S4bO k1 41.5 -> 55.2 (+33%), k2 34.6 -> 44.3 (+28%); SEQUENCE's
+    deficit vs ROUND k1 -12% -> -7%, k2 -11% -> -10%. (Observation: in the profile window 25-50 s into a 3,000-run
+    Inventory, C2 compilation is 53-60% of all CPU samples; JIT warm-up is a large share of short benchmarks.)
+  - **P1 (`8ac69d24`): option `waiter=SHORT|CALLBACK`** (default SHORT). Under CALLBACK, after the short-waiter rule,
+    the oldest held message whose reply a live coordination awaits (a registered callback in `choices.awaitingReplies`,
+    its round's flow not crashed; via Held's wait-key index; ties as the scan) is released before the tail ('levels
+    release callback by <kind> request|reply'; under SEQUENCE its sequence's next segment, 'early callback'). Kept
+    the short rule first (a union, as R's experiment measured), since a round whose callback is gone but which is
+    short would otherwise lose its waiter. Text `waiter callback`; glossary (releases); coverage item waiter-callback
+    (defaults claim waiter=SHORT). Scenario, schedule, known-schedule identical; features a1722d8ea6728a0c.
+  - **P3 (`850437d2`): option `seqClock=EVENTS|TAIL`** (default EVENTS). Measured first (counts `levels late end`,
+    once as the work completes; S4bO k1, 600 runs): events opened at the end vs the horizon: <0.5 19%, 0.5-0.75 17%,
+    0.75-1 24%, 1-1.25 22%, >=1.25 19% of runs, so **no fixed horizon fixes it** (the run's length varies too much);
+    sequences still holding messages at the end 12.6 per run, their slots within the horizon 12.3, past it 0.4; past
+    the events opened by 1-5 events 1.7, 6-20 3.2, 21-50 4.1, >50 3.6. So the fix is the clock, not the horizon:
+    under TAIL the slots count the tail's decisions as well as round events, and segments so brought due with no
+    event to open fire at the window's head ('at tail slot', step 4'). Rule C is kept (the tail acts first; a slot
+    only comes due after tail decisions). Result (600 runs k1): segment firings at the drain 14.3 -> 7.2 per run,
+    sequences holding messages at the end 12.6 -> 6.3, at tail slot 20.5 per run, runs/s 44.7 -> 47.6. Text
+    `seqClock tail`; glossary (sequence); coverage item seq-clock-tail (late-sequence claims seqClock=EVENTS).
+    Scenario, schedule, known-schedule identical; **features 249032c3c12bcee9** over 178x; eight tests pass.
+  - R's census (098bace5) applied uncommitted (conflicts resolved: its callback experiment dropped, P1 replaces it),
+    built to /tmp/A-census (classpath /tmp/cp-A-census.txt), the worktree reset to HEAD: not in track-A.
+  - **Screen R41 (marks fixed before running; `bench/A-p4/screen.sh`).** Arms on S4bO: W = +waiter=CALLBACK, C =
+    +seqClock=TAIL, WC = both. Inventory (census on) + QuorumAudit, control 1,500 runs warm-up 300, keys 1 and 2;
+    RarePanel @control 1200 s per arm (W, C, WC) vs r40's S4bO (behaviour unchanged since: P4 byte-identical).
+    - W1 (W, WC vs S4bO): tail-started BeginRecoveries (census 'unplanned HOME sent RECOVER') per run <= 0.95x; tail
+      Home runs <= 0.95x; drain decisions <= 0.7x.
+    - C1 (C, WC): segment firings at the drain per run <= 0.6x; sequences holding messages at the end <= 0.6x.
+    - Guards vs S4bO: runs/s >= -10%, decisions <= +10%, Q6 per run >= -10%, both orders >= -5 points, every control
+      run passes; tail share and R39's overtaken-then-delivered reported.
+    - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6
+      below 0.85x S4bO's with non-overlapping 95% intervals.
+
 - **2026-11-30 (18:30 task: the fast-decision gap, 0.83-0.85x; RarePanel in the screens; checkpoint R40).** R39
   merged (11d2cdfb); track-A fast-forwarded (RarePanel 762d186d).
   - **Measurement (`468fb268` + this commit, counts only; all four Fingerprints identical; eight tests pass, XML
