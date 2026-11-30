@@ -120,7 +120,7 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
             return messageId == that.messageId && from.equals(that.from);
         }
 
-        @Override public int hashCode() { return Objects.hash(from, messageId); }
+        @Override public int hashCode() { return 31 * from.hashCode() + Long.hashCode(messageId); }
     }
 
     private static final class RoundId
@@ -200,6 +200,9 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
     private final Map<TxnId, Map<Ballot, Integer>> ballots = new HashMap<>();
 
     private final Map<RequestKey, Round> requests = new HashMap<>();
+    /** {@link #roundOf}'s results by message (found rounds only; cleared if a request key is ever remapped): the
+     *  schedule director looks up every in-flight message's round at every decision */
+    private final Map<InFlight, Round> roundByMessage = new java.util.IdentityHashMap<>();
     private final Map<RoundId, Round> latest = new HashMap<>();
 
     /** the decision being applied, and its flow (to which messages it causes to be sent are attributed) */
@@ -332,8 +335,14 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
 
     private @Nullable Round roundOf(InFlight message)
     {
-        return message.isReply() ? requests.get(new RequestKey(message.dst(), message.requestId()))
-                                 : requests.get(new RequestKey(message.src(), message.requestId()));
+        Round round = roundByMessage.get(message);
+        if (round != null)
+            return round;
+        round = message.isReply() ? requests.get(new RequestKey(message.dst(), message.requestId()))
+                                  : requests.get(new RequestKey(message.src(), message.requestId()));
+        if (round != null)
+            roundByMessage.put(message, round);
+        return round;
     }
 
     /**
@@ -644,7 +653,9 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
         }
         round.sent.putIfAbsent(message.dst(), call);
         if (request instanceof accord.messages.Accept) round.acceptKind = String.valueOf(((accord.messages.Accept) request).kind);
-        requests.put(new RequestKey(message.src(), message.requestId()), round);
+        Round was = requests.put(new RequestKey(message.src(), message.requestId()), round);
+        if (was != null && was != round)
+            roundByMessage.clear();
     }
 
     @Override

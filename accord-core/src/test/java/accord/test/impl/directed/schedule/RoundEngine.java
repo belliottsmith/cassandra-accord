@@ -334,6 +334,10 @@ public class RoundEngine extends ScheduleDirector
         pendingSet.keySet().retainAll(inFlight);
         if (windowFrom.size() > 256) windowFrom.keySet().retainAll(inFlight);
         if (gapTracked.size() > 256) gapTracked.keySet().retainAll(inFlight);
+        // measurement: messages in flight and held pending at decisions (the per-decision scans' lengths)
+        counts.merge("levels scan in flight at decisions", choices.messages.size(), Integer::sum);
+        counts.merge("levels scan pending at decisions", pendingSet.size(), Integer::sum);
+        counts.merge("levels scan decisions", 1, Integer::sum);
 
         // 1. register newly sent rounds as round events, in the order sent; a round repeated more than MAX_REPEATS
         //    times (e.g. a fetch or poll that retries without the clock advancing) is throttled to the liveness tail, as
@@ -1898,12 +1902,29 @@ public class RoundEngine extends ScheduleDirector
 
     private List<Round> roundsOf(String label, Levels.RoundKind kind)
     {
-        List<Round> rounds = new ArrayList<>();
-        for (Round round : parts.rounds)
-            if (label.equals(Roles.labelOf(round)) && Levels.RoundKind.of(round.kind) == kind)
-                rounds.add(round);
-        return rounds;
+        // an index of the rounds by label and kind, rebuilt when a decision has been applied since, or a round added
+        // (labels and kinds do not change between decisions); a copy, as callers filter it
+        long call = simulation == null ? -1 : simulation.calls();
+        if (roundsIndex == null || call != roundsIndexCall || call < 0 || parts.rounds.size() != roundsIndexSize)
+        {
+            roundsIndex = new HashMap<>();
+            for (Round round : parts.rounds)
+            {
+                String of = Roles.labelOf(round);
+                if (of == null) continue;
+                roundsIndex.computeIfAbsent(of, ignore -> new java.util.EnumMap<>(Levels.RoundKind.class))
+                           .computeIfAbsent(Levels.RoundKind.of(round.kind), ignore -> new ArrayList<>()).add(round);
+            }
+            roundsIndexCall = call;
+            roundsIndexSize = parts.rounds.size();
+        }
+        Map<Levels.RoundKind, List<Round>> byKind = roundsIndex.get(label);
+        List<Round> rounds = byKind == null ? null : byKind.get(kind);
+        return rounds == null ? new ArrayList<>() : new ArrayList<>(rounds);
     }
+    private @Nullable Map<String, Map<Levels.RoundKind, List<Round>>> roundsIndex;
+    private long roundsIndexCall = -1;
+    private int roundsIndexSize = -1;
 
     /**
      * @return null if the anchor is not reached; else the count's name: reached, or reached after falling back along
@@ -2291,7 +2312,7 @@ public class RoundEngine extends ScheduleDirector
                 if ((Integer) t[0] == y && !(Boolean) t[4])
                 {
                     t[4] = Boolean.TRUE;
-                    boolean live = inFlightNow != null && inFlightNow.contains(e.getKey());
+                    boolean live = inFlightSet.contains(e.getKey());
                     counts.merge("levels gap X " + t[2] + " remainder at Y's event: " + (!live ? "gone" : cut.contains(e.getKey().dst()) ? "kept, in Y's cut" : "kept, outside Y's cut"), 1, Integer::sum);
                 }
     }
