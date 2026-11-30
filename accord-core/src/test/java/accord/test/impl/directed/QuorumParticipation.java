@@ -337,6 +337,103 @@ final class QuorumParticipation
         }
     }
 
+    /**
+     * (measurement) the fast path of each original coordinator that sent a next round after its PreAccept (a fast
+     * decision, or an Accept), per shard of X: the first event that cost the fast path (under the default
+     * IF_ANY_DELAYED_OR_REJECTED, once a slow quorum is heard any elector's slow vote, rejection, failure, timeout or
+     * slow mark abandons it): its kind; the electors' fast votes heard before the next round against the fast quorum;
+     * whether the electors' fast votes ever cast reach the fast quorum (the fast path was achievable had the
+     * coordinator waited for them all, so it was lost to delivery or timing) or not (lost to the votes); and, per
+     * elector unheard at the next round, where its exchange was and, if its request was delivered at all, the
+     * decision category that delivered it (cut, sequence segment, liveness rule)
+     */
+    static void fastPath(Audit a)
+    {
+        Map<Long, String> category = new HashMap<>();
+        if (a.decisions != null)
+            for (accord.test.impl.directed.schedule.Rounds.DecisionRecord d : a.decisions) category.putIfAbsent(d.call, d.category);
+        for (int x = 0 ; x < a.context.txnCount() ; ++x)
+        {
+            TxnId xi = a.context.txnId(x);
+            Round px = xi == null ? null : a.preAccept("T" + x);
+            if (px == null) continue;
+            Round next = null;
+            for (Round round : a.rounds)
+                if (round.flow == px.flow && round.sentAt > px.sentAt && round.ballot == 0 && (next == null || round.sentAt < next.sentAt)) next = round;
+            if (next == null) continue;
+            boolean fast = !next.kind.equals("ACCEPT") && !next.kind.equals("NOT_ACCEPT");
+            if (next.kind.equals("NOT_ACCEPT")) continue;
+            String path = fast ? "fast" : String.valueOf(next.acceptKind);
+            long by = next.sentAt;
+            for (Shard shard : a.context.shards(x))
+            {
+                int fq = shard.fastQuorumSize(xi), heardFast = 0, everFast = 0, castFast = 0, never = 0;
+                long negAt = Long.MAX_VALUE;
+                String neg = "none";
+                Id negBy = null;
+                List<String> neverWhy = new ArrayList<>();
+                List<String> unheard = new ArrayList<>();
+                for (Id id : shard.nodes)
+                {
+                    if (!shard.isInFastPath(id)) continue;
+                    boolean self = id.equals(px.flow.node);
+                    Long r = px.replyDelivered.get(id);
+                    if (self && r == null) r = px.sentAt;
+                    Boolean fv = px.fastVote.get(id);
+                    boolean nack = px.replyKind.containsKey(id);
+                    boolean isFast = !nack && (fv == null ? self : fv);
+                    if (r != null && isFast) ++everFast;
+                    boolean cast = self || px.replied.containsKey(id);
+                    if (cast && isFast) ++castFast;
+                    if (!cast) ++never;
+                    if (!cast) neverWhy.add(at(px.failed, id, Long.MAX_VALUE) ? "request failed (fate FAIL)" : at(px.dropped, id, Long.MAX_VALUE) ? "request dropped" : px.delivered.containsKey(id) ? "delivered, never replied" : "never delivered (held to the end)");
+                    if (r != null && r <= by && isFast) ++heardFast;
+                    // the events that cost the fast path, at this elector
+                    if (r != null && !isFast && r < negAt) { negAt = r; neg = nack ? "a Nack" : Boolean.TRUE.equals(px.rejectedVote.get(id)) ? "a rejected vote" : "a slow vote"; negBy = id; }
+                    Long f = px.failed.get(id), t = px.timedOut.get(id), sl = px.slow.get(id);
+                    if (f != null && f < negAt) { negAt = f; neg = "a failed request (fate FAIL)"; negBy = null; }
+                    if (t != null && t < negAt) { negAt = t; neg = "a timeout"; negBy = null; }
+                    if (sl != null && sl < negAt) { negAt = sl; neg = "a slow mark"; negBy = null; }
+                    if (r == null || r > by)
+                    {
+                        Long d = px.delivered.get(id);
+                        String w = at(px.failed, id, by) ? "request failed"
+                                 : at(px.dropped, id, by) ? "request dropped"
+                                 : d == null || d > by ? "request held" + (d == null ? ", never delivered" : ", delivered later by " + cat(category, d))
+                                 : at(px.replyDropped, id, by) ? "reply dropped"
+                                 : "reply held (request by " + cat(category, d) + ")";
+                        if (at(px.slow, id, by)) w += ", marked slow";
+                        unheard.add(w);
+                    }
+                }
+                String lost = fast ? "" : negAt <= by ? neg : "no negative event before the Accept";
+                a.count("part coord fast " + (fast ? "path taken" : "path lost: " + lost) + ", electors' fast votes heard " + (heardFast >= fq ? ">= fq" : "fq-" + (fq - heardFast))
+                        + ", ever " + (everFast >= fq ? ">= fq (achievable)" : "< fq"));
+                if (!fast)
+                {
+                    String why = castFast >= fq ? "achievable: fast votes cast >= fq" : castFast + never >= fq ? "short by delivery: electors never replied" : "short by votes: slow votes cast";
+                    a.count("part coord fast path lost by: " + lost + " (" + why + ")");
+                    a.count("part coord fast path lost: " + why);
+                    if (castFast < fq && castFast + never >= fq)
+                        for (String w : neverWhy) a.count("part coord fast path short by delivery, elector never replied: " + w);
+                    if (negBy != null && neg.equals("a slow vote"))
+                    {
+                        Long d = negBy.equals(px.flow.node) ? null : px.delivered.get(negBy);
+                        a.count("part coord fast path lost to a slow vote, its request delivered by: " + (d == null ? "(self)" : cat(category, d)));
+                    }
+                    if (everFast >= fq)
+                        for (String w : unheard) a.count("part coord fast path lost (achievable), elector unheard: " + w);
+                }
+            }
+        }
+    }
+
+    private static String cat(Map<Long, String> category, long call)
+    {
+        String c = category.getOrDefault(call, "?");
+        return c.length() > 32 ? c.substring(0, 32) : c;
+    }
+
     private static boolean at(Map<Id, Long> calls, Id id, long end)
     {
         Long at = calls.get(id);
