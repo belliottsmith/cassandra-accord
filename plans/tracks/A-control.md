@@ -72,6 +72,33 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       deferred, callback releases counted as releases) W 36.0 | 34.2%, WC 34.5 | 33.1% vs 19.0 | 18.5% (C 19.0 |
       18.5%): reported, by construction. R39's overtaken-then-delivered PreAccepts unchanged (2.72 | 3.00 vs 2.73 |
       3.02; R expected a fall), preempted coordinators unchanged (0.75 | 0.78).
+  - **Screen R41 results, RarePanel** (`r41-panel.out`, @control 1200 s per arm, 1,017,499 runs each; vs r40's
+    S4bO, 845,494 runs; `../A-part/r40/panelcmp.py`). Per run, S4bO | W | C | WC: rec Q NEITHER 1.03e-1 | 9.94e-2 |
+    1.01e-1 | 9.92e-2; NEITHER at minimal overlap 2.28e-2 | 2.24e-2 | 2.23e-2 | 2.22e-2; Q3 situation 3.9e-5 | 3.8e-5 |
+    3.7e-5 | 3.8e-5; WP not reported 1.17e-3 | 1.13e-3 | 1.16e-3 | 1.14e-3; C-stbl-c 1.04e-2 | 9.9e-3 | 1.02e-2 |
+    9.9e-3; RA F2 3.14e-2 | 3.01e-2 | 3.15e-2 | 3.01e-2, F5 8.8e-3 | 8.1e-3 | 8.6e-3 | 8.1e-3, F6 6.0e-3 | 5.6e-3 |
+    5.9e-3 | 5.5e-3, F7 1.76e-3 | 1.67e-3 | 1.72e-3 | 1.66e-3, F8 runs 8 | 10 | 10 | 10; C-rec-8c 3.4e-3 | 2.5e-3 |
+    3.2e-3 | 2.5e-3; C-rec-9 2.2e-3 in all. **Mark passes for all arms** (lowest listed ratio: W's F5 and F6 at 0.92x,
+    below S4bO beyond noise but above 0.85x). C stays within 0.97-1.0x of S4bO everywhere except C-rec-8c 0.92x. **Not
+    in the mark list: W and WC lower C-rec-8c (a recovery-wait case of the explainer) to 0.74x**; W costs 4-8% on the
+    RA chain and C-stbl-c.
+  - **Reading.** P4 is the substantive gain: +25-33% runs/s at identical behaviour. P3 (seqClock=TAIL) does what R
+    proposed for SEQUENCE's drain (drained segments halved, the tail's recoveries -5% as a side effect) at no cost on
+    the guards or the panel. P1 (waiter=CALLBACK) reproduces R's experiment (tail recoveries and Home runs -6..-7%,
+    25 callback releases per run) but its earlier delivery of awaited messages costs some of the rare situations
+    (C-rec-8c 0.74x, RA F5/F6 0.92x): fidelity against variety. R39's overtaking is not changed by either.
+  - **Checkpoint R41 (2026-11-30 22:10).** Commits `845bac17` (P4), `8ac69d24` (P1), `850437d2` (P3) and notes.
+    Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features
+    249032c3c12bcee9** (two new coverage items); the eight tests pass (XML 20:49, at `850437d2`); BurnTest -s 1 956/0/41/2/1 (at `845bac17`; no main-code change since).
+    **Merge request:** track-A at this commit (test-side; P4 byte-identical and faster for every bench; P1, P3 off).
+    **Request R41 (optional, detection power of P3):** from a clean worktree of this commit, arm S4bOC =
+    S4bO's params + `,seqClock=TAIL`, R35's protocol as R39 (controls @control directed+guided 2 x 120 s loop-seed 51
+    keys 1 and 2 -liveness-detects true, gate clean; quick 4 x 120 s seed 51; hard 8 x 600 s loop-seed 81; @unseen 4 x
+    600 s seed 81; @heldout2 2 x 600 s seed 81); about 25 CPU-hours now (P4's speed-up); `bench/A41-S4bOC-<part>`;
+    compare with A39-S4bO (S4bOC vs S4bO isolates the clock). Hard first if only part fits. W (waiter=CALLBACK) I
+    would not measure for detection unless the user wants the waiter's fidelity regardless of C-rec-8c. Not defaults.
+    For the user: P2 (Home runs as scheduled genes) and P5 (rule C) wait for you, as the coordinator said; R39's
+    overtaking (2.7 per run) is untouched by P1/P3. Next: A39/A41 results; P2/P5 after the user's decision.
 
 - **2026-11-30 (18:30 task: the fast-decision gap, 0.83-0.85x; RarePanel in the screens; checkpoint R40).** R39
   merged (11d2cdfb); track-A fast-forwarded (RarePanel 762d186d).
