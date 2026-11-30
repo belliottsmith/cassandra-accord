@@ -4,6 +4,12 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `B-r
 
 ## Status
 
+- **2026-11-30 (evening): RarePanel** (B-rules.md Decision 17 and Results, "RarePanel ..."; `bench/BC-panel2`,
+  `@control` 844k matched runs per arm, `-keys 1 -ops 1-2`). Rates of the rare cases per run, g5 | P | S3N2 | S4b:
+  C-stbl-c-bc 2.55e-3 | 2.68e-3 | 2.85e-3 | 2.79e-3; C-rec-8c 3.2e-3 | 3.3e-3 | 2.9e-3 | 3.1e-3; C-rec-9 2.6e-3 |
+  2.5e-3 | 2.4e-3 | 2.3e-3; C-rr-4a 16 | 10 | 5 | 4 runs (now reached at `-keys 1`, in multi-key privileged
+  controls, ~2e-5). Track U's F7 1.1e-3 | 1.35e-3 | 1.63e-3 | 1.64e-3, F8 1 | 1 | 5 | 6 runs. The SEQUENCE arms
+  move recovery-quorum shapes (NEITHER x2.3-2.5), and the proof cases hardly at all (C-stbl-c -10%, C-rr-4a down).
 - **2026-11-29 (B increment 6):** a proof case not in the enumeration yet: Invariant `inv:stbl-ms-t`'s proof, case
   (c) slow path, "q sends RecoverOK after AcceptOK" (proof.tex l.473-499): the recovery of id' waits for the slow-path
   transaction id, reported in W at ballot b_q, to commit at a ballot > b_q, whose deps are then final. RA2 (B-rules.md

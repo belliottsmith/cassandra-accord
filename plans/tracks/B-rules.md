@@ -4,6 +4,20 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-11-30 (evening): the coordinator's 15:30 task (from Track U) done** (Results, "RarePanel and
+  Open question 3's funnel"; Decision 17). **RarePanel** (`673a9570`; Fingerprints identical; KnownDetections,
+  DirectedHarness, DirectedBurn, ParallelBenchHeldOut pass) is the reusable panel tool. Run on generation 5, P,
+  S3N2 and S4b (`bench/BC-panel2`, 844k matched runs per arm). **Open question 3: the harm is unreachable, (a),
+  structurally.** Over 102 instances: no X-less fast vote for T inside Q, and q_f > n - |Q| in all, so the upper
+  bound on T's X-less fast quorum was below q_f in all. In 306 counterfactual replays that kept T going (coordinator
+  alive, PreAccept rest delivered or cut ALL), T fast-committed 21 times, never without X. The delivery fates
+  explain why T rarely continues (72/102 coordinator crashes, short cuts, lost rests), not why the harm is absent.
+  Proposed: close Open question 3 as a divergence argued safe. Panel: the SEQUENCE arms raise NEITHER quorums
+  2.3-2.5x, Q3 2x and U's F7 1.5x; F8 goes from 1 run to 5-6 (p ~0.06); C-rr-4a falls from 16 runs to 4-5.
+  **Sighting (2026-11-30):** a `sed` of FaultBench's group lines printed the names (only) of three UNSEEN
+  configurations, on a continuation line my filter missed: `recover-await-unstable-dep` (already known), and two
+  new to me. No descriptions, switches or sites. Nothing in this task uses them.
+  **Next:** Track A may use RarePanel for its screens. A `-keys 2` panel would count C-rr-4a better (the coordinator's call).
 - **Checkpoint 2026-11-30 (morning).** Request 14 read (Results): `wp-unreported-then-fast-commit-without-dep`
   0 / 0 over 67 instances of the situation; Open question 3 stays open at low priority. **Hygiene** (`a4f89689`,
   prompted by the third sighting): ParallelBench prints held-out groups (UNSEEN, HELDOUT2) as group scores only in
@@ -256,6 +270,23 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    | ReplicaAgreement, REJECTED executeAt check | **FAULT** | `rejected-no-medium-path` (checkpoint 14: "written for it") |
    | MaxConflictOracle | **FAULT** (conservative) | written with the epoch faults (its javadoc cites `max-conflict-ignores-newer-epoch`); no detection so far |
    | ChosenValues, ReplicaAgreement's other checks, the verifier, liveness (`-liveness-detects`) | GENERAL | judged from their descriptions (not my code); the coordinator may know better |
+
+17. **RarePanel (2026-11-30; the coordinator's task, reassigned from Track U).** A measurement tool, not an oracle:
+   `RarePanel -configs @control -seconds S -arms "name=<schedule-params>|..." -details <file>` runs the same genome
+   seeds in every arm, interleaved (seed i in all arms, then i+1; configuration i mod the list), always with
+   `-director schedule -conformance true`; shared options default to Request 14's (`-keys 1 -ops 1-2 -rf 5,5,5,7
+   -electorates 0.7 -votes 0.5 -gates 0.3`; any other option is passed through). `-seconds` bounds each arm's run
+   CPU (`Result.cpuNanos`, excluding the panel's own analysis and counterfactual replays). Rates: per run (Wilson
+   95%) on runs with the situation, per CPU-hour of runs (Poisson 95%, Wilson-Hilferty). Rows (fixed in
+   `RarePanel.ROWS`, so arms compare like for like): Open question 3's situation, its harm, and two funnel steps;
+   `wp-not-reported-after-later-vote`; C-stbl-c and -bc; NEITHER-coordinator recovery and invalidation quorums
+   and two NEITHER sub-cases (QuorumParticipation via `QuorumAudit.Audit`); Track U's F2, F5-F8 computed without
+   the fault (F3/F4 are the fault's branches; skipped, so F5 is "F2 and some unstabilised Commit(b0, T_E)", a
+   superset of U's F5); C-rec-8c, C-rec-9, C-rr-4a. Measurement support: `Round.notes` (the levels engine's cut
+   level, head, reply level, per-recipient late fates, sequence segments as drawn and as fired; never read by the
+   director), `RecoveryConformance.onUnreportedWp`. Fingerprints identical (`673a9570`). **Only privileged
+   configurations reach Q3** (`medium-path-quorum-fixed`, `track-stable-fixed`, `privileged-multi-key-fixed`,
+   `privileged-epochs-fixed`): Unoptimised `control` gave 0 in 173k runs, so a Q3-only screen should list those.
 
 ## The rules
 
@@ -711,6 +742,78 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
   boundary count. Open question 3 stays open at low priority; next step, if wanted, is counting the exact boundary
   (it needs RD2's per-shard electorate counts) to see how many of the 67 the paper would have invalidated.
 
+### RarePanel and Open question 3's funnel (`bench/BC-panel2`, at `673a9570`, 2026-11-30 16:20-19:10)
+
+Run: `bench/BC-panel2/run.sh` (RarePanel, `@control` cycled per seed, Request 14's options, 4 matched arms x
+844,150 runs, 0.31-0.33 CPU-hours of run CPU each, ~1.6 CPU-hours with analysis and replays; all runs passed,
+no conformance detections). Arms: g5 (defaults), P (`placeCoord=LOW`, A35-P), S3N2 and S4b (A-control.md R36/R38
+strings). Per-instance lines in `q3.txt` (one per instance, then three `cf` replays).
+
+**(1) Open question 3: why the situation never becomes harm. Answer: (a), for a structural reason, not because of
+the generator.** 102 instances (g5 17, P 18, S3N2 34, S4b 33; only the privileged configurations:
+privileged-epochs-fixed 34, track-stable-fixed 31, medium-path-quorum-fixed 28, privileged-multi-key-fixed 9).
+Harm 0/102.
+- How the situation arises (the delivery fates): T's PreAccept was sent before the instance in 102/102. Its cut
+  was mostly short (ONE 46, QUORUM_1 15, QUORUM 27, FAST/RANDOM/ALL 14). Its rest was DELIVER-only in 44, FAIL-only
+  in 26, DROP-only in 24, mixed in 6 and empty in 2. Under SEQUENCE the rest fired by early waiter, drain, slot or anchor,
+  with superseded drops. T's original coordinator crashed in 72/102 (20 before the instance, 52 after), almost
+  always after its PreAccept was sent (slots 0-3). It got no further than PreAccept in 39, Accept (slow) in 39 and
+  Commit in 24. Final fates: T invalidated 44, committed at t0 not fast 19, committed later 22, undecided 17,
+  **fast-committed 0**; X at t0 89. T was recovered (or invalidated) in 101/102, by X's coordinator in 31.
+  So yes: as observed, T rarely continues (crashes, short cuts, lost rests).
+- Why that is not what prevents harm. The harm needs q_f fast votes for T whose deps lack X. Each such vote must
+  come from a replica that voted on T before it witnessed X. Every member of the recovery quorum Q witnessed X
+  before replying. A member that voted fast on T before replying, while T's coordinator's deps lacked X, must report
+  T (WP; RR6 checks it, with 0 violations), unless T was already committed there. The situation requires that no
+  member reported T. So the X-less fast voters lie outside Q, and there are n - |Q| < q_f of those (fast quorums
+  intersect recovery quorums). Measured per instance: X-less fast votes for T inside Q: 0 in 102/102;
+  q_f > n - |Q| in 102/102. The upper bound (X-less fast votes already cast + electors that had seen neither T nor
+  X at the instance) was below q_f in 102/102 (short by 1: 13, by 2: 77, by 3-4: 12). So no later delivery order
+  could complete T's fast path without X.
+- Counterfactual replays (the same genome and schedule; T's coordinator never crashes; V2 also delivers T's
+  PreAccept rest and hears all its replies; V3 also cuts it ALL): 306 replays. T fast-committed in 21 (V1 0, V2 7,
+  V3 14), with the situation recurring in 7 of them (V2 5, V3 2). **Harm 0/306**: whenever T continues to a fast
+  commit, X is in its deps (or X is invalidated). So the user's question has a two-part answer. The delivery fates
+  explain why T rarely continues. They do not explain why the harm is absent: when T is made to continue, the
+  harm still does not occur.
+- **Consequence for Open question 3:** the divergence (WP not reported by members whose entry holds no coordinator
+  deps) cannot let T fast-commit without X. Its only effect is on X's own decision at the boundary: the recovery
+  may propose t0 where the paper would count one more reject. This is safe for the fast path by the argument
+  above. The slow and medium paths compute deps at Accept from a quorum that intersects Q (U's reading of
+  `NormalAcceptDepsCalculator`; not re-derived here). Proposed status: **a divergence argued safe**, like Open
+  question 5. The argument is mine, not the authors'. A question for them could be added to Open question 8's drafts.
+- No generator change is proposed for this harm, since it is unreachable. The levers that let T continue are T's
+  coordinator surviving its PreAccept and its PreAccept's rest being delivered. The SEQUENCE arms already double the
+  situation's rate (S3N2 4.0e-5, S4b 3.9e-5 per run, against g5 2.0e-5 and P 2.1e-5).
+
+**(2) The panel** (per run; runs per CPU-hour of runs in brackets; 95% intervals in `panel.out`):
+
+| situation | g5 | P | S3N2 | S4b |
+|---|---|---|---|---|
+| Q3 situation | 2.0e-5 (51) | 2.1e-5 (57) | 4.0e-5 (111) | 3.9e-5 (112) |
+| Q3 harm | 0 (<11) | 0 | 0 | 0 |
+| WP not reported after later vote | 1.32e-3 | 1.27e-3 | 1.09e-3 | 1.09e-3 |
+| C-stbl-c | 1.05e-2 | 1.11e-2 | 9.6e-3 | 9.6e-3 |
+| C-stbl-c-bc | 2.55e-3 (6,447) | 2.68e-3 (7,206) | 2.85e-3 (7,876) | 2.79e-3 (7,970) |
+| rec Q NEITHER (per pair; runs) | 4.10e-2 | 4.91e-2 | 9.45e-2 | 1.02e-1 |
+| inv Q NEITHER | 7.9e-3 | 1.22e-2 | 3.05e-2 | 3.13e-2 |
+| rec Q NEITHER, straddles X's decision | 7.7e-3 | 8.4e-3 | 1.45e-2 | 1.67e-2 |
+| RA F2 (REC(T_L) awaits T_E) | 2.78e-2 | 3.07e-2 | 2.93e-2 | 2.92e-2 |
+| RA F5 (+ unstabilised Commit(b0)) | 9.1e-3 | 9.7e-3 | 8.2e-3 | 8.2e-3 |
+| RA F6 (+ narrow C0) | 6.1e-3 | 6.6e-3 | 5.6e-3 | 5.5e-3 |
+| RA F7 (+ later Accept(b1)) | 1.10e-3 (2,781) | 1.35e-3 (3,644) | 1.63e-3 (4,494) | 1.64e-3 (4,689) |
+| RA F8 (+ quorum unwitnessed by T_L) | 1 run (3.0) | 1 (3.2) | 5 (16.4) | 6 (20.3) |
+| C-rec-8c | 3.2e-3 | 3.3e-3 | 2.9e-3 | 3.1e-3 |
+| C-rec-9 | 2.6e-3 | 2.5e-3 | 2.4e-3 | 2.3e-3 |
+| C-rr-4a | 16 runs (48) | 10 (32) | 5 (16) | 4 (14) |
+
+Reading: the SEQUENCE arms (S3N2, S4b) raise the NEITHER-coordinator quorums 2.3-2.5x per run over g5 (P 1.2x),
+double Q3, and raise U's F7 by 1.5x. F8 goes from 1 run to 5-6, which is suggestive only (matched sign test 6 vs 1,
+p ~0.06). They lower C-rr-4a, 16 -> 4-5 runs, and C-stbl-c and F5/F6 slightly (-10%). placeAway + homeCoord (S4b
+vs S3N2) changes none of these beyond noise. Caveats: `-keys 1 -ops 1-2` (Request 14's), and C-rr-4a needs
+multi-shard transactions, so `-keys 2` would count it better. F5 is a superset of U's F5, because it lacks the
+fault's F3/F4. F8 here is the per-run furthest step, not U's chain through F4.
+
 ### Requests 12 and 13 (queue 43, at `9cccc36f`/`5ca9d6c4`; `bench/BC-fp7-*`, `BC-measure6-*`; merged as `def53b55`)
 
 - **Request 12 (false positives): accepted.** 64 trials x 600s, `@control`, zero `conformance` detections:
@@ -1115,7 +1218,13 @@ use the baseline's exact arguments plus `-conformance true`.)
    implementation compensates (its `extraRejects` counts an unwitnessed coordinator outside Q as a reject) is the
    open part; settling it needs a targeted run: observations committed in `6896cb54`
    (`wp-unreported-coordinator-outside-q-t0-proposed`, `wp-unreported-then-fast-commit-without-dep`), run as Request 14:
-   0 harmful follow-ups over 67 instances (Results, "Request 14"). (A
+   0 harmful follow-ups over 67 instances (Results, "Request 14").
+   *Update (2026-11-30, RarePanel, `bench/BC-panel2`): argued safe.* The harm continuation is excluded by quorum
+   intersection, given the reports RR6 already checks. X-less fast votes for T can come only from outside Q, and
+   n - |Q| < q_f. Measured: 0 such votes inside Q in 102/102 instances, the upper bound below q_f in all, and harm
+   0 in 306 replays that kept T going (T fast-committed in 21 of them, always with X). The divergence can change only
+   X's decision at the boundary (t0 where the paper would count one more reject), which is safe. Proposed: closed,
+   like 5. (A
    sighting while reading this code: the filtered print still showed effect lines of two fault switches, names unknown
    to me; I stopped reading `CommandsForKey` there.)
 4. **Guided mode with random keys fails (pre-existing, not mine).** `FaultBench -configs control -modes guided

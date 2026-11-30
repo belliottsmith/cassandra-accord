@@ -56,6 +56,13 @@ public final class Round
     public final Map<Id, String> replyKind = new LinkedHashMap<>();
     /** (measurement) an Accept round's kind (SLOW or MEDIUM), else null */
     public @Nullable String acceptKind;
+    /**
+     * (measurement) the levels engine's enactment of the round, in order: its cut ({@code cut <level> head <role>},
+     * or {@code cut suspect}), its reply level, each late recipient's fate ({@code late <node> <fate>}), its delivery
+     * sequence under Late#SEQUENCE ({@code seq <segments>}) and each segment as it fires ({@code seg ...}); read by
+     * diagnosis tools (e.g. RarePanel), never by the director
+     */
+    public final java.util.List<String> notes = new java.util.ArrayList<>();
     /** per recipient, the call at which the sender timed out awaiting its reply, or marked it slow */
     public final Map<Id, Long> timedOut = new LinkedHashMap<>(), slow = new LinkedHashMap<>();
 
