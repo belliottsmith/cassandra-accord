@@ -96,6 +96,8 @@ public class RoundEngine extends ScheduleDirector
         Seq(Round round, String key, Schedule.RoundGenes genes, List<Schedule.Segment> segments, boolean replies) { this.round = round; this.key = key; this.genes = genes; this.segments = segments; this.replies = replies; }
     }
     final List<Seq> seqs = new ArrayList<>();
+    /** under seqHeadRank, each round's cut ranking (members in rank order, shard after shard) */
+    private final Map<Round, List<Id>> cutRankOf = new IdentityHashMap<>();
     /** the messages in flight at this decision */
     private Set<InFlight> inFlightSet = Collections.emptySet();
     final Map<InFlight, Seq> seqOf = new IdentityHashMap<>();
@@ -130,13 +132,28 @@ public class RoundEngine extends ScheduleDirector
             List<InFlight> pending = new ArrayList<>();
             for (InFlight m : q.held.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) pending.add(m);
             pending.sort((a, b) -> Long.compare(mixKey(q.genes.modeSeed ^ a.dst().id), mixKey(q.genes.modeSeed ^ b.dst().id)));
+            List<Id> rank = schedule.seqHeadRank && !q.replies ? cutRankOf.get(q.round) : null;
+            if (rank != null)
+                pending.sort(java.util.Comparator.comparingInt(m -> { int i = rank.indexOf(m.dst()); return i < 0 ? Integer.MAX_VALUE : i; }));
             if (segment.level == null)
             {
-                boolean lost = false;
+                boolean lost = false, dropSuperseded = false;
+                if (!q.replies && schedule.restSupersededDrop > 0 && !pending.isEmpty())
+                {
+                    // (a superseded remainder: the round's flow has moved on; rule B's drop, else the fate)
+                    Round latest = null;
+                    for (Round r : parts.rounds) if (r.flow == q.round.flow) latest = r;
+                    if (latest != q.round)
+                    {
+                        dropSuperseded = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ 0x5E5L)) < schedule.restSupersededDrop;
+                        counts.merge(prefix + "rest superseded " + (dropSuperseded ? "drop" : "fate"), 1, Integer::sum);
+                    }
+                }
                 for (InFlight m : pending)
                 {
                     Schedule.Fate fate = q.held.get(m);
                     pendingSet.remove(m);
+                    if (dropSuperseded) { actions.add(new Action(m, DROP, "levels superseded drop")); lost = true; continue; }
                     switch (fate)
                     {
                         case DELIVER: actions.add(new Action(m, DELIVER, "levels seq " + how)); break;
@@ -3089,6 +3106,7 @@ public class RoundEngine extends ScheduleDirector
             if (role != null) heads.add(electors ? id -> role.test(id) && shard.isInFastPath(id) : role);
             if (electors) heads.add(id -> shard.isInFastPath(id));
             List<Id> ranked = Roles.rank(members, heads, genes.cutSeed);
+            if (schedule.seqHeadRank) cutRankOf.computeIfAbsent(round, ignore -> new ArrayList<>()).addAll(ranked);
             int have = 0;
             for (Id id : ranked) if (cut.contains(id) && (!electors || shard.isInFastPath(id))) ++have;
             for (Id id : ranked)
@@ -3159,12 +3177,15 @@ public class RoundEngine extends ScheduleDirector
     private @Nullable java.util.function.Predicate<Id> cutHead(Round round, Shard shard, int si, List<Id> members, @Nullable Id self, int op)
     {
         float[] w = schedule.cutHeadWeights;
-        if (w == null || op < 0)
+        if ((w == null && schedule.neitherHeadChances == null) || op < 0)
             return null;
         boolean others = false;
         for (Id id : members) others |= !id.equals(self);
         if (!others)
             return null; // (no member but the sender: no choice to make)
+        java.util.function.Predicate<Id> neither = neitherHead(round, si, members, self, op);
+        if (neither != null || w == null)
+            return neither;
         String x = "T" + op;
         Id xCoord = context.coordinator(op);
         Round latestP = null;
@@ -3219,6 +3240,37 @@ public class RoundEngine extends ScheduleDirector
             return null;
         counts.merge("levels cut head " + Roles.CUT_HEADS.label(actual) + " drawn", 1, Integer::sum);
         return roles.get(actual);
+    }
+
+    /**
+     * @return the NEITHER_COORD head (members that are neither X's original coordinator nor another issued transaction's
+     *         sharing a key with X), if drawn at {@link Schedule#neitherHeadChances} (own keyed draw per round and
+     *         shard) and some member other than the sender has it; else null
+     */
+    private @Nullable java.util.function.Predicate<Id> neitherHead(Round round, int si, List<Id> members, @Nullable Id self, int op)
+    {
+        float[] chances = schedule.neitherHeadChances;
+        if (chances == null || chances.length == 0)
+            return null;
+        float chance = chances[Math.min(round.ballot > 0 ? 1 : 0, chances.length - 1)];
+        if (chance <= 0)
+            return null;
+        Id xCoord = context.coordinator(op);
+        int[] own = context.keys(op);
+        Set<Id> coords = new HashSet<>();
+        coords.add(xCoord);
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+            if (y != op && context.txnId(y) != null && (own == null || Anchor.sharesKey(own, context.keys(y)))) coords.add(context.coordinator(y));
+        java.util.function.Predicate<Id> neither = id -> !coords.contains(id);
+        boolean present = false;
+        for (Id id : members) present |= !id.equals(self) && neither.test(id);
+        if (!present)
+            return null;
+        if (unit(mixKey(schedule.levelsSeed ^ mixKey(("neither:" + keyOf(round)).hashCode()) ^ ((long) si << 32))) >= chance)
+            return null;
+        lastCutHead = "NEITHER_COORD";
+        counts.merge("levels cut head NEITHER_COORD drawn " + (round.ballot > 0 ? "recovery" : "coordinator"), 1, Integer::sum);
+        return neither;
     }
 
     private int target(Levels.Level cutLevel, float fraction, Levels.RoundKind kind, Levels.Params p, int members)
