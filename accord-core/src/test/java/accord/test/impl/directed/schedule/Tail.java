@@ -266,7 +266,28 @@ final class Tail
                 return Decision.of(keyedPick(ofKind, this::tailKey), TIMEOUT, "unstall");
             }
             case "waiting": return Decision.of(keyedPick(waiting, this::tailKey), Choice.Verb.RUN, "unstall");
-            case "home": return Decision.of(keyedPick(home, this::tailKey), Choice.Verb.RUN, "unstall");
+            case "home":
+            {
+                // (homeCoordChance < 1: at a node coordinating a key-sharing transaction only by a keyed coin, if another node's entry exists)
+                if (d.schedule.homeCoordChance < 1f)
+                {
+                    List<ProgressLogChoice> away = new java.util.ArrayList<>();
+                    for (ProgressLogChoice run : home)
+                    {
+                        int op = d.opOfTxnId(run.txnId);
+                        if (op < 0 || !d.keySharingCoordinators(op).contains(run.node())) away.add(run);
+                    }
+                    if (!away.isEmpty() && away.size() < home.size() && !keyedCoin("home-coord", d.schedule.homeCoordChance))
+                    {
+                        d.counts.merge("tail home away from coordinators", 1, Integer::sum);
+                        home = away;
+                    }
+                }
+                ProgressLogChoice run = keyedPick(home, this::tailKey);
+                int op = d.opOfTxnId(run.txnId);
+                d.counts.merge("tail home at " + (op < 0 ? "an unplanned transaction's node" : d.keySharingCoordinators(op).contains(run.node()) ? "a coordinator" : "another node"), 1, Integer::sum);
+                return Decision.of(run, Choice.Verb.RUN, "unstall");
+            }
             default: return Decision.of(keyedPick(fire, this::tailKey), FIRE, "unstall");
         }
     }

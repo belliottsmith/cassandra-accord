@@ -4,6 +4,72 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (14:30 task: dead-crash timing, a non-coordinator recoverer, progress-log placement; in progress).**
+  R37 merged (80061124). Built (`dc918d82`, options off, Fingerprints identical but features 927feb1e4f9c0c1b over
+  1658; eight tests pass): `deadCrashAt` IMMEDIATE|QUIESCENT (the dead-crash rule only once the director and its
+  tail have nothing else to do; at decide time ready local work is already drained, so 'after local work' means
+  after the clock-driven work, i.e. quiescence); `placeAwayFromCoords` (placement roles other than X_COORD and
+  Y_COORD, and the void fallback, avoid every key-sharing coordinator); `homeCoordChance` (**proposal for (3)**: the
+  tail's Home progress-log pick is at a key-sharing coordinator's node only at this keyed chance when another node's
+  Home entry exists; the progress log still runs as often, only where differs, and coordinators still run it at the
+  chance or when theirs is the only entry).
+  - **Screen R38 (marks fixed before running; `bench/A-part/r38/`, as R36's measure.sh).** Arms: P; PD = P +
+    deadCrashAt=QUIESCENT; S3D = S3 + deadCrashAt=QUIESCENT (vs r37/S3); PA = P + placeAwayFromCoords=true,
+    homeCoordChance=0.25,neitherHeadChances=0.2/0.5,neitherQuorum=true; S4 = S3N2 + deadCrashAt=QUIESCENT,
+    placeAwayFromCoords=true,homeCoordChance=0.25 (the revised arm).
+    - D1: dead crashes after PRE_ACCEPT with nothing awaited -50% (PD vs P, S3D vs S3); S3D's coordinators with no
+      next round <= 1.10x P's.
+    - D2 (PD, S3D): crashed flows per run >= 0.9x; runs/s >= -10%; every control run passes.
+    - N1 (PA, S4): recovery quorums per pair holding neither coordinator >= 1.5x P's share; N2 (NEITHER at minimal
+      overlap with X's heard Accept quorum, per run) >= 1.3x.
+    - H (PA): Home runs per run >= 0.8x P's; their share at coordinators falls (descriptive).
+    - S4 guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported.
+  - **Screen R38 results** (keys 1 | 2; runs/s noisy: queue 47 and U share the machine).
+    - D1 **fail, and my diagnosis of R37 (2) was wrong.** Under QUIESCENT the dead crashes after PRE_ACCEPT with
+      nothing awaited are unchanged (P 0.415, PD 0.415; S3 0.637, S3D 0.637 per run): the coordinator is not between
+      a reply and its next send; its coordination has ended (nothing awaited, nothing in flight, at quiescence too),
+      so the crash fires after a coordination that sent no next round, and the rule is not premature. Delaying it
+      makes things worse: no next round PD 1.39 | 1.37 vs P 1.15 | 1.13, S3D 1.78 | 1.80 vs S3 1.55 | 1.57 (later
+      crashes leave more time for recoveries to preempt). D2: crashed flows 7.41 per run in all arms (pass). So
+      `deadCrashAt` stays off (legacy), and SEQUENCE's +0.22 coordinations ending without a next round remain to be
+      explained (next: by the coordination's outcome, e.g. preempted, invalidated, timed out).
+    - N1 **fail, narrowly**: NEITHER share PA 14.7 | 16.5% (1.36 | 1.49x P's 10.8 | 11.1%), S4 13.7 | 13.9% (1.27 |
+      1.25x). N2 **fail**: PA 1.17 | 1.23x, S4 1.25 | 1.19x. Where it goes now (PA, k1, per run): recoverer a
+      coordinator 9.79 -> 5.72, but too few non-coordinator replicas 2.85 -> 6.08 (the recoveries moved away from
+      coordinators land in shards where no such quorum exists: three or more of the five replicas coordinate), and
+      the head acts on what is left (NEITHER 0.58, was 0.27). **The binding constraint is topology.**
+    - H pass (S4): Home runs 16.0 per run vs P 16.1; at a key-sharing coordinator 7.3 (45%) vs 11.8 (73%); PA
+      alike.
+    - S4 guards vs P: runs/s -5 | -9% (pass), decisions -3.8 | -3.9% (pass), Q6 +0.3 | +2.4% (pass), both orders
+      +4.3 | +5.6 points (pass), tail +7.3 | +5.8 points (reported); no next round 1.81 | 1.83 (QUIESCENT's harm).
+  - **Screen R38b (marks as R38's N1/N2 and S4's guards, fixed before running).** PAT = PA +
+    coordinatorRoleWeights=0.3/0.4/0.3 (fewer replica coordinators: topology); S4b = S4 without deadCrashAt.
+  - **Screen R38b results** (k1 | k2 vs P). PAT: N1 **fail narrowly** (per-pair NEITHER share 15.9 | 15.7%, 1.47 |
+    1.41x; fewer pairs qualify, as fewer coordinators are replicas), N2 **fail** (0.77 | 1.01x); but quorums holding
+    no key-sharing coordinator at all (the engine's count) 2.03 per run vs 0.27 (7.5x); guards: Q6 +18 | +13%,
+    runs/s +15 | +6%, decisions -10 | -9%, **both orders 41.1 | 44.4% vs 48.0 | 48.2 (-7.0 | -3.8 points: fails
+    k1)**. A topology change of the scenario, not a director composition: for the user, not adopted here. S4b (the
+    revised arm): N1 **fail** (14.1 | 14.0%, 1.30 | 1.26x), N2 **fail** (1.19 | 1.16x), R1 **fail** (no next round
+    1.52 | 1.52 vs 1.15 | 1.13; fast decisions 0.71 | 0.70x); guards pass: runs/s -6 | -8%, decisions -4.4 | -4.4%,
+    Q6 +2.1 | +6.5%, both orders +4.5 | +5.6 points; tail +7.4 | +6.2 points (reported).
+  - **Checkpoint R38 (2026-11-30 15:15).** Commits `dc918d82` (options deadCrashAt, placeAwayFromCoords,
+    homeCoordChance; glossary; coverage items; features 927feb1e4f9c0c1b over 1658; Scenario, schedule,
+    known-schedule identical; eight tests pass) and notes. **Merge request:** track-A at this commit (test-side).
+    **Request R38 (the revised arm against A35-P):** from a clean worktree of this commit, arm S4b =
+    `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25`;
+    R35's protocol (controls @control directed+guided 2 x 120 s loop-seed 51 keys 1 and 2 -liveness-detects true,
+    gate clean; quick 4 x 120 s seed 51; hard 8 x 600 s loop-seed 81; @unseen 4 x 600 s seed 81; @heldout2 2 x 600 s
+    seed 81); about 30 CPU-hours; `bench/A38-S4b-<part>`; hard first if only part fits. Compare with A35-P and
+    A36-S3N2: S4b = S3N2 + placeAway + homeCoord, so S4b vs S3N2 isolates the recoverer placement. Its screen: the
+    guards and Q6 pass; the NEITHER marks fail at 1.3x (topology-bound), coordinators' stalls +33% unexplained.
+    Not a default. For the user: (a) the 'most interesting' quorums are bounded by topology (half of recovery
+    quorums are in shards where three or more replicas coordinate a key-sharing transaction); raising non-replica
+    coordinators (PAT) gives 7.5x such quorums but changes the scenario's mix (both-orders -7 points); (b) the
+    progress-log proposal (`homeCoordChance`) keeps Home runs at 16 per run and moves them off coordinators (73% ->
+    45%).
+    Next: SEQUENCE's coordinations ending without a next round, by outcome (preempted, invalidated, timed out);
+    A36/A38 results.
+
 - **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
   coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
   47) at c43e2174.

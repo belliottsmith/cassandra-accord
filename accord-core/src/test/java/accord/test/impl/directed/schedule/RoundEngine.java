@@ -485,7 +485,8 @@ public class RoundEngine extends ScheduleDirector
         }
 
         // 4a. crashes at slots their flows never sent fire at the flows' last rounds, once nothing of them is in flight
-        fireDeadCrashes(choices);
+        if (schedule.deadCrashAt == Schedule.DeadCrash.IMMEDIATE)
+            fireDeadCrashes(choices);
 
         // (5. the skeleton's starts without anchors, a recovery once its transaction's PreAccept has been sent, were
         //  retired with anchors=false in R-simplify.md P8)
@@ -553,6 +554,8 @@ public class RoundEngine extends ScheduleDirector
         }
         lastReleased = false;
         Decision tail = this.tail.tail(simulation, choices, Collections.emptyList(), throttled);
+        if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
+            return redecide(simulation, choices);
         if (tail == null)
         {
             release = oldestPending(false);
@@ -2668,8 +2671,9 @@ public class RoundEngine extends ScheduleDirector
      * A flow whose crash has not come (its slot not sent), that has sent a
      * round and has nothing of its rounds in flight, crashes now (after its last round, all of it heard or lost)
      */
-    private void fireDeadCrashes(Choices choices)
+    private boolean fireDeadCrashes(Choices choices)
     {
+        boolean fired = false;
         Set<SFlow> busy = null;
         for (Map.Entry<SFlow, Round> e : lastRoundOf.entrySet())
         {
@@ -2697,7 +2701,9 @@ public class RoundEngine extends ScheduleDirector
                 counts.merge("levels crash dead after " + e.getValue().kind + ": " + (awaited == 0 ? "nothing awaited" : "awaiting " + (awaited == 1 ? "1 reply" : "2+ replies")), 1, Integer::sum);
             }
             failures.crash(flow, simulation.calls());
+            fired = true;
         }
+        return fired;
     }
 
     /** @return whether the round's flow has heard the reply level of the round in every shard it was sent to (its own reply, local, counted; ONE as one other, R 14.5.1) */

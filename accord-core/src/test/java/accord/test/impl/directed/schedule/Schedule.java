@@ -123,6 +123,8 @@ public class Schedule
 
     /** how often recoveries start at, or steer their quorums to, X's original coordinator: LEGACY (generation 5) or LOW */
     public enum PlaceCoord { LEGACY, LOW }
+    /** when a crash at a slot its flow never sends fires (RoundEngine#fireDeadCrashes): IMMEDIATE (legacy), as soon as nothing of the flow is in flight; QUIESCENT, only once the director and its tail have nothing else to do (so a coordinator between its last reply and its next send, local work pending, is not crashed in that window) */
+    public enum DeadCrash { IMMEDIATE, QUIESCENT }
 
     /**
      * one segment of a round's delivery sequence (Late#SEQUENCE): a further cut to a reach level, or (level null) the
@@ -673,6 +675,12 @@ public class Schedule
         public boolean seqHeadRank = false;
         /** a recovery round's cut whose head is NEITHER_COORD is exactly a quorum in that shard (its level replaced; legacy false). Text {@code neitherQuorum} */
         public boolean neitherQuorum = false;
+        /** see {@link DeadCrash} (text {@code deadCrash quiescent}; absent: IMMEDIATE) */
+        public DeadCrash deadCrashAt = DeadCrash.IMMEDIATE;
+        /** recoveries placed by BOTH, X_ONLY, Y_ONLY, NEITHER and the void fallback avoid every coordinator of a transaction sharing a key with X (X_COORD and Y_COORD unchanged; legacy false: only X's coordinator under LOW and the role's Y's). Text {@code placeAway} */
+        public boolean placeAwayFromCoords = false;
+        /** the chance a Home progress log run picked by the tail may be at a node coordinating a transaction that shares a key with the entry's (a keyed coin per pick; else the pick is among the other nodes' Home entries, if any); 1 (legacy): any node, no coin. Text {@code homeCoord <chance>} */
+        public float homeCoordChance = 1f;
         /** the chance that a run has node faults (see {@link FaultGenes}); drawn last, so that without them schedules are unchanged */
         public float faultChance = 0.5f;
         /** the maximum number of node faults a run may draw (each is still subject to the failure budget) */
@@ -1084,6 +1092,9 @@ public class Schedule
             copy.neitherHeadChances = neitherHeadChances == null ? null : neitherHeadChances.clone();
             copy.seqHeadRank = seqHeadRank;
             copy.neitherQuorum = neitherQuorum;
+            copy.deadCrashAt = deadCrashAt;
+            copy.placeAwayFromCoords = placeAwayFromCoords;
+            copy.homeCoordChance = homeCoordChance;
             copy.faultChance = faultChance;
             copy.maxFaults = maxFaults;
             copy.healChance = healChance;
@@ -1234,6 +1245,9 @@ public class Schedule
     public float restSupersededDrop = 0f;
     public @javax.annotation.Nullable float[] neitherHeadChances;
     public boolean seqHeadRank = false, neitherQuorum = false;
+    public DeadCrash deadCrashAt = DeadCrash.IMMEDIATE;
+    public boolean placeAwayFromCoords = false;
+    public float homeCoordChance = 1f;
     /** (text {@code levelsCuts <PreAccept cut weights>} when set; see {@link Options#preAcceptCutWeights}) */
     public float[] preAcceptCutWeights;
     /** under LEVELS, the run's TxnId skew scale (text {@code levelsSkew <scale>} when above 0; see {@link Options#txnIdSkewWeights}) */
@@ -1430,6 +1444,9 @@ public class Schedule
             schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
             schedule.seqHeadRank = options.seqHeadRank;
             schedule.neitherQuorum = options.neitherQuorum;
+            schedule.deadCrashAt = options.deadCrashAt;
+            schedule.placeAwayFromCoords = options.placeAwayFromCoords;
+            schedule.homeCoordChance = options.homeCoordChance;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1538,6 +1555,9 @@ public class Schedule
             schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
             schedule.seqHeadRank = options.seqHeadRank;
             schedule.neitherQuorum = options.neitherQuorum;
+            schedule.deadCrashAt = options.deadCrashAt;
+            schedule.placeAwayFromCoords = options.placeAwayFromCoords;
+            schedule.homeCoordChance = options.homeCoordChance;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1837,6 +1857,12 @@ public class Schedule
                 sb.append("seqHeadRank\n");
             if (neitherQuorum)
                 sb.append("neitherQuorum\n");
+            if (deadCrashAt == DeadCrash.QUIESCENT)
+                sb.append("deadCrash quiescent\n");
+            if (placeAwayFromCoords)
+                sb.append("placeAway\n");
+            if (homeCoordChance < 1f)
+                sb.append("homeCoord ").append(homeCoordChance).append('\n');
             if (replyFateWeights != null)
                 sb.append("replyFates ").append(floats(replyFateWeights)).append('\n');
             if (levelsCatchUpOwn)
@@ -2109,6 +2135,15 @@ public class Schedule
                         break;
                     case "neitherQuorum":
                         schedule.neitherQuorum = true;
+                        break;
+                    case "placeAway":
+                        schedule.placeAwayFromCoords = true;
+                        break;
+                    case "homeCoord":
+                        schedule.homeCoordChance = Float.parseFloat(tokens[1]);
+                        break;
+                    case "deadCrash":
+                        schedule.deadCrashAt = DeadCrash.valueOf(tokens[1].toUpperCase());
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;

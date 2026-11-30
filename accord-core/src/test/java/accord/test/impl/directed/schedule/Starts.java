@@ -204,11 +204,12 @@ final class Starts
         Id cy = y < 0 || d.context.coordinator(y).equals(d.context.coordinator(op)) ? null : d.context.coordinator(y);
         // (PlaceCoord.LOW: X's original coordinator only by its own role, X_COORD)
         Id cx = d.schedule.placeCoord == Schedule.PlaceCoord.LOW ? d.context.coordinator(op) : null;
+        Set<Id> away = d.schedule.placeAwayFromCoords ? d.keySharingCoordinators(op) : Set.of();
         List<Id> candidates = new ArrayList<>();
         for (Id id : d.nodes)
         {
             if (d.isolated.containsKey(id)) continue;
-            boolean isCy = id.equals(cy) || id.equals(cx), inX = wx.contains(id), inY = wy.contains(id);
+            boolean isCy = id.equals(cy) || id.equals(cx) || away.contains(id), inX = wx.contains(id), inY = wy.contains(id);
             boolean match;
             switch (role)
             {
@@ -226,8 +227,12 @@ final class Starts
         if (candidates.isEmpty())
         {
             outcome = Roles.PLACEMENT.label(role) + " void";
+            // (placeAway: a witness coordinating nothing sharing a key first)
             for (Id id : d.nodes)
-                if (!d.isolated.containsKey(id) && wx.contains(id) && !id.equals(cx)) candidates.add(id);
+                if (!d.isolated.containsKey(id) && wx.contains(id) && !id.equals(cx) && !away.contains(id)) candidates.add(id);
+            if (candidates.isEmpty() && !away.isEmpty())
+                for (Id id : d.nodes)
+                    if (!d.isolated.containsKey(id) && wx.contains(id) && !id.equals(cx)) candidates.add(id);
             // (PlaceCoord.LOW: if X's coordinator is its only witness, a replica that has not seen X, else the coordinator)
             if (candidates.isEmpty() && cx != null)
                 for (Id id : d.nodes)
