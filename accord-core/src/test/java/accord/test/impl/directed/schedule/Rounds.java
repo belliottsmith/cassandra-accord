@@ -212,6 +212,12 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
 
     public final List<Flow> flows = new ArrayList<>();
     public final List<Round> rounds = new ArrayList<>();
+    /** each flow's latest round (the last of {@link #rounds} sent by it) */
+    private final Map<Flow, Round> latestOfFlow = new java.util.IdentityHashMap<>();
+    /** incremented whenever a flow's transaction label is set after its creation (labels of its rounds may change) */
+    private int labelEpoch;
+    /** incremented whenever a request key is remapped to another round */
+    private int remapEpoch;
     public final List<DecisionRecord> decisions = new ArrayList<>();
 
     /** the kinds of round that carry or follow from a transaction's decision (see {@link #decisionRounds}) */
@@ -304,6 +310,53 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
     {
         List<Round> rounds = decisionRounds.get(txn);
         return rounds == null ? List.of() : rounds;
+    }
+
+    /** @return the flow's latest round (the last sent by it), or null if it has sent none */
+    public @Nullable Round latestOf(Flow flow)
+    {
+        return latestOfFlow.get(flow);
+    }
+
+    /**
+     * @return the rounds of the transaction (a label, as {@link Roles#labelOf}) and kind, in the order sent (the index
+     *         itself: not to be modified). The index is extended by the rounds added since (rounds are only appended,
+     *         and their kinds are fixed), and rebuilt if a flow's label has been set since (its rounds' labels change)
+     */
+    public List<Round> roundsOf(String label, Levels.RoundKind kind)
+    {
+        if (roundsIndex == null || labelEpoch != roundsIndexEpoch)
+        {
+            roundsIndex = new HashMap<>();
+            roundsIndexSize = 0;
+            roundsIndexEpoch = labelEpoch;
+        }
+        for (int n = rounds.size() ; roundsIndexSize < n ; ++roundsIndexSize)
+        {
+            Round round = rounds.get(roundsIndexSize);
+            String of = Roles.labelOf(round);
+            if (of == null) continue;
+            roundsIndex.computeIfAbsent(of, ignore -> new java.util.EnumMap<>(Levels.RoundKind.class))
+                       .computeIfAbsent(round.roundKind, ignore -> new ArrayList<>()).add(round);
+        }
+        Map<Levels.RoundKind, List<Round>> byKind = roundsIndex.get(label);
+        List<Round> of = byKind == null ? null : byKind.get(kind);
+        return of == null ? List.of() : of;
+    }
+    private @Nullable Map<String, Map<Levels.RoundKind, List<Round>>> roundsIndex;
+    private int roundsIndexEpoch = -1;
+    private int roundsIndexSize;
+
+    /** @return a counter that changes whenever a request key is remapped to another round (messages' rounds may change) */
+    public int remapEpoch()
+    {
+        return remapEpoch;
+    }
+
+    /** @return a counter that changes whenever a flow's transaction label is set after its creation */
+    public int labelEpoch()
+    {
+        return labelEpoch;
     }
 
     /**
@@ -628,6 +681,7 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
         {
             // the coordinator has issued its TxnId (a transaction has one original coordinator, so its index is 1)
             flow.txn = label(txnId);
+            ++labelEpoch;
             flow.role = flow.node == null ? null : role(flow.node, txnId);
             flow.index = 1;
         }
@@ -649,6 +703,7 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
             round = new Round(flow, id.txn, id.ballot, id.kind, round == null ? 1 : round.occurrence + 1, call);
             latest.put(id, round);
             rounds.add(round);
+            latestOfFlow.put(flow, round);
             String of = id.txn != null ? id.txn : flow.txn;
             if (of != null && DECISION_KINDS.contains(id.kind))
                 decisionRounds.computeIfAbsent(of, ignore -> new ArrayList<>()).add(round);
@@ -657,7 +712,10 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
         if (request instanceof accord.messages.Accept) round.acceptKind = String.valueOf(((accord.messages.Accept) request).kind);
         Round was = requests.put(new RequestKey(message.src(), message.requestId()), round);
         if (was != null && was != round)
+        {
             roundByMessage.clear();
+            ++remapEpoch;
+        }
     }
 
     @Override

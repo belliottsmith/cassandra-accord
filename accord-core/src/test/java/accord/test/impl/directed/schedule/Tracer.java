@@ -254,7 +254,7 @@ public final class Tracer implements DirectedSimulation.DecisionListener, Direct
         Set<Id> cut = engine.cutOfRound.get(round);
         if (cut != null) { info.cut = new ArrayList<>(); for (Id id : cut) info.cut.add((int) id.id); Collections.sort(info.cut); }
         if (info.key == null) return;
-        Schedule.RoundGenes genes = engine.genesOf(info.key, Levels.RoundKind.of(round.kind));
+        Schedule.RoundGenes genes = engine.genesOf(info.key, round.roundKind);
         Map<String, Object> g = new LinkedHashMap<>();
         g.put("source", director.schedule.roundGenes.containsKey(info.key) ? "explicit (schedule text)" : "keyed draw");
         g.put("cut", String.valueOf(genes.cut));

@@ -4,6 +4,102 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (19:55 task: R-tail.md P4, P1, P3; in progress, checkpoint R41).** Read R-tail.md in full. Bench
+  `bench/A-p4/` (`eq.sh <tag>`: Inventory control 400 runs keys 1|2 for P and S4bO, full output minus run speed and
+  log lines, compared with `eq-base-*`; `prof.sh`, `leaf.py` (async-profiler, per frame); `speed.sh` (matched
+  before/after runs/s, classes copied to /tmp); `p3.sh`, `tot.py <file> <regex>...` (per-run totals); `gates.sh`
+  (build, four Fingerprints, the eight tests incl. ParallelBenchHeldOutTest)).
+  - **P4 (`845bac17`, pure refactor; four Fingerprints byte-identical, eq outputs byte-identical for P and S4bO at
+    keys 1 and 2; eight tests pass; BurnTest -s 1 956/0/41/2/1).** Profile first (S4bO, keys 1): the director is
+    ~45% of the main thread; the hot spots were `roundsOf` (the rounds index rebuilt every decision), `Roles.firstReached`
+    and the other Roles predicates (every round scanned per call), `Levels.RoundKind.of` (string tests per message),
+    the pending-set scans only ~1-2%. Built: `Held` (held messages in the order held, indexed by round, each with its
+    first-held number so that a search over the index breaks exact ties as the scan did; rebuilt if a request key is
+    remapped); the waiter rule, anchor releases and rule E's reservations search the rounds holding messages (isShort
+    asked for exactly the rounds the scan asked it for, since genes/keys are cached lazily); `Rounds.latestOf` (each
+    flow's latest round) and `Rounds.roundsOf(label, kind)` (incremental, rebuilt only when a flow's label is set:
+    `labelEpoch`) used by the engine and Roles; `Round.roundKind` cached; SEQUENCE's live sequences in a TreeSet by
+    (due, order added) for arrivals and the drain's earliest-due search (a LinkedHashSet keeps the order added for
+    olderFirst); the in-flight identity set presized. Not built: the 'new messages only' delta for step 1 and the
+    crash-time drop of a flow's held messages (the profile shows no gain worth the risk; the step-1 loop is two
+    identity lookups per message). **Runs/s, matched (`speed.txt`, 2 reps, 1200 runs warm-up 300, alternating):**
+    P k1 47.1 -> 59.1 (+25%), k2 38.7 -> 49.2 (+27%); S4bO k1 41.5 -> 55.2 (+33%), k2 34.6 -> 44.3 (+28%); SEQUENCE's
+    deficit vs ROUND k1 -12% -> -7%, k2 -11% -> -10%. (Observation: in the profile window 25-50 s into a 3,000-run
+    Inventory, C2 compilation is 53-60% of all CPU samples; JIT warm-up is a large share of short benchmarks.)
+  - **P1 (`8ac69d24`): option `waiter=SHORT|CALLBACK`** (default SHORT). Under CALLBACK, after the short-waiter rule,
+    the oldest held message whose reply a live coordination awaits (a registered callback in `choices.awaitingReplies`,
+    its round's flow not crashed; via Held's wait-key index; ties as the scan) is released before the tail ('levels
+    release callback by <kind> request|reply'; under SEQUENCE its sequence's next segment, 'early callback'). Kept
+    the short rule first (a union, as R's experiment measured), since a round whose callback is gone but which is
+    short would otherwise lose its waiter. Text `waiter callback`; glossary (releases); coverage item waiter-callback
+    (defaults claim waiter=SHORT). Scenario, schedule, known-schedule identical; features a1722d8ea6728a0c.
+  - **P3 (`850437d2`): option `seqClock=EVENTS|TAIL`** (default EVENTS). Measured first (counts `levels late end`,
+    once as the work completes; S4bO k1, 600 runs): events opened at the end vs the horizon: <0.5 19%, 0.5-0.75 17%,
+    0.75-1 24%, 1-1.25 22%, >=1.25 19% of runs, so **no fixed horizon fixes it** (the run's length varies too much);
+    sequences still holding messages at the end 12.6 per run, their slots within the horizon 12.3, past it 0.4; past
+    the events opened by 1-5 events 1.7, 6-20 3.2, 21-50 4.1, >50 3.6. So the fix is the clock, not the horizon:
+    under TAIL the slots count the tail's decisions as well as round events, and segments so brought due with no
+    event to open fire at the window's head ('at tail slot', step 4'). Rule C is kept (the tail acts first; a slot
+    only comes due after tail decisions). Result (600 runs k1): segment firings at the drain 14.3 -> 7.2 per run,
+    sequences holding messages at the end 12.6 -> 6.3, at tail slot 20.5 per run, runs/s 44.7 -> 47.6. Text
+    `seqClock tail`; glossary (sequence); coverage item seq-clock-tail (late-sequence claims seqClock=EVENTS).
+    Scenario, schedule, known-schedule identical; **features 249032c3c12bcee9** over 178x; eight tests pass.
+  - R's census (098bace5) applied uncommitted (conflicts resolved: its callback experiment dropped, P1 replaces it),
+    built to /tmp/A-census (classpath /tmp/cp-A-census.txt), the worktree reset to HEAD: not in track-A.
+  - **Screen R41 (marks fixed before running; `bench/A-p4/screen.sh`).** Arms on S4bO: W = +waiter=CALLBACK, C =
+    +seqClock=TAIL, WC = both. Inventory (census on) + QuorumAudit, control 1,500 runs warm-up 300, keys 1 and 2;
+    RarePanel @control 1200 s per arm (W, C, WC) vs r40's S4bO (behaviour unchanged since: P4 byte-identical).
+    - W1 (W, WC vs S4bO): tail-started BeginRecoveries (census 'unplanned HOME sent RECOVER') per run <= 0.95x; tail
+      Home runs <= 0.95x; drain decisions <= 0.7x.
+    - C1 (C, WC): segment firings at the drain per run <= 0.6x; sequences holding messages at the end <= 0.6x.
+    - Guards vs S4bO: runs/s >= -10%, decisions <= +10%, Q6 per run >= -10%, both orders >= -5 points, every control
+      run passes; tail share and R39's overtaken-then-delivered reported.
+    - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6
+      below 0.85x S4bO's with non-overlapping 95% intervals.
+  - **Screen R41 results, Inventory + QuorumAudit** (`r41.py S4bO W C WC`, per run k1 | k2; census on in Inventory;
+    S4bO's QuorumAudit counts equal r39's, as P4 is byte-identical).
+    - W1: tail-started BeginRecoveries W 7.88 | 8.77 vs 8.36 | 9.41 (**0.94 | 0.93x, pass**), WC 0.94 | 0.93x; tail Home
+      runs W 12.6 | 13.5 vs 13.5 | 14.6 (**0.94 | 0.93x, pass**), WC 0.93 | 0.91x; decisions at the drain W 9.6 | 10.6
+      vs 14.7 | 14.9 (**0.66 | 0.71x: k1 pass, k2 fails narrowly**), WC 0.34 | 0.40x (pass). Callback releases 25.5 |
+      25.0 per run (R's experiment: 35, on S3).
+    - C1: segment firings at the drain C 7.3 | 7.5 vs 14.7 | 14.4 (**0.49 | 0.52x, pass**), WC 0.36 | 0.41x;
+      sequences holding messages at the end C 6.4 | 6.6 vs 13.0 | 12.6 (**0.49 | 0.52x, pass**), WC 0.37 | 0.43x;
+      at-tail-slot firings C 9.5 | 10.1, WC 5.8 | 6.1. C alone also lowers tail BeginRecoveries (0.95 | 0.95x) and
+      Home runs (0.94 | 0.94x).
+    - Guards (all arms vs S4bO, all pass): runs/s W 55.6 | 46.4, C 55.7 | 46.2, WC 57.0 | 46.7 vs 49.7 | 42.4 (load
+      varied; the RarePanel ran alongside), decisions -2 to -3%, Q6 1.36-1.37 | 1.34 (within 1%), both orders within
+      0.15 points, every control run passed (no non-passed outcome in 16 x 1,500 runs). Tail share (releases /
+      deferred, callback releases counted as releases) W 36.0 | 34.2%, WC 34.5 | 33.1% vs 19.0 | 18.5% (C 19.0 |
+      18.5%): reported, by construction. R39's overtaken-then-delivered PreAccepts unchanged (2.72 | 3.00 vs 2.73 |
+      3.02; R expected a fall), preempted coordinators unchanged (0.75 | 0.78).
+  - **Screen R41 results, RarePanel** (`r41-panel.out`, @control 1200 s per arm, 1,017,499 runs each; vs r40's
+    S4bO, 845,494 runs; `../A-part/r40/panelcmp.py`). Per run, S4bO | W | C | WC: rec Q NEITHER 1.03e-1 | 9.94e-2 |
+    1.01e-1 | 9.92e-2; NEITHER at minimal overlap 2.28e-2 | 2.24e-2 | 2.23e-2 | 2.22e-2; Q3 situation 3.9e-5 | 3.8e-5 |
+    3.7e-5 | 3.8e-5; WP not reported 1.17e-3 | 1.13e-3 | 1.16e-3 | 1.14e-3; C-stbl-c 1.04e-2 | 9.9e-3 | 1.02e-2 |
+    9.9e-3; RA F2 3.14e-2 | 3.01e-2 | 3.15e-2 | 3.01e-2, F5 8.8e-3 | 8.1e-3 | 8.6e-3 | 8.1e-3, F6 6.0e-3 | 5.6e-3 |
+    5.9e-3 | 5.5e-3, F7 1.76e-3 | 1.67e-3 | 1.72e-3 | 1.66e-3, F8 runs 8 | 10 | 10 | 10; C-rec-8c 3.4e-3 | 2.5e-3 |
+    3.2e-3 | 2.5e-3; C-rec-9 2.2e-3 in all. **Mark passes for all arms** (lowest listed ratio: W's F5 and F6 at 0.92x,
+    below S4bO beyond noise but above 0.85x). C stays within 0.97-1.0x of S4bO everywhere except C-rec-8c 0.92x. **Not
+    in the mark list: W and WC lower C-rec-8c (a recovery-wait case of the explainer) to 0.74x**; W costs 4-8% on the
+    RA chain and C-stbl-c.
+  - **Reading.** P4 is the substantive gain: +25-33% runs/s at identical behaviour. P3 (seqClock=TAIL) does what R
+    proposed for SEQUENCE's drain (drained segments halved, the tail's recoveries -5% as a side effect) at no cost on
+    the guards or the panel. P1 (waiter=CALLBACK) reproduces R's experiment (tail recoveries and Home runs -6..-7%,
+    25 callback releases per run) but its earlier delivery of awaited messages costs some of the rare situations
+    (C-rec-8c 0.74x, RA F5/F6 0.92x): fidelity against variety. R39's overtaking is not changed by either.
+  - **Checkpoint R41 (2026-11-30 22:10).** Commits `845bac17` (P4), `8ac69d24` (P1), `850437d2` (P3) and notes.
+    Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features
+    249032c3c12bcee9** (two new coverage items); the eight tests pass (XML 20:49, at `850437d2`); BurnTest -s 1 956/0/41/2/1 (at `845bac17`; no main-code change since).
+    **Merge request:** track-A at this commit (test-side; P4 byte-identical and faster for every bench; P1, P3 off).
+    **Request R41 (optional, detection power of P3):** from a clean worktree of this commit, arm S4bOC =
+    S4bO's params + `,seqClock=TAIL`, R35's protocol as R39 (controls @control directed+guided 2 x 120 s loop-seed 51
+    keys 1 and 2 -liveness-detects true, gate clean; quick 4 x 120 s seed 51; hard 8 x 600 s loop-seed 81; @unseen 4 x
+    600 s seed 81; @heldout2 2 x 600 s seed 81); about 25 CPU-hours now (P4's speed-up); `bench/A41-S4bOC-<part>`;
+    compare with A39-S4bO (S4bOC vs S4bO isolates the clock). Hard first if only part fits. W (waiter=CALLBACK) I
+    would not measure for detection unless the user wants the waiter's fidelity regardless of C-rec-8c. Not defaults.
+    For the user: P2 (Home runs as scheduled genes) and P5 (rule C) wait for you, as the coordinator said; R39's
+    overtaking (2.7 per run) is untouched by P1/P3. Next: A39/A41 results; P2/P5 after the user's decision.
+
 - **2026-11-30 (18:30 task: the fast-decision gap, 0.83-0.85x; RarePanel in the screens; checkpoint R40).** R39
   merged (11d2cdfb); track-A fast-forwarded (RarePanel 762d186d).
   - **Measurement (`468fb268` + this commit, counts only; all four Fingerprints identical; eight tests pass, XML

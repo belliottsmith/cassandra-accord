@@ -93,9 +93,22 @@ public class RoundEngine extends ScheduleDirector
         int next;
         long due, prevAt;
         boolean delivered;
+        /** the order the sequence was added in (ties of {@link #due}) */
+        long order;
         Seq(Round round, String key, Schedule.RoundGenes genes, List<Schedule.Segment> segments, boolean replies) { this.round = round; this.key = key; this.genes = genes; this.segments = segments; this.replies = replies; }
     }
-    final List<Seq> seqs = new ArrayList<>();
+    /** the live sequences, in the order added */
+    final Set<Seq> seqs = new java.util.LinkedHashSet<>();
+    /** the live sequences by slot (due, then the order added: R-tail.md section 4's queue of held segments) */
+    private final java.util.TreeSet<Seq> seqsByDue = new java.util.TreeSet<>((a, b) -> a.due != b.due ? Long.compare(a.due, b.due) : Long.compare(a.order, b.order));
+    private long seqsAdded;
+
+    private void addSeq(Seq q)
+    {
+        q.order = seqsAdded++;
+        seqs.add(q);
+        seqsByDue.add(q);
+    }
     /** under seqHeadRank, each round's cut ranking (members in rank order, shard after shard) */
     private final Map<Round, List<Id>> cutRankOf = new IdentityHashMap<>();
     /** the messages in flight at this decision */
@@ -111,6 +124,13 @@ public class RoundEngine extends ScheduleDirector
     /** the slot of the sequence's next segment: uniform over the round events left after the previous one (estimated) */
     private void schedule(Seq q)
     {
+        boolean live = seqsByDue.remove(q);
+        reschedule(q);
+        if (live) seqsByDue.add(q);
+    }
+
+    private void reschedule(Seq q)
+    {
         long left = Math.max(horizon - q.prevAt, queue.size() + 1);
         q.due = q.prevAt + 1 + (long) Math.floor(q.segments.get(q.next).u * left);
     }
@@ -124,7 +144,7 @@ public class RoundEngine extends ScheduleDirector
     private List<Action> fire(Seq q, String how)
     {
         List<Action> actions = new ArrayList<>();
-        Levels.RoundKind kind = Levels.RoundKind.of(q.round.kind);
+        Levels.RoundKind kind = q.round.roundKind;
         String prefix = "levels seq " + (q.replies ? "replies" : abbreviation(q.round.kind)) + ' ';
         while (q.next < q.segments.size() && actions.isEmpty())
         {
@@ -141,9 +161,7 @@ public class RoundEngine extends ScheduleDirector
                 if (!q.replies && schedule.restSupersededDrop > 0 && !pending.isEmpty())
                 {
                     // (a superseded remainder: the round's flow has moved on; rule B's drop, else the fate)
-                    Round latest = null;
-                    for (Round r : parts.rounds) if (r.flow == q.round.flow) latest = r;
-                    if (latest != q.round)
+                    if (parts.latestOf(q.round.flow) != q.round)
                     {
                         dropSuperseded = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ 0x5E5L)) < schedule.restSupersededDrop;
                         counts.merge(prefix + "rest superseded " + (dropSuperseded ? "drop" : "fate"), 1, Integer::sum);
@@ -208,11 +226,12 @@ public class RoundEngine extends ScheduleDirector
             q.round.notes.add((q.replies ? "reply " : "") + "seg " + segment.level + ' ' + how + ' ' + actions.size());
         }
         if (!actions.isEmpty()) q.delivered |= actions.stream().anyMatch(a -> a.verb == DELIVER);
-        q.prevAt = openedEvents;
+        q.prevAt = slotClock();
         if (q.next < q.segments.size()) schedule(q);
         else
         {
             seqs.remove(q);
+            seqsByDue.remove(q);
             for (InFlight m : q.held.keySet()) seqOf.remove(m, q);
         }
         return actions;
@@ -222,8 +241,7 @@ public class RoundEngine extends ScheduleDirector
     private void arrivals(List<Action> before, List<Action> with)
     {
         List<Seq> due = new ArrayList<>();
-        for (Seq q : seqs) if (q.due <= openedEvents) due.add(q);
-        due.sort((a, b) -> Long.compare(a.due, b.due));
+        for (Seq q : seqsByDue) { if (q.due > slotClock()) break; due.add(q); }
         for (Seq q : due)
         {
             for (Action a : fire(q, "at slot"))
@@ -255,7 +273,7 @@ public class RoundEngine extends ScheduleDirector
                 if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
                 if (latest == null)
                 {
-                    for (Round r : parts.rounds) if (r.flow == q.round.flow) latest = r;
+                    latest = parts.latestOf(q.round.flow);
                     if (latest != q.round) break;
                 }
                 boolean first = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ m.dst().id * 0x9E3779B97F4A7C15L ^ 0x01DEF1L)) < schedule.seqOlderFirst;
@@ -276,7 +294,14 @@ public class RoundEngine extends ScheduleDirector
         Seq q = seqOf.get(release);
         if (q == null) return false;
         if (rule.equals("at quiescence") || rule.equals("drain"))
-            for (Seq other : seqs) if (other.due < q.due && heldPending(other)) q = other;
+        {
+            // (the first in slot order, ties by the order added, that is due before it and holds messages)
+            for (Seq other : seqsByDue)
+            {
+                if (other.due >= q.due) break;
+                if (heldPending(other)) { q = other; break; }
+            }
+        }
         List<Action> actions = fire(q, rule);
         if (actions.isEmpty()) return false;
         List<Action> rest = new ArrayList<>(window);
@@ -303,17 +328,67 @@ public class RoundEngine extends ScheduleDirector
             int k = replySeqCount.merge(round, 1, Integer::sum);
             String key = keyOf(round);
             float u = (float) unit(mixKey(schedule.levelsSeed ^ mixKey(("rseq:" + key).hashCode()) ^ k));
-            q = new Seq(round, key, genesOf(key, Levels.RoundKind.of(round.kind)), List.of(new Schedule.Segment(null, u)), true);
-            q.prevAt = openedEvents;
+            q = new Seq(round, key, genesOf(key, round.roundKind), List.of(new Schedule.Segment(null, u)), true);
+            q.prevAt = slotClock();
             schedule(q);
             replySeqOf.put(round, q);
-            seqs.add(q);
+            addSeq(q);
         }
         q.held.put(reply, Schedule.Fate.DELIVER);
         seqOf.put(reply, q);
     }
+    private boolean endSeen;
+
+    /**
+     * (measurement, R-tail.md P3) once, as the work completes under SEQUENCE: the events opened against the horizon,
+     * and the sequences still holding messages with their next slot past the events opened (drained, for the
+     * protocol lost), by how far past (in events, and against the horizon); counted {@code levels late end ...}
+     */
+    private void endStats()
+    {
+        endSeen = true;
+        if (horizon <= 0) return;
+        double at = (double) openedEvents / horizon;
+        counts.merge("levels late end opened/horizon " + (at < 0.5 ? "<0.5" : at < 0.75 ? "0.5-0.75" : at < 1 ? "0.75-1" : at < 1.25 ? "1-1.25" : ">=1.25"), 1, Integer::sum);
+        for (Seq q : seqsByDue)
+        {
+            if (!heldPending(q)) continue;
+            long past = q.due - slotClock();
+            counts.merge("levels late end held " + (q.replies ? "replies" : abbreviation(q.round.kind)) + (q.next < q.segments.size() && q.segments.get(q.next).level == null ? " rest" : " cut"), 1, Integer::sum);
+            counts.merge("levels late end held past " + (past <= 0 ? "0 (due)" : past <= 5 ? "1-5" : past <= 20 ? "6-20" : past <= 50 ? "21-50" : ">50") + " events", 1, Integer::sum);
+            counts.merge("levels late end held slot " + (q.due <= horizon ? "within" : "past") + " horizon", 1, Integer::sum);
+        }
+    }
+
     /** the round events opened (with requests in flight) */
     long openedEvents;
+    /** under seqClock=TAIL, the liveness tail's decisions (R-tail.md P3; else 0) */
+    long tailTicks;
+
+    /** the clock of SEQUENCE's slots: the round events opened, and under seqClock=TAIL the tail's decisions too */
+    private long slotClock()
+    {
+        return openedEvents + tailTicks;
+    }
+
+    /**
+     * under seqClock=TAIL, with no event to open: the segments whose slot the clock has reached (by the tail's
+     * decisions) fire now, in slot order, at the window's head (counted {@code at tail slot})
+     * @return true if that enacted something
+     */
+    private boolean tailArrivals()
+    {
+        List<Seq> due = new ArrayList<>();
+        for (Seq q : seqsByDue) { if (q.due > slotClock()) break; due.add(q); }
+        List<Action> actions = new ArrayList<>();
+        for (Seq q : due) actions.addAll(fire(q, "at tail slot"));
+        if (actions.isEmpty()) return false;
+        List<Action> rest = new ArrayList<>(window);
+        window.clear();
+        window.addAll(actions);
+        window.addAll(rest);
+        return true;
+    }
 
     /**
      * (measurement) as an event opens, before its deliveries: for each earlier round 1, 2, 4 and 8 events back, how many of
@@ -330,7 +405,7 @@ public class RoundEngine extends ScheduleDirector
             if (k != 1 && k != 2 && k != 4 && k != 8) continue;
             int got = 0;
             for (Id id : t.deliver) if (t.round.delivered.containsKey(id)) ++got;
-            String kind = Levels.RoundKind.of(t.round.kind) == Levels.RoundKind.PRE_ACCEPT ? "PA" : "other";
+            String kind = t.round.roundKind == Levels.RoundKind.PRE_ACCEPT ? "PA" : "other";
             if (!t.deliver.isEmpty()) counts.merge("levels late " + kind + " after " + k + ": " + (got == 0 ? "none" : got < t.deliver.size() ? "some" : "all"), 1, Integer::sum);
             if (t.narrow != null)
                 counts.merge("levels late PA narrow after " + k + ": " + (narrow(t.round, t.narrow) ? "kept" : "lost"), 1, Integer::sum);
@@ -347,7 +422,7 @@ public class RoundEngine extends ScheduleDirector
     final ArrayDeque<Event> queue = new ArrayDeque<>();
     final ArrayDeque<Action> window = new ArrayDeque<>();
     /** the pending set: sent, undelivered requests of fate DELIVER, by the event that deferred them (their age) */
-    final Map<InFlight, Long> pendingSet = new LinkedHashMap<>();
+    final Held pendingSet;
     long eventCount;
     final Roles roles;
     /** the schedule's text as the run began (see {@link #materialised}) */
@@ -360,6 +435,7 @@ public class RoundEngine extends ScheduleDirector
     {
         super(schedule, context, parts, random);
         this.roles = new Roles(parts);
+        this.pendingSet = new Held(parts);
         this.initialText = schedule.toText();
     }
 
@@ -378,11 +454,11 @@ public class RoundEngine extends ScheduleDirector
         this.simulation = simulation;
         ++decisionIndex;
 
-        Set<InFlight> inFlight = Collections.newSetFromMap(new IdentityHashMap<>());
-        inFlight.addAll(choices.messages);
+        Set<InFlight> inFlight = Collections.newSetFromMap(new IdentityHashMap<>(choices.messages.size()));
+        for (InFlight message : choices.messages) inFlight.add(message);
         inFlightNow = choices.messages;
         inFlightSet = inFlight;
-        pendingSet.keySet().retainAll(inFlight);
+        pendingSet.retainAll(inFlight);
         if (windowFrom.size() > 256) windowFrom.keySet().retainAll(inFlight);
         if (gapTracked.size() > 256) gapTracked.keySet().retainAll(inFlight);
         // measurement: messages in flight and held pending at decisions (the per-decision scans' lengths)
@@ -518,6 +594,10 @@ public class RoundEngine extends ScheduleDirector
                 return redecide(simulation, choices);
         }
 
+        // 4'. under seqClock=TAIL, segments whose slot the tail's decisions have reached (R-tail.md P3)
+        if (tailTicks > 0 && tailArrivals())
+            return redecide(simulation, choices);
+
         // 4a. crashes at slots their flows never sent fire at the flows' last rounds, once nothing of them is in flight
         if (schedule.deadCrashAt == Schedule.DeadCrash.IMMEDIATE)
             fireDeadCrashes(choices);
@@ -545,9 +625,19 @@ public class RoundEngine extends ScheduleDirector
             pendingSet.remove(release);
             return released(true, count(deliver(release, "levels release waiter", null)));
         }
+        // (under waiter=CALLBACK, R-tail.md P1: then the oldest held message whose reply a live coordination awaits)
+        release = schedule.waiter == Schedule.Waiter.CALLBACK ? oldestAwaitedByCallback(choices) : null;
+        if (release != null && early(release, "early callback"))
+            return redecide(simulation, choices);
+        if (release != null)
+        {
+            pendingSet.remove(release);
+            return released(true, count(deliver(release, "levels release callback", null)));
+        }
         // (under rule C, R 14.3, the user's decision: a message no waiter needs is released only when nothing else can
         //  happen, i.e. after heals, fallback starts and the positions tail's timeouts, progress log runs and clock; the
         //  drain at the end of the work is unchanged)
+        if (sequences() && !endSeen && simulation.isWorkComplete()) endStats();
         release = !simulation.isWorkComplete() ? null : oldestPending(false);
         if (release != null && early(release, "drain"))
             return redecide(simulation, choices);
@@ -588,6 +678,7 @@ public class RoundEngine extends ScheduleDirector
         }
         lastReleased = false;
         Decision tail = this.tail.tail(simulation, choices, Collections.emptyList(), throttled);
+        if (tail != null && schedule.seqClock == Schedule.SeqClock.TAIL && sequences()) ++tailTicks;
         if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
             return redecide(simulation, choices);
         if (tail == null)
@@ -610,7 +701,7 @@ public class RoundEngine extends ScheduleDirector
         Round round = parts.round(reply);
         if (round == null || reply.src().equals(reply.dst()) || round.occurrence > MAX_REPEATS)
             return true;
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         Schedule.RoundGenes genes = genesOf(keyOf(round), kind);
         Levels.Level replyLevel = suspectRounds.contains(round) ? Levels.Level.QUORUM : genes.reply;
         String label = Roles.labelOf(round);
@@ -649,11 +740,8 @@ public class RoundEngine extends ScheduleDirector
 
     private boolean preAcceptSent(int op)
     {
-        String label = "T" + op;
-        for (Round round : parts.rounds)
-            if (label.equals(Roles.labelOf(round)) && round.kind.equals("PRE_ACCEPT"))
-                return true;
-        return false;
+        // (RoundKind PRE_ACCEPT is exactly the kind PRE_ACCEPT)
+        return !indexedRounds("T" + op, Levels.RoundKind.PRE_ACCEPT).isEmpty();
     }
 
     /**
@@ -693,11 +781,12 @@ public class RoundEngine extends ScheduleDirector
             // (Y's TxnId is not issued while held: its kind witnesses X's if either kind is a write or sync point, as anchorHeads checks once issued)
             if (ty != null && !(ty.kind().witnesses(tx) || tx.kind().witnesses(ty))) continue;
             String xl = "T" + x;
-            for (InFlight m : pendingSet.keySet())
+            for (Map.Entry<Round, LinkedHashMap<InFlight, Long>> held : pendingSet.byRound().entrySet())
+            for (InFlight m : held.getValue().keySet())
             {
                 if (m.isReply()) continue;
-                Round p = parts.round(m);
-                if (p == null || p.ballot != 0 || !xl.equals(Roles.labelOf(p)) || Levels.RoundKind.of(p.kind) != Levels.RoundKind.PRE_ACCEPT || roles.voted(xl, m.dst())) continue;
+                Round p = held.getKey();
+                if (p.ballot != 0 || !xl.equals(Roles.labelOf(p)) || p.roundKind != Levels.RoundKind.PRE_ACCEPT || roles.voted(xl, m.dst())) continue;
                 boolean elector = false;
                 for (Shard shard : shards) elector |= shard.contains(m.dst()) && shard.isInFastPath(m.dst());
                 if (!elector) continue;
@@ -712,26 +801,61 @@ public class RoundEngine extends ScheduleDirector
 
     private @Nullable InFlight oldestPending(boolean awaited, @Nullable java.util.function.Predicate<InFlight> only)
     {
-        Map<Flow, Round> latest = null;
-        Map<Round, Boolean> isShort = null;
-        if (awaited)
+        return oldestPending(awaited, only, null);
+    }
+
+    /**
+     * {@link #oldestPending(boolean, java.util.function.Predicate)}, of the rounds of transaction {@code label} only if
+     * given (the predicate must reject the others); searched over the held messages' rounds (R-tail.md section 4)
+     * unless neither is given, with ties as a scan in the order held (the first held wins)
+     */
+    private @Nullable InFlight oldestPending(boolean awaited, @Nullable java.util.function.Predicate<InFlight> only, @Nullable String label)
+    {
+        if (!awaited && label == null)
+            return oldestPendingScan(only);
+        InFlight best = null;
+        long bestAge = Long.MAX_VALUE, bestKey = Long.MAX_VALUE, bestNumber = Long.MAX_VALUE;
+        for (Map.Entry<Round, LinkedHashMap<InFlight, Long>> held : pendingSet.byRound().entrySet())
         {
-            latest = new IdentityHashMap<>();
-            for (Round round : parts.rounds) latest.put(round.flow, round);
-            isShort = new IdentityHashMap<>();
+            Round round = held.getKey();
+            if (label != null && !label.equals(Roles.labelOf(round))) continue;
+            if (awaited && parts.latestOf(round.flow) != round) continue;
+            boolean checked = !awaited;
+            for (Map.Entry<InFlight, Long> e : held.getValue().entrySet())
+            {
+                if (only != null && !only.test(e.getKey())) continue;
+                if (reserved != null && reserved.contains(e.getKey())) continue;
+                if (!checked)
+                {
+                    // (as the scan: the round's shortness is asked once one of its messages passes the filters)
+                    if (!isShort(round)) break;
+                    checked = true;
+                }
+                long age = e.getValue();
+                if (age > bestAge) continue;
+                long key = mixKey(schedule.levelsSeed ^ e.getKey().dst().id * 0x9E3779B97F4A7C15L ^ e.getKey().requestId());
+                long number = pendingSet.number(e.getKey());
+                if (age < bestAge || key < bestKey || (key == bestKey && number < bestNumber))
+                {
+                    best = e.getKey();
+                    bestAge = age;
+                    bestKey = key;
+                    bestNumber = number;
+                }
+            }
         }
+        return best;
+    }
+
+    /** {@link #oldestPending(boolean, java.util.function.Predicate)} over every held message, in the order held */
+    private @Nullable InFlight oldestPendingScan(@Nullable java.util.function.Predicate<InFlight> only)
+    {
         InFlight best = null;
         long bestAge = Long.MAX_VALUE, bestKey = Long.MAX_VALUE;
         for (Map.Entry<InFlight, Long> e : pendingSet.entrySet())
         {
             if (only != null && !only.test(e.getKey())) continue;
             if (reserved != null && reserved.contains(e.getKey())) continue;
-            if (awaited)
-            {
-                Round round = parts.round(e.getKey());
-                if (round == null || latest.get(round.flow) != round) continue;
-                if (isShort != null && !isShort.computeIfAbsent(round, this::isShort)) continue;
-            }
             long key = mixKey(schedule.levelsSeed ^ e.getKey().dst().id * 0x9E3779B97F4A7C15L ^ e.getKey().requestId());
             if (e.getValue() < bestAge || (e.getValue() == bestAge && key < bestKey))
             {
@@ -740,6 +864,44 @@ public class RoundEngine extends ScheduleDirector
                 bestKey = key;
             }
         }
+        return best;
+    }
+
+    /**
+     * @return the oldest held message (ties keyed, then the first held, as {@link #oldestPending}; none reserved by
+     *         rule E) whose reply a live coordination awaits: a registered callback ({@link Choices#awaitingReplies})
+     *         whose round's flow, if scheduled, has not crashed (R-tail.md P1; {@link Schedule.Waiter#CALLBACK})
+     */
+    private @Nullable InFlight oldestAwaitedByCallback(Choices choices)
+    {
+        if (pendingSet.isEmpty())
+            return null;
+        InFlight best = null;
+        long bestAge = Long.MAX_VALUE, bestKey = Long.MAX_VALUE, bestNumber = Long.MAX_VALUE;
+        for (accord.test.impl.directed.DirectedNetwork.AwaitingReply a : choices.awaitingReplies)
+        {
+            List<InFlight> held = pendingSet.byWaitKey(requestKey(a.node(), a.messageId()));
+            if (held == null) continue;
+            Round r = a.isClientPoll() ? null : parts.round(a);
+            SFlow f = r == null ? null : flowOf(r.flow);
+            if (f != null && f.crashed) continue;
+            for (InFlight m : held)
+            {
+                if (reserved != null && reserved.contains(m)) continue;
+                long age = pendingSet.get(m);
+                if (age > bestAge) continue;
+                long key = mixKey(schedule.levelsSeed ^ m.dst().id * 0x9E3779B97F4A7C15L ^ m.requestId());
+                long number = pendingSet.number(m);
+                if (age < bestAge || key < bestKey || (key == bestKey && number < bestNumber))
+                {
+                    best = m;
+                    bestAge = age;
+                    bestKey = key;
+                    bestNumber = number;
+                }
+            }
+        }
+        if (best != null) counts.merge("levels release callback by " + abbreviation(parts.round(best) == null ? "?" : parts.round(best).kind) + (best.isReply() ? " reply" : " request"), 1, Integer::sum);
         return best;
     }
 
@@ -754,7 +916,7 @@ public class RoundEngine extends ScheduleDirector
         SFlow flow = byPartsFlow.get(round.flow);
         if (flow != null && flow.crashed)
             return false;
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         Schedule.RoundGenes genes = genesOf(keyOf(round), kind);
         Levels.Level replyLevel = suspectRounds.contains(round) ? Levels.Level.QUORUM : genes.reply;
         String label = Roles.labelOf(round);
@@ -846,14 +1008,14 @@ public class RoundEngine extends ScheduleDirector
             Round round = parts.round(m);
             if (round == null || !label.equals(Roles.labelOf(round)) || m.isReply() != replies) return false;
             if (to != null) return m.dst().equals(to);
-            if (Levels.RoundKind.of(round.kind) != k || (anchor.recovered && round.ballot <= 0)) return false;
+            if (round.roundKind != k || (anchor.recovered && round.ballot <= 0)) return false;
             Id node = replies ? m.src() : m.dst();
             if (only != null && !only.contains(node)) return false;
             if (shards == null) return true;
             for (Shard shard : shards)
                 if (shard.contains(node) && (!electors || shard.isInFastPath(node))) return true;
             return false;
-        });
+        }, label);
     }
 
     /** resolve the event's cut, fates and order (section 5, steps 1 and 4; no composition or catch-up yet) */
@@ -886,7 +1048,7 @@ public class RoundEngine extends ScheduleDirector
         if (horizon < 0) horizon = Math.round(schedule.lateHorizonPerFlow * flows.size());
         lateStats(round);
         String key = keyOf(round);
-        Schedule.RoundGenes genes = genesOf(key, Levels.RoundKind.of(round.kind));
+        Schedule.RoundGenes genes = genesOf(key, round.roundKind);
         int yOp = coordinatorPreAcceptOp(round);
         if (yOp >= 0 && schedule.pairTimestampChance > 0)
             pairTimestamps(yOp, requests);
@@ -926,7 +1088,7 @@ public class RoundEngine extends ScheduleDirector
         Seq seq = null;
         if (sequences() && genes.fate != null)
         {
-            seq = new Seq(round, key, genes, genes.seq != null ? genes.seq : schedule.drawnSequence(key, Levels.RoundKind.of(round.kind)), false);
+            seq = new Seq(round, key, genes, genes.seq != null ? genes.seq : schedule.drawnSequence(key, round.roundKind), false);
             counts.merge("levels seq drawn " + (seq.segments.size() - 1), 1, Integer::sum);
             StringBuilder sn = new StringBuilder("seq");
             for (Schedule.Segment s : seq.segments) sn.append(' ').append(s.toText());
@@ -956,15 +1118,15 @@ public class RoundEngine extends ScheduleDirector
         }
         if (seq != null && !seq.held.isEmpty())
         {
-            seq.prevAt = openedEvents;
+            seq.prevAt = slotClock();
             schedule(seq);
-            seqs.add(seq);
+            addSeq(seq);
         }
         if (lateFates.size() > 0) counts.merge("levels late fates " + (lateFates.size() > 1 ? "mixed" : "uniform"), 1, Integer::sum);
         if (!lateFates.isEmpty())
         {
             LateTrack t = new LateTrack(round, lateDeliver, openedEvents);
-            if (round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && Levels.RoundKind.of(round.kind) == Levels.RoundKind.PRE_ACCEPT)
+            if (round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && round.roundKind == Levels.RoundKind.PRE_ACCEPT)
             {
                 String label = Roles.labelOf(round);
                 int op = label == null ? -1 : opOf(label);
@@ -1017,7 +1179,7 @@ public class RoundEngine extends ScheduleDirector
      */
     private void slowMarks(Round round, String key, Schedule.RoundGenes genes, Set<Id> cut, List<InFlight> requests, List<InFlight> awaited)
     {
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         Levels.Level level = genes.slow != null ? genes.slow : schedule.drawnSlow(key, kind);
         if (level == Levels.Level.NONE) return;
         boolean pa = kind == Levels.RoundKind.PRE_ACCEPT;
@@ -1138,7 +1300,7 @@ public class RoundEngine extends ScheduleDirector
         Round round = parts.round(reply);
         if (round == null || (schedule.replyFateWeights == null && schedule.roundGenes.isEmpty())) return null;
         String key = keyOf(round);
-        Schedule.RoundGenes genes = genesOf(key, Levels.RoundKind.of(round.kind));
+        Schedule.RoundGenes genes = genesOf(key, round.roundKind);
         Schedule.Fate fate = genes.rfate != null ? genes.rfate : schedule.drawnReplyFate(key);
         if (fate != Schedule.Fate.DROP) return null;
         lost.add(requestKey(reply.dst(), reply.requestId()));
@@ -1169,7 +1331,7 @@ public class RoundEngine extends ScheduleDirector
     private void slowPathAtNext(Round round)
     {
         if (round.flow.kind != Flow.Kind.COORD || round.ballot != 0 || round.txn != null) return;
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         if (kind != Levels.RoundKind.ACCEPT && kind != Levels.RoundKind.COMMIT) return;
         String label = Roles.labelOf(round);
         int op = label == null ? -1 : opOf(label);
@@ -1235,7 +1397,7 @@ public class RoundEngine extends ScheduleDirector
             Round p = e.getKey();
             String keyP = keyOf(p);
             if (superseded(p, keyP, "out", genes, e.getValue(), before, with)) continue;
-            Levels.RoundKind kindP = Levels.RoundKind.of(p.kind);
+            Levels.RoundKind kindP = p.roundKind;
             String label = Roles.labelOf(p);
             int op = label == null ? -1 : opOf(label);
             List<Shard> shards = op < 0 ? null : context.shards(op);
@@ -1318,11 +1480,9 @@ public class RoundEngine extends ScheduleDirector
             return false;
         if (genes.cu != null)
             for (String k : genes.cu.keySet()) if (k.startsWith(keyP + "|" + side + "|")) return false;
-        Round latest = null;
-        for (Round r : parts.rounds) if (r.flow == p.flow) latest = r;
-        if (latest == p)
+        if (parts.latestOf(p.flow) == p)
             return false;
-        Levels.RoundKind kind = Levels.RoundKind.of(p.kind);
+        Levels.RoundKind kind = p.roundKind;
         int group = side.equals("rep") ? 2 : kind == Levels.RoundKind.COMMIT || kind == Levels.RoundKind.APPLY ? 1 : 0;
         float[] weights = java.util.Arrays.copyOfRange(w, 3 * group, 3 * group + 3);
         int fate = pick(weights, unit(mixKey(genes.modeSeed ^ mixKey(keyP.hashCode()) ^ (side.equals("rep") ? 0x5E9L : 0x5E0L))));
@@ -1348,7 +1508,7 @@ public class RoundEngine extends ScheduleDirector
             Round p = e.getKey();
             String keyP = keyOf(p);
             if (superseded(p, keyP, "rep", genes, e.getValue(), before, with)) continue;
-            Levels.RoundKind kindP = Levels.RoundKind.of(p.kind);
+            Levels.RoundKind kindP = p.roundKind;
             String label = Roles.labelOf(p);
             int op = label == null ? -1 : opOf(label);
             List<Shard> shards = op < 0 ? null : context.shards(op);
@@ -1394,7 +1554,7 @@ public class RoundEngine extends ScheduleDirector
     private void compose(Event event, Schedule.RoundGenes genes, Set<Id> cut, List<Action> before, Set<String> skip)
     {
         Round s = event.round;
-        Levels.RoundKind kindS = Levels.RoundKind.of(s.kind);
+        Levels.RoundKind kindS = s.roundKind;
         Map<Round, List<InFlight>> requests = new LinkedHashMap<>(), replies = new LinkedHashMap<>();
         for (Map.Entry<InFlight, Long> e : pendingSet.entrySet())
         {
@@ -1407,7 +1567,7 @@ public class RoundEngine extends ScheduleDirector
         {
             Round p = e.getKey();
             String keyP = keyOf(p);
-            Levels.RoundKind kindP = Levels.RoundKind.of(p.kind);
+            Levels.RoundKind kindP = p.roundKind;
             String label = Roles.labelOf(p);
             int op = label == null ? -1 : opOf(label);
             List<Shard> shards = op < 0 ? null : context.shards(op);
@@ -1537,7 +1697,7 @@ public class RoundEngine extends ScheduleDirector
      */
     private @Nullable Set<Id> suspectCut(Event event, Round round, List<InFlight> requests, Schedule.RoundGenes genes, List<Action> before, Set<String> skip)
     {
-        if (schedule.suspectChance <= 0 || Levels.RoundKind.of(round.kind) != Levels.RoundKind.RECOVER)
+        if (schedule.suspectChance <= 0 || round.roundKind != Levels.RoundKind.RECOVER)
             return null;
         SFlow flow = flowOf(round.flow);
         if (flow == null || flow.genes.type != Schedule.FlowType.REC || !isSuspect(flow) || suspectBegun.contains(flow))
@@ -1564,7 +1724,7 @@ public class RoundEngine extends ScheduleDirector
         {
             if (e.getValue() >= event.index || e.getKey().isReply()) continue;
             Round p = parts.round(e.getKey());
-            if (p != null && x.equals(Roles.labelOf(p)) && Levels.RoundKind.of(p.kind) == Levels.RoundKind.PRE_ACCEPT)
+            if (p != null && x.equals(Roles.labelOf(p)) && p.roundKind == Levels.RoundKind.PRE_ACCEPT)
                 pendingPreAccept.putIfAbsent(e.getKey().dst(), e.getKey());
         }
         Id xCoordinator = context.coordinator(op);
@@ -1961,31 +2121,17 @@ public class RoundEngine extends ScheduleDirector
         return rounds;
     }
 
+    /** @return the rounds of the label and kind, in the order sent (a copy, as callers filter it) */
     private List<Round> roundsOf(String label, Levels.RoundKind kind)
     {
-        // an index of the rounds by label and kind, rebuilt when a decision has been applied since, or a round added
-        // (labels and kinds do not change between decisions); a copy, as callers filter it
-        long call = simulation == null ? -1 : simulation.calls();
-        if (roundsIndex == null || call != roundsIndexCall || call < 0 || parts.rounds.size() != roundsIndexSize)
-        {
-            roundsIndex = new HashMap<>();
-            for (Round round : parts.rounds)
-            {
-                String of = Roles.labelOf(round);
-                if (of == null) continue;
-                roundsIndex.computeIfAbsent(of, ignore -> new java.util.EnumMap<>(Levels.RoundKind.class))
-                           .computeIfAbsent(Levels.RoundKind.of(round.kind), ignore -> new ArrayList<>()).add(round);
-            }
-            roundsIndexCall = call;
-            roundsIndexSize = parts.rounds.size();
-        }
-        Map<Levels.RoundKind, List<Round>> byKind = roundsIndex.get(label);
-        List<Round> rounds = byKind == null ? null : byKind.get(kind);
-        return rounds == null ? new ArrayList<>() : new ArrayList<>(rounds);
+        return new ArrayList<>(indexedRounds(label, kind));
     }
-    private @Nullable Map<String, Map<Levels.RoundKind, List<Round>>> roundsIndex;
-    private long roundsIndexCall = -1;
-    private int roundsIndexSize = -1;
+
+    /** @return the rounds of the label and kind, in the order sent ({@link Rounds#roundsOf}: not to be modified) */
+    private List<Round> indexedRounds(String label, Levels.RoundKind kind)
+    {
+        return parts.roundsOf(label, kind);
+    }
 
     /**
      * @return null if the anchor is not reached; else the count's name: reached, or reached after falling back along
@@ -2099,7 +2245,7 @@ public class RoundEngine extends ScheduleDirector
     private @Nullable Object[] recoveryYHead(Round round, String key, List<InFlight> requests)
     {
         float[] w = schedule.recoveryYHeadWeights;
-        if (w == null || w.length < 2 || w[0] + w[1] <= 0 || Levels.RoundKind.of(round.kind) != Levels.RoundKind.RECOVER)
+        if (w == null || w.length < 2 || w[0] + w[1] <= 0 || round.roundKind != Levels.RoundKind.RECOVER)
             return null;
         String xl = Roles.labelOf(round);
         int x = xl == null ? -1 : opOf(xl);
@@ -2177,7 +2323,7 @@ public class RoundEngine extends ScheduleDirector
             Round round = parts.round(m);
             if (round == null || !label.equals(Roles.labelOf(round))) continue;
             if (to != null) { if (m.dst().equals(to)) return false; continue; }
-            Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+            Levels.RoundKind kind = round.roundKind;
             if (kind.ordinal() >= anchor.kind.ordinal() && kind.ordinal() <= Levels.RoundKind.APPLY.ordinal() && (!anchor.recovered || round.ballot > 0)) return false;
         }
         return true;
@@ -2249,9 +2395,7 @@ public class RoundEngine extends ScheduleDirector
                 if (!m.isFromClient() && !m.isReply() && parts.round(m) == xr) { any = true; inCut |= cut != null && cut.contains(m.dst()); }
         if (inCut) return "X pending to Y's cut";
         if (any) return cut == null ? "X pending" : "X pending elsewhere only";
-        Round latest = null;
-        for (Round r : parts.rounds) if (r.flow == xr.flow) latest = r;
-        return latest != xr ? "X finished (moved on)" : "X finished (at PreAccept)";
+        return parts.latestOf(xr.flow) != xr ? "X finished (moved on)" : "X finished (at PreAccept)";
     }
 
     private void recordRelease(int y)
@@ -2320,7 +2464,7 @@ public class RoundEngine extends ScheduleDirector
         int op = label == null ? -1 : opOf(label);
         int[] ky = context.keys(y);
         String rel = op < 0 ? "no txn" : op == x ? "X" : op == y ? "Y" : ky == null ? "other" : op < context.txnCount() && Anchor.sharesKey(ky, context.keys(op)) ? "key-sharing" : "unrelated";
-        return r.flow.kind + (r.ballot != 0 ? " rec" : "") + " " + Levels.RoundKind.of(r.kind) + " of " + rel;
+        return r.flow.kind + (r.ballot != 0 ? " rec" : "") + " " + r.roundKind + " of " + rel;
     }
 
     /** measurement: at Y's PreAccept sent, the events queued ahead of it, and X's pending PreAccept requests to Y's recipients */
@@ -2514,7 +2658,7 @@ public class RoundEngine extends ScheduleDirector
      */
     private @Nullable java.util.function.Predicate<Id> anchorHeads(Round round, Set<String> skip)
     {
-        if (Levels.RoundKind.of(round.kind) != Levels.RoundKind.PRE_ACCEPT)
+        if (round.roundKind != Levels.RoundKind.PRE_ACCEPT)
             return null;
         String label = Roles.labelOf(round);
         int y = label == null ? -1 : opOf(label);
@@ -2533,7 +2677,7 @@ public class RoundEngine extends ScheduleDirector
                 for (InFlight m : pendingSet.keySet())
                 {
                     Round p = m.isReply() ? null : parts.round(m);
-                    if (p != null && xl.equals(Roles.labelOf(p)) && Levels.RoundKind.of(p.kind) == Levels.RoundKind.PRE_ACCEPT) pendingX.add(m.dst());
+                    if (p != null && xl.equals(Roles.labelOf(p)) && p.roundKind == Levels.RoundKind.PRE_ACCEPT) pendingX.add(m.dst());
                 }
                 for (Shard shard : shards)
                     for (Id id : shard.nodes)
@@ -2648,7 +2792,7 @@ public class RoundEngine extends ScheduleDirector
         if (explicit != null) level = Levels.REPLY.parse(explicit);
         else
         {
-            Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+            Levels.RoundKind kind = round.roundKind;
             Levels.Level[] levels = Levels.REPLY.values();
             float[] weights = schedule.crashReplyWeights != null ? schedule.crashReplyWeights : Schedule.CRASH_REPLIES;
             boolean[] present = new boolean[levels.length];
@@ -2751,7 +2895,7 @@ public class RoundEngine extends ScheduleDirector
     {
         if (level == Levels.Level.NONE)
             return true;
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         String label = Roles.labelOf(round);
         int op = label == null ? -1 : opOf(label);
         List<Shard> shards = op < 0 ? null : context.shards(op);
@@ -2953,7 +3097,7 @@ public class RoundEngine extends ScheduleDirector
             for (int si = 0 ; si < shards.size() ; ++si)
             {
                 if (!shards.get(si).contains(node)) continue;
-                Schedule.ShardGenes sg = shardGenes(keyOf(round), genes, Levels.RoundKind.of(round.kind), si);
+                Schedule.ShardGenes sg = shardGenes(keyOf(round), genes, round.roundKind, si);
                 Schedule.Fate fate = sg == null ? genes.fate : sg.fate;
                 return fate == Schedule.Fate.DELIVER ? fate : suspectDeliver(round, op, shards.get(si), node, fate);
             }
@@ -2969,7 +3113,7 @@ public class RoundEngine extends ScheduleDirector
     private Schedule.Fate suspectDeliver(Round round, int op, Shard shard, Id node, Schedule.Fate fate)
     {
         if (schedule.suspectDeliverChance <= 0 || round.ballot != 0 || round.flow.kind != Flow.Kind.COORD
-            || Levels.RoundKind.of(round.kind) != Levels.RoundKind.PRE_ACCEPT || !shard.isInFastPath(node))
+            || round.roundKind != Levels.RoundKind.PRE_ACCEPT || !shard.isInFastPath(node))
             return fate;
         boolean planned = false;
         for (SFlow flow : flows) planned |= flow.genes.type == Schedule.FlowType.REC && flow.genes.op == op && isSuspect(flow);
@@ -2993,7 +3137,7 @@ public class RoundEngine extends ScheduleDirector
         {
             String key = keyOf(round);
             if (key.matches(".*\\s.*") || m.roundGenes.containsKey(key)) continue;
-            Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+            Levels.RoundKind kind = round.roundKind;
             Schedule.RoundGenes genes = Schedule.RoundGenes.parse(("x " + genesOf(key, kind).toText()).split(" "), 1);
             if (schedule.roundGenes.get(key) == null && perShard(key, genesOf(key, kind)))
             {
@@ -3131,7 +3275,7 @@ public class RoundEngine extends ScheduleDirector
             cut.addAll(recipients);
             return cut;
         }
-        Levels.RoundKind kind = Levels.RoundKind.of(round.kind);
+        Levels.RoundKind kind = round.roundKind;
         accord.primitives.TxnId txnId = context.txnId(op);
         Set<Id> covered = new HashSet<>();
         for (int si = 0 ; si < shards.size() ; ++si)
@@ -3351,7 +3495,7 @@ public class RoundEngine extends ScheduleDirector
         for (Round r : parts.rounds)
         {
             if (r == next) break;
-            if (r.flow == next.flow && r.ballot == next.ballot && Levels.RoundKind.of(r.kind) == Levels.RoundKind.RECOVER) begin = r;
+            if (r.flow == next.flow && r.ballot == next.ballot && r.roundKind == Levels.RoundKind.RECOVER) begin = r;
         }
         if (begin == null || !partDone.add(begin)) return;
         String label = Roles.labelOf(begin);

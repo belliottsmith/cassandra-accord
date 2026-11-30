@@ -209,9 +209,8 @@ public final class Roles
     public long firstReached(String label, Levels.RoundKind kind, Id node)
     {
         long first = Long.MAX_VALUE;
-        for (Round round : parts.rounds)
-            if (label.equals(labelOf(round)) && Levels.RoundKind.of(round.kind) == kind)
-                first = Math.min(first, witnessedAt(round, node));
+        for (Round round : parts.roundsOf(label, kind))
+            first = Math.min(first, witnessedAt(round, node));
         return first;
     }
 
@@ -230,8 +229,12 @@ public final class Roles
     /** STABLE(X): a Stable, Read or Apply of X delivered (a Commit is not stable) */
     public boolean stable(String x, Id node)
     {
-        for (Round round : parts.rounds)
-            if (x.equals(labelOf(round)) && (round.kind.startsWith("STABLE") || round.kind.startsWith("APPLY") || round.kind.equals("READ")) && witness(round, node))
+        // (STABLE*, READ are of kind COMMIT, APPLY* of kind APPLY)
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.COMMIT))
+            if ((round.kind.startsWith("STABLE") || round.kind.equals("READ")) && witness(round, node))
+                return true;
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.APPLY))
+            if (witness(round, node))
                 return true;
         return false;
     }
@@ -240,8 +243,8 @@ public final class Roles
     public int latestAccept(String x)
     {
         int latest = -1;
-        for (Round round : parts.rounds)
-            if (x.equals(labelOf(round)) && round.kind.equals("ACCEPT"))
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.ACCEPT))
+            if (round.kind.equals("ACCEPT"))
                 latest = Math.max(latest, round.ballot);
         return latest;
     }
@@ -250,8 +253,8 @@ public final class Roles
     public boolean acceptedLatest(String x, Id node)
     {
         int latest = latestAccept(x);
-        for (Round round : parts.rounds)
-            if (x.equals(labelOf(round)) && round.kind.equals("ACCEPT") && round.ballot == latest && witness(round, node))
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.ACCEPT))
+            if (round.kind.equals("ACCEPT") && round.ballot == latest && witness(round, node))
                 return true;
         return false;
     }
@@ -259,8 +262,8 @@ public final class Roles
     /** ACCEPTED(X, b>0): an Accept of X at a recovery ballot delivered (R-interleaving.md 15) */
     public boolean acceptedRecovered(String x, Id node)
     {
-        for (Round round : parts.rounds)
-            if (x.equals(labelOf(round)) && round.kind.equals("ACCEPT") && round.ballot > 0 && witness(round, node))
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.ACCEPT))
+            if (round.kind.equals("ACCEPT") && round.ballot > 0 && witness(round, node))
                 return true;
         return false;
     }
@@ -270,9 +273,9 @@ public final class Roles
     {
         int latest = latestAccept(x);
         boolean older = false;
-        for (Round round : parts.rounds)
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.ACCEPT))
         {
-            if (!x.equals(labelOf(round)) || !round.kind.equals("ACCEPT") || !witness(round, node)) continue;
+            if (!round.kind.equals("ACCEPT") || !witness(round, node)) continue;
             if (round.ballot == latest) return false;
             older = true;
         }
@@ -282,8 +285,8 @@ public final class Roles
     /** PROMISED(X, b): a BeginRecovery or BeginInvalidation of X at ballot index b delivered (any ballot if b < 0) */
     public boolean promised(String x, int ballot, Id node)
     {
-        for (Round round : parts.rounds)
-            if (x.equals(labelOf(round)) && Levels.RoundKind.of(round.kind) == Levels.RoundKind.RECOVER && (ballot < 0 || round.ballot == ballot) && witness(round, node))
+        for (Round round : parts.roundsOf(x, Levels.RoundKind.RECOVER))
+            if ((ballot < 0 || round.ballot == ballot) && witness(round, node))
                 return true;
         return false;
     }
