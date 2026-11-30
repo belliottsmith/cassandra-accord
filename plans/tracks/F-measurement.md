@@ -1513,6 +1513,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   1.28-1.32x. **Queue 49**: S4bO, R35's protocol, -jobs 2; it starts when queue 47 (S3N2) reaches @unseen and ends
   queue 47 there (hard only for S3N2).
 
+- **18:23, BC merged (`762d186d`, track-BC `5221191c`; gates identical, eight tests pass, held-out 4/4, 22/22)**:
+  `RarePanel` (matched-seed rare-situation rates on controls per -schedule-params arm, per run and per CPU-hour with
+  intervals). Open question 3: harm unreachable (structural: T's fast quorum would need pre-X votes inside the recovery
+  quorum, which RR6 checks; outside it too few electors; 102/102 instances; 306 replays forcing T onward: 21 fast
+  commits, always with X in deps); fates explain only why T rarely continues (coordinator crashed 72/102). Proposed:
+  close as a divergence argued safe. Panel (844k runs per arm; g5 | P | S3N2 | S4b, per run): Q3 situation 2.0e-5 |
+  2.1e-5 | 4.0e-5 | 3.9e-5; neither-coordinator recovery quorum 4.1e-2 | 4.9e-2 | 9.5e-2 | 1.02e-1; C-stbl-c-bc ~2.7e-3
+  all; U's F7 1.10e-3 | 1.35e-3 | 1.63e-3 | 1.64e-3; F8 runs 1 | 1 | 5 | 6 (p ~0.06). **Fourth sighting:** FaultBench's
+  group lines showed BC three UNSEEN config names (no descriptions).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
