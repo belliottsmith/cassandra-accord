@@ -5,7 +5,7 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 ## Status
 
 - **2026-11-30 (15:10 task: SEQUENCE's extra coordinations with no next round, by outcome; cause; fix as an option;
-  in progress).** R38 merged (52173889).
+  checkpoint R39).** R38 merged (52173889).
   - **Measurement (`50e6eb19`, counts only; Scenario, schedule, known-schedule, features Fingerprints identical):**
     QuorumAudit `part coord end: <outcome>` for each original coordinator with no round after its PreAccept: the
     first of its reply to the client (HeartBeat = its coordination failed: preempted if a PreAcceptNack was heard,
@@ -51,6 +51,46 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       SEQUENCE's gain kept).
     - Guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported; S4bO's
       NEITHER marks (N1, N2) reported against S4b.
+  - **Screen R39 results** (k1 | k2, per run vs P; `r39/sum.py`, `../sum.py`).
+    - O1 **pass**: preempted S3O 0.772 | 0.795 (1.01 | 1.04x), S4bO 0.746 | 0.773 (0.98 | 1.01x); no next round S3O
+      1.129 | 1.155 (0.98 | 1.02x), S4bO 1.115 | 1.157 (0.97 | 1.02x) (S3 1.55 | 1.57, S4b 1.52 | 1.52). The excess
+      is gone.
+    - O2: overtaken then delivered S4bO 2.73 | 3.02 (1.24 | 1.30x: **pass**, k2 at the mark); S3O 3.01 | 3.30 (1.37
+      | 1.42x: **fail**); S3O1 (chance 1) 2.64 | 2.92 (1.20 | 1.26x). The residue: held requests the opening cut does
+      not reach, or of superseded rounds.
+    - O3: narrow PreAccepts kept after 4 events S4bO 87.5 | 87.9% (1.43 | 1.53x, **pass**; S4b 92.9 | 93.1), S3O 85.8
+      | 85.9% (pass); fast decisions **fail narrowly**: S4bO 0.186 | 0.212 (0.85 | 0.83x; S4b 0.70 | 0.70x), S3O 0.87 |
+      0.85x, S3O1 0.93 | 0.88x. The rest of the gap is not stalls (no next round is at P's): slow decisions rise
+      instead (Accept SLOW S3O 6.13 vs P 5.87), i.e. coordinators that hear fewer electors' fast votes in time (late
+      parts held, S4b's fates 0.45/0.3/0.25) take the slow path: the protocol's response to the delivery model.
+    - Guards (S4bO vs P): runs/s in the screen -21 | -19% vs r38's P (machine load 5-6 now vs about 4.8 then);
+      matched back-to-back (600 runs, warm-up 200): P 28.5 | 25.0, S4bO 25.6 | 24.0 (-10 | -4%, pass); S4bO vs S4b
+      matched -3 | -1% (the option's cost). Decisions -2.9 | -2.2% (pass); Q6 1.363 | 1.343 (+3 | +9%, pass); both
+      orders 52.0 | 53.5% (+4.0 | +5.3 points, pass); tail 19.0 | 18.5% (+5.8 | +4.6 points; S4b +7.4 | +6.2).
+      Every control run passed (no outcome other than passed in the 12 x 1,500 runs of r39).
+    - S4bO's NEITHER (vs S4b): N1 per-pair share 14.6 | 14.1% (P 11.2 | 11.1% as summed here: 1.31 | 1.27x; S4b 1.26 |
+      1.22x); **N2 (NEITHER at minimal overlap with X's heard Accept quorum) 1.289 | 1.825 per run, 1.32 | 1.28x P**
+      (S4b 1.19 | 1.16x): fewer preempted coordinators means more Accept quorums for recoveries to overlap.
+  - **Reading.** The extra coordinations ending without a next round under SEQUENCE were preemptions: a recovery's
+    Begin overtaking X's held PreAccept at a replica (2.1x ROUND's rate), which then Nacks. A mechanism of SEQUENCE
+    (late parts blind to their recipients' later deliveries), not of more realistic delivery. `seqOlderFirst=0.75`
+    removes it (stalls at P's level) and keeps SEQUENCE's gains (narrow PreAccepts kept 1.4-1.5x, both orders +4-5
+    points, Q6 restored); N2 improves to about 1.3x. Fast decisions stay 0.83-0.85x P: slow path, not stalls.
+  - **Checkpoint R39 (2026-11-30 16:55).** Commits `50e6eb19` (measurement counts only), `9daa17ea` (option
+    `seqOlderFirst`, off; glossary; coverage item seq-older-first) and these notes. Scenario 3b97ed3b913d544d,
+    schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features 420248c767cc26ac over 1700**
+    (the new coverage item); the eight tests pass (cleanTest, XML 16:52); BurnTest -s 1 956/0/41/2/1. **Merge
+    request:** track-A at this commit (test-side). **Request R39 (the revised arm with older-first, against A35-P
+    and A38-S4b):** from a clean worktree of this commit, arm S4bO =
+    `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25,seqOlderFirst=0.75`;
+    R35's protocol (controls @control directed+guided 2 x 120 s loop-seed 51 keys 1 and 2 -liveness-detects true,
+    gate clean; quick 4 x 120 s seed 51; hard 8 x 600 s loop-seed 81; @unseen 4 x 600 s seed 81; @heldout2 2 x 600 s
+    seed 81); about 30 CPU-hours; `bench/A39-S4bO-<part>`; hard first if only part fits. S4bO vs S4b isolates
+    older-first. If S4bO's detections are at least A35-P's, I propose it (with seqOlderFirst=0.75) as generation 6's
+    SEQUENCE. Not a default yet.
+    Next: A36/A38 results when they land; the fast-decision gap (electors' votes heard before the slow path, by
+    fates vs held late parts), if the user wants it closed.
+
 
 - **2026-11-30 (14:30 task: dead-crash timing, a non-coordinator recoverer, progress-log placement; in progress).**
   R37 merged (80061124). Built (`dc918d82`, options off, Fingerprints identical but features 927feb1e4f9c0c1b over
