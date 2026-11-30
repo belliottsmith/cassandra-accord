@@ -1441,6 +1441,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   after-change tests (PLAN section 4; my gates script). Not covered: FaultBench's own output, worker logs, trials.tsv.
   Gates identical, eight tests pass. Request 14 written up (question 3 open, low priority). BC at a checkpoint.
 
+- **09:37, queue 45 P hard (placeCoord=LOW, seed 81):** 29/72 vs gen 5 27/72 (medium-path-quorum 2 -> 3,
+  privileged-skip-earlier-wait 4 -> 6, committed-no-wait 1 -> 0; others equal), runs per CPU-s 888 vs 913 (-3%); quick
+  14/16; controls clean. SP for comparison 24/72 at 621 runs/s; SP also lowers activations per run (e.g.
+  FAST_QUORUM_MEDIUM_PATH 0.38 vs 0.48 per run on fast-quorum-medium-path). @unseen, @heldout2 next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
