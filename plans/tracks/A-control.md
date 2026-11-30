@@ -56,6 +56,22 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       run passes; tail share and R39's overtaken-then-delivered reported.
     - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6
       below 0.85x S4bO's with non-overlapping 95% intervals.
+  - **Screen R41 results, Inventory + QuorumAudit** (`r41.py S4bO W C WC`, per run k1 | k2; census on in Inventory;
+    S4bO's QuorumAudit counts equal r39's, as P4 is byte-identical).
+    - W1: tail-started BeginRecoveries W 7.88 | 8.77 vs 8.36 | 9.41 (**0.94 | 0.93x, pass**), WC 0.94 | 0.93x; tail Home
+      runs W 12.6 | 13.5 vs 13.5 | 14.6 (**0.94 | 0.93x, pass**), WC 0.93 | 0.91x; decisions at the drain W 9.6 | 10.6
+      vs 14.7 | 14.9 (**0.66 | 0.71x: k1 pass, k2 fails narrowly**), WC 0.34 | 0.40x (pass). Callback releases 25.5 |
+      25.0 per run (R's experiment: 35, on S3).
+    - C1: segment firings at the drain C 7.3 | 7.5 vs 14.7 | 14.4 (**0.49 | 0.52x, pass**), WC 0.36 | 0.41x;
+      sequences holding messages at the end C 6.4 | 6.6 vs 13.0 | 12.6 (**0.49 | 0.52x, pass**), WC 0.37 | 0.43x;
+      at-tail-slot firings C 9.5 | 10.1, WC 5.8 | 6.1. C alone also lowers tail BeginRecoveries (0.95 | 0.95x) and
+      Home runs (0.94 | 0.94x).
+    - Guards (all arms vs S4bO, all pass): runs/s W 55.6 | 46.4, C 55.7 | 46.2, WC 57.0 | 46.7 vs 49.7 | 42.4 (load
+      varied; the RarePanel ran alongside), decisions -2 to -3%, Q6 1.36-1.37 | 1.34 (within 1%), both orders within
+      0.15 points, every control run passed (no non-passed outcome in 16 x 1,500 runs). Tail share (releases /
+      deferred, callback releases counted as releases) W 36.0 | 34.2%, WC 34.5 | 33.1% vs 19.0 | 18.5% (C 19.0 |
+      18.5%): reported, by construction. R39's overtaken-then-delivered PreAccepts unchanged (2.72 | 3.00 vs 2.73 |
+      3.02; R expected a fall), preempted coordinators unchanged (0.75 | 0.78).
 
 - **2026-11-30 (18:30 task: the fast-decision gap, 0.83-0.85x; RarePanel in the screens; checkpoint R40).** R39
   merged (11d2cdfb); track-A fast-forwarded (RarePanel 762d186d).
