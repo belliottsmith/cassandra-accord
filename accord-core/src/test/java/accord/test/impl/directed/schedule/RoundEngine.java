@@ -371,6 +371,7 @@ public class RoundEngine extends ScheduleDirector
                 crashBefore(round);
             if (round != null && !events.containsKey(round))
             {
+                if (round.ballot > 0) partAtNext(round);
                 { SFlow f = flowOf(round.flow); if (f != null) lastRoundOf.put(f, round); }
                 Event event = new Event(round, eventCount++);
                 events.put(round, event);
@@ -3276,8 +3277,66 @@ public class RoundEngine extends ScheduleDirector
         if (unit(mixKey(schedule.levelsSeed ^ mixKey(("neither:" + keyOf(round)).hashCode()) ^ ((long) si << 32))) >= chance)
             return null;
         lastCutHead = "NEITHER_COORD";
+        neitherHeaded.add(round);
         counts.merge("levels cut head NEITHER_COORD drawn " + (round.ballot > 0 ? "recovery" : "coordinator"), 1, Integer::sum);
         return neither;
+    }
+
+    /** recovery rounds some shard of whose cut was headed NEITHER_COORD (measurement) */
+    private final Set<Round> neitherHeaded = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Round> partDone = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * measurement (Track A, R36 (1)): when a recovery flow sends a round after its BEGIN round, where its heard quorum
+     * (BEGIN's replies delivered by now, and the recoverer) gained a coordinator (X's or another key-sharing
+     * transaction's), per shard: the recoverer is one, the cut held one, or a reply from outside the cut (a late part);
+     * else NEITHER. Split by whether the cut was headed NEITHER_COORD
+     */
+    private void partAtNext(Round next)
+    {
+        Round begin = null;
+        for (Round r : parts.rounds)
+        {
+            if (r == next) break;
+            if (r.flow == next.flow && r.ballot == next.ballot && Levels.RoundKind.of(r.kind) == Levels.RoundKind.RECOVER) begin = r;
+        }
+        if (begin == null || !partDone.add(begin)) return;
+        String label = Roles.labelOf(begin);
+        int op = label == null ? -1 : opOf(label);
+        List<Shard> shards = op < 0 ? null : context.shards(op);
+        Set<Id> cut = cutOfRound.get(begin);
+        if (shards == null || cut == null) return;
+        int[] own = context.keys(op);
+        Set<Id> coords = new HashSet<>();
+        coords.add(context.coordinator(op));
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+            if (y != op && context.txnId(y) != null && (own == null || Anchor.sharesKey(own, context.keys(y)))) coords.add(context.coordinator(y));
+        Id self = begin.flow.node;
+        String head = neitherHeaded.contains(begin) ? "headed" : "unheaded";
+        for (Shard shard : shards)
+        {
+            int others = 0, inCut = 0, heardN = 0;
+            for (Id id : shard.nodes) if (!coords.contains(id)) ++others;
+            boolean heardHas = false, lateHas = false;
+            for (Id id : shard.nodes)
+            {
+                boolean c = cut.contains(id), h = id.equals(self) || begin.replyDelivered.containsKey(id);
+                if (c) ++inCut;
+                if (h) ++heardN;
+                if (!coords.contains(id) || id.equals(self)) continue;
+                heardHas |= h;
+                lateHas |= h && !c;
+            }
+            int quorum = shard.recoveryQuorumSize;
+            String stage = self != null && coords.contains(self) ? "recoverer a coordinator"
+                         : others < quorum ? "too few non-coordinator replicas"
+                         : !heardHas ? "NEITHER"
+                         : lateHas ? "a coordinator heard from outside the cut"
+                         : "a coordinator in the cut (cut " + (inCut > quorum ? "above" : inCut == quorum ? "at" : "below") + " quorum)";
+            counts.merge("levels part recovery Q " + head + ": " + stage, 1, Integer::sum);
+            if (stage.equals("NEITHER") || stage.startsWith("a coordinator"))
+                counts.merge("levels part recovery Q " + head + ": heard " + (heardN > quorum ? "above" : heardN == quorum ? "at" : "below") + " quorum", 1, Integer::sum);
+        }
     }
 
     private int target(Levels.Level cutLevel, float fraction, Levels.RoundKind kind, Levels.Params p, int members)

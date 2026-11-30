@@ -110,6 +110,43 @@ final class QuorumParticipation
         }
     }
 
+    /**
+     * Coordinators that never sent a round after their PreAccept (QuorumAudit's "coord path: no next round"), by
+     * reason: the coordinator crashed (and whether it had heard a slow quorum in every shard by then), X decided by
+     * another flow, a recovery of X begun with X undecided, or neither (with whether a slow quorum of replies was
+     * ever heard in every shard)
+     */
+    static void stalls(Audit a)
+    {
+        for (int x = 0 ; x < a.context.txnCount() ; ++x)
+        {
+            TxnId xi = a.context.txnId(x);
+            Round px = xi == null ? null : a.preAccept("T" + x);
+            if (px == null) continue;
+            Round next = null;
+            for (Round round : a.rounds)
+                if (round.flow == px.flow && round.sentAt > px.sentAt && round.ballot == 0) { next = round; break; }
+            if (next != null) continue;
+            long crashed = a.crashedAt.applyAsLong(x);
+            boolean quorum = true;
+            for (Shard shard : a.context.shards(x))
+            {
+                int n = 0;
+                for (Map.Entry<Id, Long> e : heard(a, px, shard).entrySet()) if (crashed < 0 || e.getValue() <= crashed) ++n;
+                quorum &= n >= shard.slowQuorumSize;
+            }
+            boolean recovered = false;
+            for (Flow flow : a.flows) recovered |= flow.ballot() > 0 && ("T" + x).equals(flow.txn());
+            long decided = a.firstDecisionSent("T" + x);
+            String q = quorum ? "a slow quorum heard" : "short of a slow quorum";
+            String reason = crashed >= 0 ? "crashed, " + q + " by then"
+                          : decided >= 0 ? "X decided by another flow, " + q
+                          : recovered ? "a recovery of X begun, X undecided, " + q
+                          : "no crash, no recovery, X undecided, " + q;
+            a.count("part coord stall: " + reason);
+        }
+    }
+
     /** the replies the round's sender heard before its flow's next round (and itself, if a member of the shard) */
     private static Map<Id, Long> heard(Audit a, Round round, Shard shard)
     {

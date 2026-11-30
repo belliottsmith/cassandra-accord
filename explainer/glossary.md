@@ -501,14 +501,14 @@ confirm what is found without tuned oracle assistance (`RecoveryConformance.Prov
 
 ## measurement | Measurement notes
 - kind: measurement
-- match: `levels gap`, `levels overlap`, `levels PA `, `levels anchor coordinator X`, `levels anchor reached through a release`, `levels late `, `direct placed at`, `levels scan `
+- match: `levels gap`, `levels overlap`, `levels PA `, `levels anchor coordinator X`, `levels anchor reached through a release`, `levels late `, `direct placed at`, `levels scan `, `levels part `
 - code: RoundEngine#count, Inventory, QuorumAudit
 - see: decision
 
 Counts kept for Inventory and QuorumAudit (order gaps between transactions, overlaps of their rounds, how PreAccepts
 were delivered; how much of a round's late part has arrived 1, 2, 4 and 8 events on, and whether a narrow PreAccept
 stays narrow; recoveries placed at X's coordinator; `levels scan`: messages in flight and held pending, summed over
-decisions, the director's per-decision scan lengths). They describe a decision; they do not decide anything. Hidden in the viewer unless asked for.
+decisions, the director's per-decision scan lengths; `levels part`: where a recovery's heard quorum gained a coordinator). They describe a decision; they do not decide anything. Hidden in the viewer unless asked for.
 **Randomised:** no.
 
 ## positions | Positions model (retired)

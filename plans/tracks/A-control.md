@@ -4,6 +4,17 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
+  coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
+  47) at c43e2174.
+  - **Merge blockers fixed (`ee4dd974`, no behaviour change):** glossary entries for the four R36 options
+    (rank-heads: neitherHeadChances, neitherQuorum; sequence: restSupersededDrop, seqHeadRank) and the measurement
+    match `levels scan `; FeatureCoverage items rest-superseded, seq-head-rank, neither-heads, neither-quorum
+    (seqHeadRank=false claimed on late-sequence, neitherQuorum=false on neither-heads). Scenario 3b97ed3b913d544d,
+    schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features c9f7c569d56c70c1 over 1312**;
+    the eight tests pass (cleanTest, XML times checked). Rule noted: a new option or count category needs its
+    glossary entry and coverage claim in the same commit, and the eight tests after each change.
+
 - **2026-11-30 (task: the user's decisions on R35: LOW the default, some version of SEQUENCE to adopt; nail both
   down before generation 6; in progress).** Reference arm A35-P. Steps: (1) why SEQUENCE is slow, (2) is it
   qualitatively different (participation), (3) cut distribution, (4) revised arm + request.
