@@ -1446,6 +1446,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   14/16; controls clean. SP for comparison 24/72 at 621 runs/s; SP also lowers activations per run (e.g.
   FAST_QUORUM_MEDIUM_PATH 0.38 vs 0.48 per run on fast-quorum-medium-path). @unseen, @heldout2 next.
 
+- **11:21, queue 45 done (P, placeCoord=LOW):** controls clean; quick 14/16; hard 29/72 (gen 5 27); @unseen 3/24 (2);
+  @heldout2 30/32 (30). Summary R35 vs generation 5 (A34, seed 81): P 29 / 3 / 30 at -3% throughput; SP 24 / 1 / 30 at
+  -32%. None significant. To the user: placement LOW as the default; the sequence not as is (cost, and fewer
+  activations per run), but as a metarandomised per-run share once its cost is cut.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
