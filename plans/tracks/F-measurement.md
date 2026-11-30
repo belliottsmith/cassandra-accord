@@ -1459,6 +1459,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   BC's question 3 (the 67 instances: T's cuts/fates, crash, recovery, how far T got) and a panel of rare-situation
   rates on controls as a yardstick for generator arms and meta-randomisation.
 
+- **13:50, A R36 (track-A `c43e2174`; not merged: ExplainerSyncTest 3 and FeatureCoverageTest 2 fail on the main tree,
+  the new options lack glossary entries and coverage claims; my merge was reset)**: (1) SEQUENCE's cost: 2.06x messages
+  in flight per decision, 3.9x held pending, scanned several times per decision; fixes (`db9f426b`) cut the gap from 19%
+  to 13% (SEQUENCE 44.0 -> 49.7 runs/s, ROUND 55.8 -> 57.1). Fewer activations: coordinators stall more (+25-30%, fast
+  decisions -31%), partly crashes after PreAccept, rest unexplained. (2) QuorumParticipation: recovery quorums with
+  neither original coordinator ~10% in gen 5, LOW and SP alike; SEQUENCE changes timing (straddling X's decision
+  +19-25%) not participation. (3) Cut options (neitherHeadChances, seqHeadRank, neitherQuorum, restSupersededDrop; off):
+  neither-coordinator quorums only 1.2-1.5x (mark 1.5x), with minimal overlap 1.05-1.10x (mark 1.3x): fail; the cut
+  holds the head but the quorum heard barely moves. (4) S3N2 (seq2 fates + superseded drop 0.6 + cut options + LOW):
+  Q6 restored (+1/+8%), runs/s -10%, but stalls +35%. **Queue 47:** S3N2 vs A35-P (R35's protocol, -jobs 2). A resumed:
+  fix the gates, then where neither-coordinator quorums are lost, and stalls by reason.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
