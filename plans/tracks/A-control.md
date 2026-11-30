@@ -44,6 +44,31 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       +4.3 | +5.6 points (pass), tail +7.3 | +5.8 points (reported); no next round 1.81 | 1.83 (QUIESCENT's harm).
   - **Screen R38b (marks as R38's N1/N2 and S4's guards, fixed before running).** PAT = PA +
     coordinatorRoleWeights=0.3/0.4/0.3 (fewer replica coordinators: topology); S4b = S4 without deadCrashAt.
+  - **Screen R38b results** (k1 | k2 vs P). PAT: N1 **fail narrowly** (per-pair NEITHER share 15.9 | 15.7%, 1.47 |
+    1.41x; fewer pairs qualify, as fewer coordinators are replicas), N2 **fail** (0.77 | 1.01x); but quorums holding
+    no key-sharing coordinator at all (the engine's count) 2.03 per run vs 0.27 (7.5x); guards: Q6 +18 | +13%,
+    runs/s +15 | +6%, decisions -10 | -9%, **both orders 41.1 | 44.4% vs 48.0 | 48.2 (-7.0 | -3.8 points: fails
+    k1)**. A topology change of the scenario, not a director composition: for the user, not adopted here. S4b (the
+    revised arm): N1 **fail** (14.1 | 14.0%, 1.30 | 1.26x), N2 **fail** (1.19 | 1.16x), R1 **fail** (no next round
+    1.52 | 1.52 vs 1.15 | 1.13; fast decisions 0.71 | 0.70x); guards pass: runs/s -6 | -8%, decisions -4.4 | -4.4%,
+    Q6 +2.1 | +6.5%, both orders +4.5 | +5.6 points; tail +7.4 | +6.2 points (reported).
+  - **Checkpoint R38 (2026-11-30 15:15).** Commits `dc918d82` (options deadCrashAt, placeAwayFromCoords,
+    homeCoordChance; glossary; coverage items; features 927feb1e4f9c0c1b over 1658; Scenario, schedule,
+    known-schedule identical; eight tests pass) and notes. **Merge request:** track-A at this commit (test-side).
+    **Request R38 (the revised arm against A35-P):** from a clean worktree of this commit, arm S4b =
+    `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25`;
+    R35's protocol (controls @control directed+guided 2 x 120 s loop-seed 51 keys 1 and 2 -liveness-detects true,
+    gate clean; quick 4 x 120 s seed 51; hard 8 x 600 s loop-seed 81; @unseen 4 x 600 s seed 81; @heldout2 2 x 600 s
+    seed 81); about 30 CPU-hours; `bench/A38-S4b-<part>`; hard first if only part fits. Compare with A35-P and
+    A36-S3N2: S4b = S3N2 + placeAway + homeCoord, so S4b vs S3N2 isolates the recoverer placement. Its screen: the
+    guards and Q6 pass; the NEITHER marks fail at 1.3x (topology-bound), coordinators' stalls +33% unexplained.
+    Not a default. For the user: (a) the 'most interesting' quorums are bounded by topology (half of recovery
+    quorums are in shards where three or more replicas coordinate a key-sharing transaction); raising non-replica
+    coordinators (PAT) gives 7.5x such quorums but changes the scenario's mix (both-orders -7 points); (b) the
+    progress-log proposal (`homeCoordChance`) keeps Home runs at 16 per run and moves them off coordinators (73% ->
+    45%).
+    Next: SEQUENCE's coordinations ending without a next round, by outcome (preempted, invalidated, timed out);
+    A36/A38 results.
 
 - **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
   coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
