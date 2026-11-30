@@ -42,6 +42,14 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     quiescence), as an option with the legacy timing kept; screen R1 again (no next round, fast decisions) and the
     activations per run. The +0.13 'recovery begun while X undecided' is likely the same window (anchors reached
     while the coordinator is between replies and its next send), unmeasured.
+  - **Checkpoint R37 (2026-11-30 14:25).** Merge request: track-A at `d2913d27` (test-side only; Scenario
+    3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; features
+    c9f7c569d56c70c1 over 1312, the four R36 option items; the eight tests pass; measurement counts only since
+    c43e2174, so R36's run at c43e2174 measures the same streams). No new measurement request. Next, in order: (a)
+    dead-crash timing option (fire once the node has no ready local work, or at quiescence; legacy kept), screen
+    R1 and activations, SEQUENCE and ROUND; (b) a placement role for a recoverer coordinating nothing key-sharing,
+    with NEITHER heads, screen N1/N2 (mark 1.5x); (c) R36's results (A36-S3N2) when they land; then the revised
+    arm's request.
 
 - **2026-11-30 (task: the user's decisions on R35: LOW the default, some version of SEQUENCE to adopt; nail both
   down before generation 6; in progress).** Reference arm A35-P. Steps: (1) why SEQUENCE is slow, (2) is it
