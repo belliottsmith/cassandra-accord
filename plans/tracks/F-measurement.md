@@ -1570,6 +1570,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   not crash; meta-randomised per run. Today: coordinatorCrashChance 0.5 per transaction, firstRecoveryCrashChance when a
   second recovery is planned, node-down crashes, and unplanned flows' drawn genes.
 
+- **21:58, R41 merged (`2c0bac36`, track-A `fc8dcbca`; features `249032c3c12bcee9`, others identical; eight tests pass;
+  BurnTest 956/0/41/2/1; held-out 4/4, 22/22)**: P4 indexes (pure refactor, byte-identical Inventory; the real cost
+  was rebuilding the rounds index and scanning every round per decision, the held-message scans only 1-2%): runs/s
+  +25-33%. P1 `waiter=CALLBACK` (tail recoveries 0.93x; C-rec-8c 0.74x, reported) and P3 `seqClock=TAIL` (drain
+  segments 0.5x; passes) as options. Queue 49 repointed to fc8dcbca (same behaviour, faster). R41's detection arm not
+  run: superseded by the user's total-fate and crash decisions. A fresh on those.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
