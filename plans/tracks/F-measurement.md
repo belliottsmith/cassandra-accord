@@ -1501,6 +1501,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   normally. The Q3 funnel and the rare-situation panel are controls-only work, so BC (fresh) does them. A fresh on
   SEQUENCE's extra coordinations with no next round, by outcome.
 
+- **16:25, queue 48:** S4b controls clean at keys 1 and 2; quick and hard next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
