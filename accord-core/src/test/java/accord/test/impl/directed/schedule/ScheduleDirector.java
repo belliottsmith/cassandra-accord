@@ -574,6 +574,25 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         return flow.crashedAt <= pa.sentAt ? "crashed at its PreAccept (dropped)" : flow.crashedAt == pa.sentAt + 1 ? "crashed at its PreAccept (sent)" : "crashed after its PreAccept was sent (slot " + flow.genes.crashAfter + ")";
     }
 
+    /** the original coordinators of op and of every other issued transaction sharing a key with it */
+    Set<Id> keySharingCoordinators(int op)
+    {
+        int[] own = context.keys(op);
+        Set<Id> coords = new java.util.HashSet<>();
+        coords.add(context.coordinator(op));
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+            if (y != op && context.txnId(y) != null && (own == null || RoundEngine.Anchor.sharesKey(own, context.keys(y)))) coords.add(context.coordinator(y));
+        return coords;
+    }
+
+    /** the planned operation whose TxnId this is, or -1 */
+    int opOfTxnId(accord.primitives.TxnId txnId)
+    {
+        for (int op = 0 ; op < context.txnCount() ; ++op)
+            if (txnId.equals(context.txnId(op))) return op;
+        return -1;
+    }
+
     int opOf(String label)
     {
         if (label.length() < 2 || label.charAt(0) != 'T')

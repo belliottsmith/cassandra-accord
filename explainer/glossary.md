@@ -378,7 +378,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -386,6 +386,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 A flow with a crash gene crashes after its k-th round is sent, once it has heard a drawn reply level of it (NONE: at
 the send; ONE; QUORUM_1; QUORUM; FAST; ALL). A crash at a round the flow never sends fires at its last round (dead
 crashes). A crash may also take the node down (`crashNodeChance`).
+A crash at a slot its flow never sends (a dead crash) fires once nothing of the flow is in flight (`deadCrashAt` IMMEDIATE, legacy) or only once the director and its tail have nothing else to do (QUIESCENT: not between a coordinator's last reply and its next send).
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.
 
@@ -428,26 +429,27 @@ waiter"), else, only when the tail has nothing to do, any ("release unawaited").
 ## tail | Liveness tail (prelude and tail)
 - kind: tail
 - match: `tail `, `schedule local timeout`, `client `
-- params: tailActionChance, progressLogChance, localTimeoutChance
+- params: tailActionChance, progressLogChance, localTimeoutChance, homeCoordChance
 - code: Tail#tail, ScheduleDirector#prelude
 - see: releases
 
 Inherited from the positions model: timeouts of crashed or lost requests, progress log runs, the coordinators'
 local timeouts (live: a LocalExecute timeout fires as soon as it is registered, about 1.6 per run), the clock, and
 telling clients their outcome from a reachable replica. Repeated rounds (retry loops) are throttled here.
+With `homeCoordChance` below 1, a Home progress log run is at a node coordinating a key-sharing transaction only at that keyed chance when another node's entry exists (`tail home at ...` counts where they run).
 **Randomised:** tail actions against throttled releases with `tailActionChance`, keyed: every pick of the tail (its benign actions too) is the least hash of the tail seed, the candidate's stable key and the pick's number (R-simplify.md P2).
 
 ## direct-starts | Direct starts of recoveries
 - kind: gene
 - match: `direct `, `schedule start direct`
-- params: placeWeights, placeCoord, entryWeights, invalidateHomeWeight
+- params: placeWeights, placeCoord, entryWeights, invalidateHomeWeight, placeAwayFromCoords
 - code: Starts#directStart, Roles
 - design: A "A2 as built", "Recovery placement by role", "Direct Invalidate's shard"
 - see: anchors, flow
 
 The director starts a planned recovery itself, at a node chosen by a role gene (X's coordinator, intersection,
 witness of one side, neither), through `Recover`, `Invalidate`, `PrepareRecovery` or `MaybeRecover`, by what the
-start node knows.
+start node knows. With `placeAwayFromCoords`, BOTH, X_ONLY, Y_ONLY, NEITHER and the void fallback avoid every coordinator of a key-sharing transaction.
 **Randomised:** the role from `placeWeights` (under `placeCoord` LOW, X's original coordinator is a role of its own, X_COORD, at NEITHER's weight, and excluded from the others and, unless it is the only witness, from the void fallback; recovery rounds' cut heads name it at `recoveryCoordHeadWeight`); the entry point from `entryWeights` (one row of four per start knowledge: witness, unseen, neither; drawn once, R-simplify.md O8); keyed by the flow (its start index).
 
 ## fetches | Fetches and sources

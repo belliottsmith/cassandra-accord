@@ -173,7 +173,7 @@ public class FeatureCoverage
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
                  "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "deadCrashAt=IMMEDIATE", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
@@ -206,6 +206,9 @@ public class FeatureCoverage
         feature("rest-superseded", " -schedule-params late=SEQUENCE,restSupersededDrop=0.6", 40, "restSupersededDrop"),
         feature("seq-head-rank", " -schedule-params late=SEQUENCE,seqHeadRank=true", 40, "seqHeadRank=true"),
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
+        feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
+        feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),
+        feature("home-coord", " -schedule-params homeCoordChance=0.5", 200, "homeCoordChance"),
         feature("neither-quorum", " -schedule-params neitherHeadChances=0.2/0.5,neitherQuorum=true", 40, "neitherQuorum=true"),
         feature("place-coord-low", " -schedule-params placeCoord=LOW", 100, "placeCoord=LOW", "recoveryCoordHeadWeight"),
         feature("gap-shares", " -schedule-params gapShares=0.5/0.5/0.5/0.5", 40, "gapShares"),
