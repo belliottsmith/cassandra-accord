@@ -1559,6 +1559,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   The first sequence arm ahead of the baseline. @unseen/@heldout2 skipped (superseded by S4bO). **Queue 49** (S4bO)
   restarted to follow queue 48 (S4b), since R's review found no fault in the stall logic that the sequence causes.
 
+- **20:30, the user on R's P2/P5 and crashes (for A after its P4/P1/P3 checkpoint):** (1) P2 yes: Home runs as genes,
+  drawn lazily by a keyed hash as entries appear (as unplanned flows' genes are), so no count is needed up front; the
+  node by the placement distribution. (2) P5: rule C exists so that no information beyond the fates' agreed limit drips
+  into the state machine; better a TOTAL fate per delivery: the sequence of levels ending with a final "deliver the
+  remainder" at some chance, else the remainder is lost; then nothing is held for the tail to release. (3) crashes:
+  6.3 coordinator crashes per run is far too many; vary separately the crash rates of original coordinators and of
+  recovery coordinators, with a decay (each successive recovery fails with lower chance than the last); target a mean of
+  2-3 crashes per run at most: recovery coordinators should not ordinarily crash, and some original coordinators should
+  not crash; meta-randomised per run. Today: coordinatorCrashChance 0.5 per transaction, firstRecoveryCrashChance when a
+  second recovery is planned, node-down crashes, and unplanned flows' drawn genes.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
