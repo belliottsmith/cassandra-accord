@@ -470,7 +470,7 @@ runs become scheduled genes, drawn lazily by keyed hashes as a planned transacti
 is planned at `homeRunChance` (at most `homeRunMax`; once one is not, its scheduled runs end), its slot uniform over the
 next `homeRunSpread` ticks of a clock of round events opened and tail decisions, its node by a placement role drawn from
 `placeWeights` as a recovery's (placeCoord=LOW and placeAway apply) among the reachable nodes holding its entry (a
-void role falls back to a holder that is not a coordinator so excluded; if there is none the run is not taken). The
+void role falls back as a recovery's: a holder coordinating nothing sharing a key, else not X's coordinator, else it). The
 tail then runs Home entries of transactions with scheduled runs pending only at `homeProtocolShare` (a keyed coin per
 pick, the protocol's own choice) or when it has nothing else, and as before once they end (counts `levels home ...`,
 `tail home protocol share`, `unplanned flow HOME from <origin>`, `unplanned HOME recovered from <origin>`).

@@ -186,7 +186,7 @@ final class Starts
      * recovery's (X_ONLY, BOTH, ... against X = op and a conflicting Y chosen by {@code index}; X's original coordinator
      * only by X_COORD under placeCoord=LOW; key-sharing coordinators avoided under placeAway), chosen by {@code index};
      * if no holder has the role (void), a holder that is not X's coordinator (under LOW) or a key-sharing coordinator
-     * (under placeAway) if any, else null (not taken). {@code outcome[0]} is set to the role's label, "void" appended if so
+     * (under placeAway) if any, else one other than X's coordinator, else X's coordinator (as a recovery's). {@code outcome[0]} is set to the role's label, "void" appended if so
      */
     @Nullable Id homeNode(int op, Roles.Role role, long index, List<Id> holders, String[] outcome)
     {
@@ -220,9 +220,14 @@ final class Starts
         if (candidates.isEmpty())
         {
             outcome[0] += " void";
+            // (as a recovery's void fallback: a holder coordinating nothing sharing a key, else one other than X's
+            //  coordinator, else X's coordinator)
             for (Id id : holders)
                 if (!id.equals(cx) && !away.contains(id)) candidates.add(id);
-            if (candidates.isEmpty()) return null;
+            if (candidates.isEmpty())
+                for (Id id : holders)
+                    if (!id.equals(cx)) candidates.add(id);
+            if (candidates.isEmpty()) candidates.addAll(holders);
         }
         return candidates.get((int) ((d.mix(index * 0x9E3779B97F4A7C15L ^ 0x40AEL) >>> 1) % candidates.size()));
     }

@@ -173,7 +173,7 @@ public class Schedule
      * Options#homeRunChance} (none past {@link Options#homeRunMax}; once one is not planned, the transaction's
      * scheduled runs end), its slot uniform over the next {@link Options#homeRunSpread} ticks of its clock (round events
      * opened and the liveness tail's decisions), its node by a placement role drawn from {@link Options#placeWeights}
-     * (as a recovery's: placeCoord and placeAway apply) among the reachable nodes then holding its Home entry. The tail
+     * (as a recovery's: placeCoord and placeAway apply, and its void fallback) among the reachable nodes then holding its Home entry. The tail
      * runs Home entries of transactions whose scheduled runs are pending only at {@link Options#homeProtocolShare}
      * (a keyed coin per pick; the protocol's own choice of entry, so that the progress log stays tested), or when it
      * has nothing else; after the scheduled runs end it runs them as before (the fallback). Text {@code homeRuns
