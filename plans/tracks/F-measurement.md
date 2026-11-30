@@ -1429,6 +1429,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   **third sighting**: ParallelBench's summary.txt prints HELDOUT2 per-config lines (BC used only the group score).
   Request 14 (~80 CPU-min) runs as **queue 46** (11-30 08:45), alongside queue 45 (P hard 53/72).
 
+- **08:45, Request 14 (queue 46):** I had already run it on 11-29 at 21:16-22:08 (the notice came during an interrupted
+  turn); a duplicate I started this morning was stopped after its gates and `bench/BC-wp3` restored. Gates at
+  `6896cb54`: four Fingerprint lines identical, seven tests pass. @control 1 x 300s, conformance: no detections;
+  wp-not-reported-after-later-vote 3,067 (schedule) / 516 (Scenario), wp-unreported-coordinator-outside-q-t0-proposed
+  51 / 16, **wp-unreported-then-fast-commit-without-dep 0 / 0**. Merged track-BC (`47c584b2`). Lesson: check the
+  delivered inbox after an interruption before starting a queue.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
