@@ -43,6 +43,31 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       coordinator decisions means fewer evaluations of the PreAccept outcome (the medium-path activations -20%).
     - So: SEQUENCE does not reach qualitatively new participation; it shifts timing (more straddling recoveries,
       more both-orders voters, narrow rounds kept), at the cost of coordinators' progress.
+  - **(3) Cuts: review.** Cut levels (CUT ladder ONE, QUORUM-1, QUORUM, FAST, ALL, RANDOM[, NONE]): PreAccept first
+    cuts 0.5/0.083/0.194/0.083/0.056/0.083 (PRIMARY profile, half of runs; else halfway to or equal to the base);
+    every other kind the base 0.1/0.15/0.35/0.15/0.1/0.15 with FAST renormalised away: ONE 0.12, Q-1 0.18, Q 0.41,
+    ALL 0.12, RANDOM 0.18 (recoveries' BEGIN included). Levels already put 0.41 on an exactly minimal quorum; the
+    composition is what lacks mass: cut heads (ranked first, drawn per round and shard among present roles) are ANY
+    0.5, ELECTOR, NON_ELECTOR, WITNESS, NOT_WITNESS 0.1 each, X_COORD, P_COORD 0.05 (recoveries under LOW: 0.01),
+    Y_COORD 0.05 in G5 runs, for every kind alike. No head keeps BOTH coordinators out, so a recovery quorum holds
+    neither only by chance (10% per pair, above); and under SEQUENCE a waiter's further segments rank by the mode
+    seed, ignoring the cut's head. **Proposal (general, not per fault):** a head NEITHER_COORD (members neither X's
+    coordinator nor any key-sharing transaction's), drawn first at a chance per round class (coordinators' rounds
+    0.2, recoveries' rounds 0.5: most of a recovery's mass), the other heads sharing the rest as now; segments rank
+    as the cut did (`seqHeadRank`), so a quorum topped up by a waiter stays of the head's members; levels unchanged
+    (QUORUM 0.41 gives the minimal overlaps). Options `neitherHeadChances`, `seqHeadRank` (`42e006ab`).
+  - **Revised sequence:** `restSupersededDrop` (`42e006ab`): a rest firing after its flow moved on is dropped at
+    0.6 (rule B's analogue; no timeout registered, as rule B), else its fate; fates back to 0.7/0.15/0.15, so losses
+    fall on superseded remainders as in ROUND, not on rounds in need.
+  - **Screen R36 (marks fixed before running; `bench/A-part/measure.sh`, Inventory + QuorumAudit control 1,500
+    runs warm-up 300, keys 1 and 2; reference P = placeCoord=LOW).** Arms: S3 = late=SEQUENCE,placeCoord=LOW,
+    restSupersededDrop=0.6; S3N = S3 + neitherHeadChances=0.2/0.5,seqHeadRank=true; PN = P + neitherHeadChances=0.2/0.5.
+    - N1 (PN, S3N): recovery quorums per pair holding NEITHER coordinator >= 1.5x P's share, keys 1 and 2.
+    - N2 (PN, S3N): NEITHER and at minimal overlap (excess 0) with X's heard Accept quorum, per run >= 1.3x P.
+    - R1 (S3, S3N): coordinators with no next round per run <= 1.10x P; fast decisions per run >= 0.85x P.
+    - R2 (S3, S3N): narrow PreAccepts kept after 4 events >= 1.25x P's.
+    - Guards vs P: runs/s >= -15%, decisions per run <= +15%, Q6 per run >= -10%, both orders >= -5 points, every
+      control run passes; tail share reported (SEQUENCE failed it, +7.5 points; the user has accepted a sequence).
 
 - **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
   in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).
