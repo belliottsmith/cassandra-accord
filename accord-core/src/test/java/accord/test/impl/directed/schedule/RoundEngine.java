@@ -96,6 +96,8 @@ public class RoundEngine extends ScheduleDirector
         Seq(Round round, String key, Schedule.RoundGenes genes, List<Schedule.Segment> segments, boolean replies) { this.round = round; this.key = key; this.genes = genes; this.segments = segments; this.replies = replies; }
     }
     final List<Seq> seqs = new ArrayList<>();
+    /** under seqHeadRank, each round's cut ranking (members in rank order, shard after shard) */
+    private final Map<Round, List<Id>> cutRankOf = new IdentityHashMap<>();
     /** the messages in flight at this decision */
     private Set<InFlight> inFlightSet = Collections.emptySet();
     final Map<InFlight, Seq> seqOf = new IdentityHashMap<>();
@@ -130,13 +132,28 @@ public class RoundEngine extends ScheduleDirector
             List<InFlight> pending = new ArrayList<>();
             for (InFlight m : q.held.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) pending.add(m);
             pending.sort((a, b) -> Long.compare(mixKey(q.genes.modeSeed ^ a.dst().id), mixKey(q.genes.modeSeed ^ b.dst().id)));
+            List<Id> rank = schedule.seqHeadRank && !q.replies ? cutRankOf.get(q.round) : null;
+            if (rank != null)
+                pending.sort(java.util.Comparator.comparingInt(m -> { int i = rank.indexOf(m.dst()); return i < 0 ? Integer.MAX_VALUE : i; }));
             if (segment.level == null)
             {
-                boolean lost = false;
+                boolean lost = false, dropSuperseded = false;
+                if (!q.replies && schedule.restSupersededDrop > 0 && !pending.isEmpty())
+                {
+                    // (a superseded remainder: the round's flow has moved on; rule B's drop, else the fate)
+                    Round latest = null;
+                    for (Round r : parts.rounds) if (r.flow == q.round.flow) latest = r;
+                    if (latest != q.round)
+                    {
+                        dropSuperseded = unit(mixKey(q.genes.modeSeed ^ mixKey(q.key.hashCode()) ^ 0x5E5L)) < schedule.restSupersededDrop;
+                        counts.merge(prefix + "rest superseded " + (dropSuperseded ? "drop" : "fate"), 1, Integer::sum);
+                    }
+                }
                 for (InFlight m : pending)
                 {
                     Schedule.Fate fate = q.held.get(m);
                     pendingSet.remove(m);
+                    if (dropSuperseded) { actions.add(new Action(m, DROP, "levels superseded drop")); lost = true; continue; }
                     switch (fate)
                     {
                         case DELIVER: actions.add(new Action(m, DELIVER, "levels seq " + how)); break;
@@ -334,6 +351,10 @@ public class RoundEngine extends ScheduleDirector
         pendingSet.keySet().retainAll(inFlight);
         if (windowFrom.size() > 256) windowFrom.keySet().retainAll(inFlight);
         if (gapTracked.size() > 256) gapTracked.keySet().retainAll(inFlight);
+        // measurement: messages in flight and held pending at decisions (the per-decision scans' lengths)
+        counts.merge("levels scan in flight at decisions", choices.messages.size(), Integer::sum);
+        counts.merge("levels scan pending at decisions", pendingSet.size(), Integer::sum);
+        counts.merge("levels scan decisions", 1, Integer::sum);
 
         // 1. register newly sent rounds as round events, in the order sent; a round repeated more than MAX_REPEATS
         //    times (e.g. a fetch or poll that retries without the clock advancing) is throttled to the liveness tail, as
@@ -350,6 +371,7 @@ public class RoundEngine extends ScheduleDirector
                 crashBefore(round);
             if (round != null && !events.containsKey(round))
             {
+                if (round.ballot > 0) partAtNext(round);
                 { SFlow f = flowOf(round.flow); if (f != null) lastRoundOf.put(f, round); }
                 Event event = new Event(round, eventCount++);
                 events.put(round, event);
@@ -1898,12 +1920,29 @@ public class RoundEngine extends ScheduleDirector
 
     private List<Round> roundsOf(String label, Levels.RoundKind kind)
     {
-        List<Round> rounds = new ArrayList<>();
-        for (Round round : parts.rounds)
-            if (label.equals(Roles.labelOf(round)) && Levels.RoundKind.of(round.kind) == kind)
-                rounds.add(round);
-        return rounds;
+        // an index of the rounds by label and kind, rebuilt when a decision has been applied since, or a round added
+        // (labels and kinds do not change between decisions); a copy, as callers filter it
+        long call = simulation == null ? -1 : simulation.calls();
+        if (roundsIndex == null || call != roundsIndexCall || call < 0 || parts.rounds.size() != roundsIndexSize)
+        {
+            roundsIndex = new HashMap<>();
+            for (Round round : parts.rounds)
+            {
+                String of = Roles.labelOf(round);
+                if (of == null) continue;
+                roundsIndex.computeIfAbsent(of, ignore -> new java.util.EnumMap<>(Levels.RoundKind.class))
+                           .computeIfAbsent(Levels.RoundKind.of(round.kind), ignore -> new ArrayList<>()).add(round);
+            }
+            roundsIndexCall = call;
+            roundsIndexSize = parts.rounds.size();
+        }
+        Map<Levels.RoundKind, List<Round>> byKind = roundsIndex.get(label);
+        List<Round> rounds = byKind == null ? null : byKind.get(kind);
+        return rounds == null ? new ArrayList<>() : new ArrayList<>(rounds);
     }
+    private @Nullable Map<String, Map<Levels.RoundKind, List<Round>>> roundsIndex;
+    private long roundsIndexCall = -1;
+    private int roundsIndexSize = -1;
 
     /**
      * @return null if the anchor is not reached; else the count's name: reached, or reached after falling back along
@@ -2291,7 +2330,7 @@ public class RoundEngine extends ScheduleDirector
                 if ((Integer) t[0] == y && !(Boolean) t[4])
                 {
                     t[4] = Boolean.TRUE;
-                    boolean live = inFlightNow != null && inFlightNow.contains(e.getKey());
+                    boolean live = inFlightSet.contains(e.getKey());
                     counts.merge("levels gap X " + t[2] + " remainder at Y's event: " + (!live ? "gone" : cut.contains(e.getKey().dst()) ? "kept, in Y's cut" : "kept, outside Y's cut"), 1, Integer::sum);
                 }
     }
@@ -2650,6 +2689,13 @@ public class RoundEngine extends ScheduleDirector
             if (busy.contains(flow)) continue;
             flow.crash.done = true;
             counts.merge("levels crash slot " + flow.genes.crashAfter + " dead: fired after slot " + slotOf(flow, e.getValue()) + " " + e.getValue().kind, 1, Integer::sum);
+            {
+                // measurement (R36 (2)): was the flow still awaiting replies of its last round (lost ones: it waits for timeouts)?
+                int awaited = 0;
+                for (accord.test.impl.directed.DirectedNetwork.AwaitingReply a : choices.awaitingReplies)
+                    if (parts.round(a) == e.getValue()) ++awaited;
+                counts.merge("levels crash dead after " + e.getValue().kind + ": " + (awaited == 0 ? "nothing awaited" : "awaiting " + (awaited == 1 ? "1 reply" : "2+ replies")), 1, Integer::sum);
+            }
             failures.crash(flow, simulation.calls());
         }
     }
@@ -3065,9 +3111,17 @@ public class RoundEngine extends ScheduleDirector
             List<java.util.function.Predicate<Id>> heads = new ArrayList<>();
             if (head != null) heads.add(electors ? id -> head.test(id) && shard.isInFastPath(id) : head);
             java.util.function.Predicate<Id> role = cutHead(round, shard, si, members, self, op);
+            if (role != null && schedule.neitherQuorum && round.ballot > 0 && lastCutHead.equals("NEITHER_COORD") && cutLevel != Levels.Level.NONE)
+            {
+                // (a recovery's quorum of neither coordinator: exactly a quorum, so that it is the quorum heard)
+                int quorum = target(Levels.Level.QUORUM, fraction, kind, p, members.size());
+                if (quorum != target) counts.merge("levels cut NEITHER_COORD quorum " + (quorum > target ? "raised" : "lowered"), 1, Integer::sum);
+                target = quorum;
+            }
             if (role != null) heads.add(electors ? id -> role.test(id) && shard.isInFastPath(id) : role);
             if (electors) heads.add(id -> shard.isInFastPath(id));
             List<Id> ranked = Roles.rank(members, heads, genes.cutSeed);
+            if (schedule.seqHeadRank) cutRankOf.computeIfAbsent(round, ignore -> new ArrayList<>()).addAll(ranked);
             int have = 0;
             for (Id id : ranked) if (cut.contains(id) && (!electors || shard.isInFastPath(id))) ++have;
             for (Id id : ranked)
@@ -3138,12 +3192,15 @@ public class RoundEngine extends ScheduleDirector
     private @Nullable java.util.function.Predicate<Id> cutHead(Round round, Shard shard, int si, List<Id> members, @Nullable Id self, int op)
     {
         float[] w = schedule.cutHeadWeights;
-        if (w == null || op < 0)
+        if ((w == null && schedule.neitherHeadChances == null) || op < 0)
             return null;
         boolean others = false;
         for (Id id : members) others |= !id.equals(self);
         if (!others)
             return null; // (no member but the sender: no choice to make)
+        java.util.function.Predicate<Id> neither = neitherHead(round, si, members, self, op);
+        if (neither != null || w == null)
+            return neither;
         String x = "T" + op;
         Id xCoord = context.coordinator(op);
         Round latestP = null;
@@ -3198,6 +3255,95 @@ public class RoundEngine extends ScheduleDirector
             return null;
         counts.merge("levels cut head " + Roles.CUT_HEADS.label(actual) + " drawn", 1, Integer::sum);
         return roles.get(actual);
+    }
+
+    /**
+     * @return the NEITHER_COORD head (members that are neither X's original coordinator nor another issued transaction's
+     *         sharing a key with X), if drawn at {@link Schedule#neitherHeadChances} (own keyed draw per round and
+     *         shard) and some member other than the sender has it; else null
+     */
+    private @Nullable java.util.function.Predicate<Id> neitherHead(Round round, int si, List<Id> members, @Nullable Id self, int op)
+    {
+        float[] chances = schedule.neitherHeadChances;
+        if (chances == null || chances.length == 0)
+            return null;
+        float chance = chances[Math.min(round.ballot > 0 ? 1 : 0, chances.length - 1)];
+        if (chance <= 0)
+            return null;
+        Id xCoord = context.coordinator(op);
+        int[] own = context.keys(op);
+        Set<Id> coords = new HashSet<>();
+        coords.add(xCoord);
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+            if (y != op && context.txnId(y) != null && (own == null || Anchor.sharesKey(own, context.keys(y)))) coords.add(context.coordinator(y));
+        java.util.function.Predicate<Id> neither = id -> !coords.contains(id);
+        boolean present = false;
+        for (Id id : members) present |= !id.equals(self) && neither.test(id);
+        if (!present)
+            return null;
+        if (unit(mixKey(schedule.levelsSeed ^ mixKey(("neither:" + keyOf(round)).hashCode()) ^ ((long) si << 32))) >= chance)
+            return null;
+        lastCutHead = "NEITHER_COORD";
+        neitherHeaded.add(round);
+        counts.merge("levels cut head NEITHER_COORD drawn " + (round.ballot > 0 ? "recovery" : "coordinator"), 1, Integer::sum);
+        return neither;
+    }
+
+    /** recovery rounds some shard of whose cut was headed NEITHER_COORD (measurement) */
+    private final Set<Round> neitherHeaded = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Round> partDone = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    /**
+     * measurement (Track A, R36 (1)): when a recovery flow sends a round after its BEGIN round, where its heard quorum
+     * (BEGIN's replies delivered by now, and the recoverer) gained a coordinator (X's or another key-sharing
+     * transaction's), per shard: the recoverer is one, the cut held one, or a reply from outside the cut (a late part);
+     * else NEITHER. Split by whether the cut was headed NEITHER_COORD
+     */
+    private void partAtNext(Round next)
+    {
+        Round begin = null;
+        for (Round r : parts.rounds)
+        {
+            if (r == next) break;
+            if (r.flow == next.flow && r.ballot == next.ballot && Levels.RoundKind.of(r.kind) == Levels.RoundKind.RECOVER) begin = r;
+        }
+        if (begin == null || !partDone.add(begin)) return;
+        String label = Roles.labelOf(begin);
+        int op = label == null ? -1 : opOf(label);
+        List<Shard> shards = op < 0 ? null : context.shards(op);
+        Set<Id> cut = cutOfRound.get(begin);
+        if (shards == null || cut == null) return;
+        int[] own = context.keys(op);
+        Set<Id> coords = new HashSet<>();
+        coords.add(context.coordinator(op));
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+            if (y != op && context.txnId(y) != null && (own == null || Anchor.sharesKey(own, context.keys(y)))) coords.add(context.coordinator(y));
+        Id self = begin.flow.node;
+        String head = neitherHeaded.contains(begin) ? "headed" : "unheaded";
+        for (Shard shard : shards)
+        {
+            int others = 0, inCut = 0, heardN = 0;
+            for (Id id : shard.nodes) if (!coords.contains(id)) ++others;
+            boolean heardHas = false, lateHas = false;
+            for (Id id : shard.nodes)
+            {
+                boolean c = cut.contains(id), h = id.equals(self) || begin.replyDelivered.containsKey(id);
+                if (c) ++inCut;
+                if (h) ++heardN;
+                if (!coords.contains(id) || id.equals(self)) continue;
+                heardHas |= h;
+                lateHas |= h && !c;
+            }
+            int quorum = shard.recoveryQuorumSize;
+            String stage = self != null && coords.contains(self) ? "recoverer a coordinator"
+                         : others < quorum ? "too few non-coordinator replicas"
+                         : !heardHas ? "NEITHER"
+                         : lateHas ? "a coordinator heard from outside the cut"
+                         : "a coordinator in the cut (cut " + (inCut > quorum ? "above" : inCut == quorum ? "at" : "below") + " quorum)";
+            counts.merge("levels part recovery Q " + head + ": " + stage, 1, Integer::sum);
+            if (stage.equals("NEITHER") || stage.startsWith("a coordinator"))
+                counts.merge("levels part recovery Q " + head + ": heard " + (heardN > quorum ? "above" : heardN == quorum ? "at" : "below") + " quorum", 1, Integer::sum);
+        }
     }
 
     private int target(Levels.Level cutLevel, float fraction, Levels.RoundKind kind, Levels.Params p, int members)

@@ -4,6 +4,170 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
+  coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
+  47) at c43e2174.
+  - **Merge blockers fixed (`ee4dd974`, no behaviour change):** glossary entries for the four R36 options
+    (rank-heads: neitherHeadChances, neitherQuorum; sequence: restSupersededDrop, seqHeadRank) and the measurement
+    match `levels scan `; FeatureCoverage items rest-superseded, seq-head-rank, neither-heads, neither-quorum
+    (seqHeadRank=false claimed on late-sequence, neitherQuorum=false on neither-heads). Scenario 3b97ed3b913d544d,
+    schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; **features c9f7c569d56c70c1 over 1312**;
+    the eight tests pass (cleanTest, XML times checked). Rule noted: a new option or count category needs its
+    glossary entry and coverage claim in the same commit, and the eight tests after each change.
+  - **(1) Where NEITHER quorums are lost** (`8589a25e`: engine counts `levels part recovery Q`, per recovery BEGIN
+    round and shard when its flow sends its next round; 'coordinator' = X's or any key-sharing transaction's;
+    `bench/A-part/r37/`, Inventory control 1,500 runs). P, keys 1 (per run, of 13.9): **recoverer a coordinator 9.79
+    (70%)**, too few non-coordinator replicas in the shard 2.85 (20%), a coordinator in the cut 0.77 (at quorum
+    0.58, above 0.12, below 0.07), a coordinator's reply from outside the cut 0.17, NEITHER 0.27 (2%). Keys 2 alike
+    (15.5 / 4.7 / 1.5 / 0.27 / 0.49 of 22.4). With the head (PN2), the headed rounds end NEITHER 0.34 of 0.42
+    eligible (81%; outside the cut 0.05, in the cut 0.03); S3N2 alike (0.38 of 0.43). **So the cut head works where
+    it can act; 90% of recovery quorums are decided before the cut: by who recovers (planned placements 5.6 per run:
+    Y_COORD 1.9, BOTH 1.7, X_ONLY 0.9, Y_ONLY 0.9, X_COORD 0.13, NEITHER 0.04; unplanned HOME recoveries by progress
+    logs, 13 per run, at nodes the protocol picks) and by topology (three or more coordinators among a shard's
+    replicas).** The levers for the user's 'most interesting' case are placement (a recoverer that coordinates
+    nothing key-sharing) and topology (non-replica coordinators), not cut composition.
+  - **(2) Coordinator stalls by reason** (`8589a25e`: QuorumAudit `part coord stall`; per run k1 | k2, P -> S3):
+    crashed after hearing a slow quorum 0.49 -> 0.77 | 0.48 -> 0.79 (**+0.28: most of the +0.40**), a recovery of X
+    begun with X undecided and a slow quorum heard 0.21 -> 0.34 | 0.23 -> 0.36 (+0.13), the rest unchanged (short
+    of a quorum, decided by another flow). The crashes: **dead crashes** (a crash gene at a slot the flow never
+    reaches fires once nothing of the flow is in flight) after PRE_ACCEPT rose 0.85 -> 1.09 per run (slot 1 0.29 ->
+    0.36, slot 2 0.28 -> 0.36, slot 3 0.28 -> 0.36); split (uncommitted count `levels crash dead after <kind>:
+    awaiting|nothing awaited`, 1,000 runs k1): with nothing awaited 0.42 -> 0.64 (+0.22), awaiting replies 0.44 ->
+    0.45. **Diagnosis:** the coordinator has heard every reply it awaits and has nothing in flight, but has not yet
+    sent its Accept (its next step is local work, not a message), and the dead-crash rule fires in that window.
+    Under ROUND the coordinator usually completes its quorum while other requests of its round are still in flight,
+    which holds the rule back; under SEQUENCE the reply completing the quorum is more often the flow's last
+    message in flight. It is the director's doing (a premature rule), in both models, more under SEQUENCE. Fix to
+    propose (next): a dead crash fires only once the flow's node has no ready local work either (or at the tail's
+    quiescence), as an option with the legacy timing kept; screen R1 again (no next round, fast decisions) and the
+    activations per run. The +0.13 'recovery begun while X undecided' is likely the same window (anchors reached
+    while the coordinator is between replies and its next send), unmeasured.
+  - **Checkpoint R37 (2026-11-30 14:25).** Merge request: track-A at `d2913d27` (test-side only; Scenario
+    3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; features
+    c9f7c569d56c70c1 over 1312, the four R36 option items; the eight tests pass; measurement counts only since
+    c43e2174, so R36's run at c43e2174 measures the same streams). No new measurement request. Next, in order: (a)
+    dead-crash timing option (fire once the node has no ready local work, or at quiescence; legacy kept), screen
+    R1 and activations, SEQUENCE and ROUND; (b) a placement role for a recoverer coordinating nothing key-sharing,
+    with NEITHER heads, screen N1/N2 (mark 1.5x); (c) R36's results (A36-S3N2) when they land; then the revised
+    arm's request.
+
+- **2026-11-30 (task: the user's decisions on R35: LOW the default, some version of SEQUENCE to adopt; nail both
+  down before generation 6; in progress).** Reference arm A35-P. Steps: (1) why SEQUENCE is slow, (2) is it
+  qualitatively different (participation), (3) cut distribution, (4) revised arm + request.
+  - **(1) Profile** (`bench/A-seqprof/`: `prof.sh`, async-profiler cpu 20 s on Inventory control keys 1, 4,000 runs;
+    `diff.py` per-run ms by frame). Before: ROUND 55.8 r/s (17.9 ms/run), SEQUENCE (seq2 params) 44.0 (22.7 ms/run):
+    +4.8 ms/run, of which the director's `decide` +3.2, the harness/protocol the rest. The cause: **SEQUENCE holds
+    2.06x the in-flight messages and 3.9x the pending ones per decision** (`levels scan` counts, 600 runs: in flight
+    24.8 vs 51.1, pending 11.5 vs 44.9; decide calls per run +12%, decisions +6.5%), and the director scans every
+    in-flight message several times per decision. The largest avoidable item: `Rounds.roundOf` (new RequestKey,
+    boxed `Objects.hash`, `isReply`) per message per scan, +1.2-1.4 ms/run; `roundsOf` (all rounds scanned per anchor
+    check, 9% of ROUND's time); a `List.contains` in `gapAtEvent`. **Fixed (`db9f426b`, Fingerprints identical,
+    seq2 counts identical):** SEQUENCE 44.0 -> 49.7 r/s (+13%), ROUND 55.8 -> 57.1 (+2%); gap 19% -> 13%. The rest is
+    O(in-flight) per decision in the harness (`collect`) and the director's own scans (the identity set, step 1's
+    registration loop, prelude's classification), cheap per message now; not removable without making the scans
+    incremental (left: diminishing).
+  - **Activations per run** (A35 hard, SP/P): 0.93-0.97 for most faults, 1.06 privileged-coord-wp, but
+    FAST_QUORUM_MEDIUM_PATH 0.79/0.81 and PRIVILEGED_FAST_QUORUM_MEDIUM 0.89; A35's SP runs/s are -30% vs P (more
+    than Inventory's -19%). Diagnosis in (2).
+  - **(2) Participation** (`12d6f5e9`: `QuorumParticipation`, QuorumAudit 'part' counts; `bench/A-part/`: `qa.sh`,
+    `part.py <regex> <arms>`; control 1,500 runs, keys 1 | 2; arms g5 (defaults), P (placeCoord=LOW), SP (seq2)).
+    Per pair of conflicting transactions (X, Y) and shard, both coordinators replicas:
+    - Recovery quorums holding NEITHER coordinator: g5 10.0% | 9.6%, P 10.8% | 10.4%, SP 10.7% | 10.4% of recovery
+      quorums (both 33 | 33%, X's only 34 | 32%, Y's only 24 | 24%, in g5). LOW adds about 0.8 points; SEQUENCE nothing
+      beyond LOW (+4% more recoveries per run). Of NEITHER's: begun before X's decision was sent 47% (P 50%, SP 53%);
+      after, Q straddling the decision 0.55 | 0.64 per run (g5), 0.61 | 0.69 (P), 0.73 | 0.86 (SP: +19 | +25% vs P,
+      the one conjunction SEQUENCE clearly raises); at minimal overlap (excess 0) with X's heard Accept quorum 0.87 |
+      1.35 per run in all arms.
+    - X's heard decision quorum vs Y's heard PreAccept quorum: SP has fewer minimal Accept overlaps (common 1 minimal
+      1.86 vs 2.07 per run k1, -10%; common 0 -26%), more fast decisions' overlaps (common 3+ +20%); a single common
+      voter that is Y's coordinator, X first at none: 0.59 vs 0.80 (-27%); neither coordinator +10%.
+    - **Coordinator paths (why fewer activations):** SP vs P per run, k1 | k2: fast decisions 0.152 vs 0.220 | 0.179
+      vs 0.257 (-31%), medium 0.208 vs 0.215 | 0.211 vs 0.228, slow 5.53 vs 5.87 | 5.60 vs 5.89 (-6%), **no next round
+      1.44 vs 1.15 | 1.47 vs 1.13 (+25-30%)**: more coordinators never decide. Cause, as far as measured: under
+      SEQUENCE the rest's DROP/FAIL (0.3 + 0.25 in seq2) hits rounds still waiting for it (the waiter brings the rest
+      forward whatever its fate, and a dropped rest times out), where ROUND's losses fell a third on superseded
+      remainders (rule B: the flow had moved on). seq2 matched the loss in amount, not in where it falls. Fewer
+      coordinator decisions means fewer evaluations of the PreAccept outcome (the medium-path activations -20%).
+    - So: SEQUENCE does not reach qualitatively new participation; it shifts timing (more straddling recoveries,
+      more both-orders voters, narrow rounds kept), at the cost of coordinators' progress.
+  - **(3) Cuts: review.** Cut levels (CUT ladder ONE, QUORUM-1, QUORUM, FAST, ALL, RANDOM[, NONE]): PreAccept first
+    cuts 0.5/0.083/0.194/0.083/0.056/0.083 (PRIMARY profile, half of runs; else halfway to or equal to the base);
+    every other kind the base 0.1/0.15/0.35/0.15/0.1/0.15 with FAST renormalised away: ONE 0.12, Q-1 0.18, Q 0.41,
+    ALL 0.12, RANDOM 0.18 (recoveries' BEGIN included). Levels already put 0.41 on an exactly minimal quorum; the
+    composition is what lacks mass: cut heads (ranked first, drawn per round and shard among present roles) are ANY
+    0.5, ELECTOR, NON_ELECTOR, WITNESS, NOT_WITNESS 0.1 each, X_COORD, P_COORD 0.05 (recoveries under LOW: 0.01),
+    Y_COORD 0.05 in G5 runs, for every kind alike. No head keeps BOTH coordinators out, so a recovery quorum holds
+    neither only by chance (10% per pair, above); and under SEQUENCE a waiter's further segments rank by the mode
+    seed, ignoring the cut's head. **Proposal (general, not per fault):** a head NEITHER_COORD (members neither X's
+    coordinator nor any key-sharing transaction's), drawn first at a chance per round class (coordinators' rounds
+    0.2, recoveries' rounds 0.5: most of a recovery's mass), the other heads sharing the rest as now; segments rank
+    as the cut did (`seqHeadRank`), so a quorum topped up by a waiter stays of the head's members; levels unchanged
+    (QUORUM 0.41 gives the minimal overlaps). Options `neitherHeadChances`, `seqHeadRank` (`42e006ab`).
+  - **Revised sequence:** `restSupersededDrop` (`42e006ab`): a rest firing after its flow moved on is dropped at
+    0.6 (rule B's analogue; no timeout registered, as rule B), else its fate; fates back to 0.7/0.15/0.15, so losses
+    fall on superseded remainders as in ROUND, not on rounds in need.
+  - **Screen R36 (marks fixed before running; `bench/A-part/measure.sh`, Inventory + QuorumAudit control 1,500
+    runs warm-up 300, keys 1 and 2; reference P = placeCoord=LOW).** Arms: S3 = late=SEQUENCE,placeCoord=LOW,
+    restSupersededDrop=0.6; S3N = S3 + neitherHeadChances=0.2/0.5,seqHeadRank=true; PN = P + neitherHeadChances=0.2/0.5.
+    - N1 (PN, S3N): recovery quorums per pair holding NEITHER coordinator >= 1.5x P's share, keys 1 and 2.
+    - N2 (PN, S3N): NEITHER and at minimal overlap (excess 0) with X's heard Accept quorum, per run >= 1.3x P.
+    - R1 (S3, S3N): coordinators with no next round per run <= 1.10x P; fast decisions per run >= 0.85x P.
+    - R2 (S3, S3N): narrow PreAccepts kept after 4 events >= 1.25x P's.
+    - Guards vs P: runs/s >= -15%, decisions per run <= +15%, Q6 per run >= -10%, both orders >= -5 points, every
+      control run passes; tail share reported (SEQUENCE failed it, +7.5 points; the user has accepted a sequence).
+  - **Screen R36 results** (`bench/A-part/`, `sum.py P PN S3 S3N`, `part.py`; k1 | k2):
+    - N1 **fail**: recovery Q per pair NEITHER: P 10.8 | 10.4%, PN 13.1 | 12.6% (1.21x), S3N 12.9% | (1.19x). N2
+      **fail**: NEITHER at minimal overlap with X's heard Accept quorum, per run: P 0.98 | 1.42, PN 1.04 | 1.65
+      (1.06 | 1.16x), S3N 1.08 (1.11x). The head is drawn (recovery rounds 15.4 per run, coordinator rounds 13.6) and
+      enacted in the cut (28.5 in cut, 1.1 not), but the quorum a recoverer *hears* is barely moved. Likely cause (not
+      yet measured): Q is the replies heard before the next round, and the reply side is not ranked by the head
+      (unlevelled replies in 30% of runs deliver all at once; levelled replies are heard in keyed order; cut ALL/
+      RANDOM, and late parts delivered before the next round, add members).
+    - R1 **fail**: coordinators with no next round per run S3 1.55 | 1.53 vs P 1.15 | 1.13 (+35%), S3N 1.58; fast
+      decisions 0.165 vs 0.220 (0.75x). So the diagnosis in (2) was wrong: S3 loses *less* than P (fate drop 21.3
+      vs 32.8 per run) and stalls more coordinators. Partial cause measured: coordinator crashes with PRE_ACCEPT
+      the last round sent 2.68 vs 2.44 per run (heard all 0.57 vs 0.36: the crash's reply level is met later, and
+      by then more has arrived); the rest is unexplained (to measure: no next round by reason, crashed, preempted by
+      a recovery, run ended).
+    - R2 pass: narrow PreAccepts kept after 4 events 92.2 | 92.2% vs 61.0 | 57.3% (1.5x).
+    - Guards vs P: runs/s S3 46.1 | 38.6 vs 51.4 | 42.2 (-10 | -9%, pass; with `db9f426b`), S3N -12 | -10% (pass);
+      decisions -2.4 | -3.8% (pass); **Q6 per run S3 0.948 | 0.924 vs 1.325 | 1.234 (-28 | -25%, fail)**, S3N
+      alike; both orders 59.0 | 59.9% vs 48.0 | 48.2% (+11 points); tail 26.9 | 26.7% vs 13.2 | 13.9% (+13.7).
+      restSupersededDrop at 0.6 fires (e.g. BR rests superseded 5.7 drop per run) but does not restore Q6: with
+      fates 0.7/0.15/0.15 the late parts end delivered too often (PreAccept voters 'both all' 8.75 vs 7.84 per run).
+      PN (ROUND + heads) changes nothing else (guards within 1%).
+  - **Checkpoint R36 (2026-11-30 14:00).** No arm passes all its marks. **Request R36 (optional; for the user's
+    decision):** detection power of the revised sequence S3N2 against A35-P, as R35's protocol (from a clean worktree
+    of this commit; reproducers carry their -schedule-params): arm S3N2 =
+    `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,seqHeadRank=true,neitherQuorum=true`;
+    N as queue40; controls (@control, directed+guided, 2 x 120 s, loop-seed 51, keys 1 and 2, -liveness-detects
+    true; gate clean), quick (4 x 120 s, seed 51), hard (8 x 600 s, loop-seed 81, vs `A35-P-hard`), @unseen (4 x
+    600 s, seed 81, vs `A35-P-unseen`), @heldout2 (2 x 600 s, seed 81, vs `A35-P-h2`); about 30 CPU-hours; bench names
+    `A36-S3N2-<part>`. If only part fits: hard first (12 h). It answers whether the speed-ups and Q6's restoration
+    recover SP's -3 hard detections; it does not test the NEITHER cuts (their screen failed). Not a default.
+    Next session, in order (my plan regardless of R36): (a) rank the recovery's *heard* quorum by the
+    cut's head (levelled replies of head members heard first; screen N1/N2 again); (b) count coordinators' 'no next
+    round' by reason, SEQUENCE vs ROUND, and fix what is the director's doing; (c) Q6: seq2's fates (0.45/0.3/0.25,
+    Q6 -7%) with restSupersededDrop; (d) then the revised arm (sequence + cuts + LOW) and its request against A35-P.
+    Track U's rare-situation panel not used yet (not landed in this branch).
+  - **Screen R36b (marks as R36's, fixed before running).** `neitherQuorum` (new option): a recovery round's cut
+    whose head is NEITHER_COORD is exactly a quorum in that shard (its level replaced), so it is the quorum heard.
+    Arms: PN2 = PN + neitherQuorum=true; S3N2 = late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,
+    restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,seqHeadRank=true,neitherQuorum=true. N1, N2 for both; R1, R2
+    and the guards for S3N2.
+  - **Screen R36b results** (k1 | k2 vs P): N1 **fail** (NEITHER share per pair PN2 14.1 | 16.2% = 1.30 | 1.46x;
+    S3N2 13.4 | 13.6% = 1.24 | 1.23x). N2 **fail** (PN2 1.05 | 1.09x, S3N2 1.09 | 1.10x). S3N2: R1 **fail** (no next
+    round 1.54 | 1.56 vs 1.15 | 1.13; fast decisions 0.72 | 0.69x), R2 pass (narrow kept@4 93.0 | 93.1%), guards:
+    runs/s 45.7 | 37.9 (-11 | -10%, pass), decisions -0.8 | -3.1% (pass), **Q6 per run 1.336 | 1.329 (+1 | +8%,
+    pass: restored)**, both orders 52.5 | 53.8% (+4.5 | +5.6 points), tail 20.1 | 19.8% (+6.9 | +5.9, fails as SP's).
+    PN2 (ROUND): runs/s +9 | +5%, decisions -5%, Q6 +0.5 | +1.4%, both -0.5 points.
+  - **Reading.** (i) The revised sequence S3N2 (seq2's fates + restSupersededDrop 0.6 + heads) fixes Q6 and keeps
+    SEQUENCE's gains (narrow rounds kept 1.5x, both orders +5 points) at -10% runs/s (from -20% with the speed-ups);
+    its coordinators' stalls (+35% no next round, fast decisions -30%) are unexplained and the likely cause of the
+    fewer activations per run. (ii) Cut heads move recovery quorums toward NEITHER by 1.2-1.5x at most: the marks
+    (1.5x, 1.3x) fail; the head is enacted but something else bounds NEITHER quorums (to measure: per pair, the
+    recoverer's role; the shards' count of non-coordinator replicas; Q's size above the minimum).
+
 - **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
   in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).
   Design, account and pass marks: Design "Late messages per message, and recovery placement". Step 0 (measurement

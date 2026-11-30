@@ -378,6 +378,8 @@ public class QuorumAudit
                 for (int other = op + 1 ; other < txnCount ; ++other)
                     crossTxn(op, other);
             }
+            QuorumParticipation.audit(this);
+            QuorumParticipation.stalls(this);
         }
 
         void recoveryRelations(String kind, int op, String x, TxnId txnId, Flow rec, Map<Id, Long> q, Round pa, List<Shard> shards, Id coordinator)

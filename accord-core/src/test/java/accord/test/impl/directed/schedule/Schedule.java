@@ -655,6 +655,24 @@ public class Schedule
         public PlaceCoord placeCoord = PlaceCoord.LEGACY;
         /** under {@link PlaceCoord#LOW}, the cut head weight of X's coordinator (X_COORD, and P_COORD when it is X's coordinator) in recovery rounds */
         public float recoveryCoordHeadWeight = 0.01f;
+        /**
+         * under {@link Late#SEQUENCE}, a request round's rest that fires once its flow has moved on (the round is not
+         * its flow's latest: a superseded remainder, as rule B's) is dropped at this chance (one keyed draw per round;
+         * no timeout registered, as rule B's drops), else takes its fate; 0 (legacy): its fate always. Text {@code
+         * restSuperseded} (absent: 0)
+         */
+        public float restSupersededDrop = 0f;
+        /**
+         * under LEVELS, the chance a cut's rank head is NEITHER_COORD (members that are neither X's original coordinator
+         * nor another issued transaction's sharing a key with X), drawn before the other heads (own keyed draw per round
+         * and shard), for coordinators' rounds (ballot 0) and for recoveries' rounds; null (legacy): never. Text {@code
+         * neitherHeads} (absent: null)
+         */
+        public float[] neitherHeadChances = null;
+        /** under {@link Late#SEQUENCE}: intermediate segments rank the round's held messages as its cut did (its heads first, then its cut seed), not by the mode seed (legacy false). Text {@code seqHeadRank} */
+        public boolean seqHeadRank = false;
+        /** a recovery round's cut whose head is NEITHER_COORD is exactly a quorum in that shard (its level replaced; legacy false). Text {@code neitherQuorum} */
+        public boolean neitherQuorum = false;
         /** the chance that a run has node faults (see {@link FaultGenes}); drawn last, so that without them schedules are unchanged */
         public float faultChance = 0.5f;
         /** the maximum number of node faults a run may draw (each is still subject to the failure budget) */
@@ -1062,6 +1080,10 @@ public class Schedule
             copy.lateHorizonPerFlow = lateHorizonPerFlow;
             copy.placeCoord = placeCoord;
             copy.recoveryCoordHeadWeight = recoveryCoordHeadWeight;
+            copy.restSupersededDrop = restSupersededDrop;
+            copy.neitherHeadChances = neitherHeadChances == null ? null : neitherHeadChances.clone();
+            copy.seqHeadRank = seqHeadRank;
+            copy.neitherQuorum = neitherQuorum;
             copy.faultChance = faultChance;
             copy.maxFaults = maxFaults;
             copy.healChance = healChance;
@@ -1208,6 +1230,10 @@ public class Schedule
     /** see {@link Options#placeCoord}; text {@code placeCoord <recoveryCoordHeadWeight>} (absent: LEGACY) */
     public PlaceCoord placeCoord = PlaceCoord.LEGACY;
     public float recoveryCoordHeadWeight = 0.01f;
+    /** see {@link Options#restSupersededDrop}, {@link Options#neitherHeadChances}, {@link Options#seqHeadRank} */
+    public float restSupersededDrop = 0f;
+    public @javax.annotation.Nullable float[] neitherHeadChances;
+    public boolean seqHeadRank = false, neitherQuorum = false;
     /** (text {@code levelsCuts <PreAccept cut weights>} when set; see {@link Options#preAcceptCutWeights}) */
     public float[] preAcceptCutWeights;
     /** under LEVELS, the run's TxnId skew scale (text {@code levelsSkew <scale>} when above 0; see {@link Options#txnIdSkewWeights}) */
@@ -1400,6 +1426,10 @@ public class Schedule
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
             schedule.placeCoord = options.placeCoord;
             schedule.recoveryCoordHeadWeight = options.recoveryCoordHeadWeight;
+            schedule.restSupersededDrop = options.restSupersededDrop;
+            schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
+            schedule.seqHeadRank = options.seqHeadRank;
+            schedule.neitherQuorum = options.neitherQuorum;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1504,6 +1534,10 @@ public class Schedule
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
             schedule.placeCoord = options.placeCoord;
             schedule.recoveryCoordHeadWeight = options.recoveryCoordHeadWeight;
+            schedule.restSupersededDrop = options.restSupersededDrop;
+            schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
+            schedule.seqHeadRank = options.seqHeadRank;
+            schedule.neitherQuorum = options.neitherQuorum;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1795,6 +1829,14 @@ public class Schedule
                 sb.append("late ").append(floats(lateLengthWeights)).append(' ').append(lateHorizonPerFlow).append('\n');
             if (placeCoord == PlaceCoord.LOW)
                 sb.append("placeCoord ").append(recoveryCoordHeadWeight).append('\n');
+            if (restSupersededDrop > 0)
+                sb.append("restSuperseded ").append(restSupersededDrop).append('\n');
+            if (neitherHeadChances != null)
+                sb.append("neitherHeads ").append(floats(neitherHeadChances)).append('\n');
+            if (seqHeadRank)
+                sb.append("seqHeadRank\n");
+            if (neitherQuorum)
+                sb.append("neitherQuorum\n");
             if (replyFateWeights != null)
                 sb.append("replyFates ").append(floats(replyFateWeights)).append('\n');
             if (levelsCatchUpOwn)
@@ -2055,6 +2097,18 @@ public class Schedule
                     case "placeCoord":
                         schedule.placeCoord = PlaceCoord.LOW;
                         schedule.recoveryCoordHeadWeight = Float.parseFloat(tokens[1]);
+                        break;
+                    case "restSuperseded":
+                        schedule.restSupersededDrop = Float.parseFloat(tokens[1]);
+                        break;
+                    case "neitherHeads":
+                        schedule.neitherHeadChances = parseFloats(tokens[1]);
+                        break;
+                    case "seqHeadRank":
+                        schedule.seqHeadRank = true;
+                        break;
+                    case "neitherQuorum":
+                        schedule.neitherQuorum = true;
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;
