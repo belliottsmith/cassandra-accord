@@ -64,7 +64,12 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Usage:
  *   ParallelBench [-out DIR] [-jobs N] [-xmx SIZE] [-configs SELECTOR] [-modes a,b] [-trials N] [-first-trial N]
  *                 [-loop-seed S] [-budget-seconds S] [-horizon S] [-defaults B] [other FaultBench options and scenario options]
- *   ParallelBench -summarise a.tsv[,b.tsv...] [-compare baseline.tsv[,...]] [-horizon S]
+ *   ParallelBench -summarise a.tsv[,b.tsv...] [-compare baseline.tsv[,...]] [-horizon S] [-heldout-details B]
+ *
+ * Held-out groups ({@link #HELD_OUT}: UNSEEN, HELDOUT2) are reported as group scores only, in the summary, the
+ * comparison and the progress lines, so that no agent sees their per-configuration results by accident; their
+ * per-configuration lines (and reproducers) are printed only with {@code -heldout-details true}. trials.tsv keeps
+ * everything.
  *
  * Scenario options given are appended to {@link #DEFAULT_OPTIONS} (so override them), unless {@code -defaults false}.
  * The configuration selector is as for {@link FaultBench#select}, by default
@@ -338,6 +343,18 @@ public class ParallelBench
      * @return the options of the record's trial, less those its configuration adds ({@link FaultBench.Config#options}),
      *         so that trials of different configurations with the same options given to us are grouped together
      */
+    /** the groups whose per-configuration results are withheld unless {@link #heldoutDetails} */
+    static final Set<String> HELD_OUT = Set.of(FaultBench.Group.UNSEEN.name(), FaultBench.Group.HELDOUT2.name());
+    /** whether to print held-out groups' per-configuration lines ({@code -heldout-details true}) */
+    static boolean heldoutDetails = false;
+
+    static boolean withheld(String group)
+    {
+        return !heldoutDetails && HELD_OUT.contains(group);
+    }
+
+    static final String WITHHELD = "  (per-configuration lines withheld: a held-out group; -heldout-details true prints them)";
+
     static String sharedArgs(Record record)
     {
         String args = record.unit.args;
@@ -383,7 +400,8 @@ public class ParallelBench
         {
             out.add("");
             out.add("== " + group.getKey());
-            for (Estimate e : group.getValue())
+            if (withheld(group.getKey())) out.add(WITHHELD);
+            else for (Estimate e : group.getValue())
                 out.add("  " + e.describe(horizon) + (byArgs ? "  [" + e.args + ']' : ""));
 
             // per mode: faults detected, and the mean probability of detection within the horizon
@@ -414,9 +432,14 @@ public class ParallelBench
         }
 
         List<String> unattributed = new ArrayList<>();
+        Map<String, Integer> unattributedWithheld = new TreeMap<>();
         for (Record r : records)
-            if (r.detected() && r.summary.startsWith(FaultBench.UNATTRIBUTED))
-                unattributed.add(r.unit + ": " + r.outcome + "; " + r.reproduce + "; " + r.summary);
+        {
+            if (!r.detected() || !r.summary.startsWith(FaultBench.UNATTRIBUTED)) continue;
+            if (withheld(r.group)) unattributedWithheld.merge(r.group, 1, Integer::sum);
+            else unattributed.add(r.unit + ": " + r.outcome + "; " + r.reproduce + "; " + r.summary);
+        }
+        unattributedWithheld.forEach((g, n) -> unattributed.add(g + ": " + n + " (withheld: a held-out group; -heldout-details true prints them)"));
         if (!unattributed.isEmpty())
         {
             out.add("");
@@ -450,13 +473,15 @@ public class ParallelBench
         Map<String, Estimate> base = estimate(baseline, false), cand = estimate(candidate, false);
         out.add(String.format("Comparison with baseline: rates (detections per CPU-hour), their ratio, and p (exact conditional test of equal rates); P@%.0fs", horizon));
         Map<String, double[]> scores = new TreeMap<>();
+        boolean anyWithheld = false;
         for (Map.Entry<String, Estimate> e : cand.entrySet())
         {
             Estimate c = e.getValue(), b = base.get(e.getKey());
             if (b == null) continue;
             double p = Stats.equalRatesP(b.detections, b.cpuSeconds, c.detections, c.cpuSeconds);
             String ratio = b.detections == 0 ? (c.detections == 0 ? "-" : "inf") : String.format("%.2f", c.rate() / b.rate());
-            out.add(String.format("  %-12s %-28s %-8s base %3d/%-3d %7.1f/h  cand %3d/%-3d %7.1f/h  ratio %5s  p %.3f%s  P %.2f -> %.2f",
+            anyWithheld |= withheld(c.group);
+            if (!withheld(c.group)) out.add(String.format("  %-12s %-28s %-8s base %3d/%-3d %7.1f/h  cand %3d/%-3d %7.1f/h  ratio %5s  p %.3f%s  P %.2f -> %.2f",
                                   c.group, c.config, c.mode, b.detections, b.trials, 3600 * b.rate(), c.detections, c.trials, 3600 * c.rate(),
                                   ratio, p, p < 0.05 ? " *" : "  ", b.pDetect(horizon), c.pDetect(horizon)));
             double[] s = scores.computeIfAbsent(c.group + ' ' + c.mode, k -> new double[3]);
@@ -465,6 +490,8 @@ public class ParallelBench
             s[2] += 1;
         }
         double h = horizon;
+        if (anyWithheld)
+            out.add(WITHHELD);
         scores.forEach((k, s) -> out.add(String.format("  score %-20s mean P@%.0fs %.2f -> %.2f (over %.0f configs)", k, h, s[0] / s[2], s[1] / s[2], s[2])));
         return out;
     }
@@ -650,6 +677,12 @@ public class ParallelBench
                 out.write(record.toLine() + '\n');
             }
             int n = done.incrementAndGet();
+            if (withheld(record.group))
+            {
+                System.out.printf("[%d/%d %.0fm] %-28s %-8s trial %-3d %s%n", n, total, (System.nanoTime() - startNanos) / 60e9,
+                                  "(" + record.group + ")", record.unit.mode, record.unit.trial, record.detected() ? "detected" : "not detected");
+                return;
+            }
             System.out.printf("[%d/%d %.0fm] %-28s %-8s trial %-3d %s%n", n, total, (System.nanoTime() - startNanos) / 60e9,
                               record.unit.config, record.unit.mode, record.unit.trial,
                               record.detected() ? String.format("%s after %.1fs cpu (%d runs): %s", record.outcome, record.cpuSeconds, record.runs, record.reproduce)
@@ -690,6 +723,7 @@ public class ParallelBench
                 case "-summarise": summarise = value; break;
                 case "-compare": compare = value; break;
                 case "-defaults": defaults = Boolean.parseBoolean(value); break;
+                case "-heldout-details": heldoutDetails = Boolean.parseBoolean(value); break;
                 default:
                     if (new ScenarioOptions().parse(args[i], value)) { scenario.add(args[i]); scenario.add(value); }
                     else if (FaultBench.parseSetting(new FaultBench.Settings(), args[i], value)) { settings.add(args[i]); settings.add(value); }
