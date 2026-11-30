@@ -1533,6 +1533,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   to my earlier report: progress-log Home runs are tail-only by default (progressLogChance 0); homeCoordChance only
   changes which node's entry the tail picks.
 
+- **19:30, R40 merged (`fdfec6ab`, track-A `a904c7ef`; measurement only, gates identical)**: the fast-decision gap
+  (S4bO 0.82-0.85x P) is the protocol's response: after a slow quorum, one slow vote from a cut member abandons the fast
+  path while electors' requests are still held (2+ held in 575 vs 248 cases); fates explain 25-40%. Levers: P's fates
+  (cost Q6) or an early FAST-level PreAccept segment (Meta's skewed slot law, unbuilt). RarePanel, per run, P | S4b |
+  S4bO: neither-coordinator recovery quorum 4.9e-2 | 1.02e-1 | 1.03e-1; with minimal overlap 9.9e-3 | 2.19e-2 |
+  2.28e-2; RA F7 1.35e-3 | 1.64e-3 | 1.76e-3; F8 runs 1 | 6 | 8. A idle until R's review.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
