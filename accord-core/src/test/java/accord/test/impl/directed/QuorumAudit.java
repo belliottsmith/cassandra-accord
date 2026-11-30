@@ -385,6 +385,7 @@ public class QuorumAudit
             QuorumParticipation.stalls(this);
             QuorumParticipation.stallOutcomes(this);
             QuorumParticipation.quorumRace(this);
+            QuorumParticipation.fastPath(this);
         }
 
         void recoveryRelations(String kind, int op, String x, TxnId txnId, Flow rec, Map<Id, Long> q, Round pa, List<Shard> shards, Id coordinator)
