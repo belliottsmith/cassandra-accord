@@ -4,6 +4,27 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (14:30 task: dead-crash timing, a non-coordinator recoverer, progress-log placement; in progress).**
+  R37 merged (80061124). Built (`dc918d82`, options off, Fingerprints identical but features 927feb1e4f9c0c1b over
+  1658; eight tests pass): `deadCrashAt` IMMEDIATE|QUIESCENT (the dead-crash rule only once the director and its
+  tail have nothing else to do; at decide time ready local work is already drained, so 'after local work' means
+  after the clock-driven work, i.e. quiescence); `placeAwayFromCoords` (placement roles other than X_COORD and
+  Y_COORD, and the void fallback, avoid every key-sharing coordinator); `homeCoordChance` (**proposal for (3)**: the
+  tail's Home progress-log pick is at a key-sharing coordinator's node only at this keyed chance when another node's
+  Home entry exists; the progress log still runs as often, only where differs, and coordinators still run it at the
+  chance or when theirs is the only entry).
+  - **Screen R38 (marks fixed before running; `bench/A-part/r38/`, as R36's measure.sh).** Arms: P; PD = P +
+    deadCrashAt=QUIESCENT; S3D = S3 + deadCrashAt=QUIESCENT (vs r37/S3); PA = P + placeAwayFromCoords=true,
+    homeCoordChance=0.25,neitherHeadChances=0.2/0.5,neitherQuorum=true; S4 = S3N2 + deadCrashAt=QUIESCENT,
+    placeAwayFromCoords=true,homeCoordChance=0.25 (the revised arm).
+    - D1: dead crashes after PRE_ACCEPT with nothing awaited -50% (PD vs P, S3D vs S3); S3D's coordinators with no
+      next round <= 1.10x P's.
+    - D2 (PD, S3D): crashed flows per run >= 0.9x; runs/s >= -10%; every control run passes.
+    - N1 (PA, S4): recovery quorums per pair holding neither coordinator >= 1.5x P's share; N2 (NEITHER at minimal
+      overlap with X's heard Accept quorum, per run) >= 1.3x.
+    - H (PA): Home runs per run >= 0.8x P's; their share at coordinators falls (descriptive).
+    - S4 guards vs P: runs/s >= -15%, decisions <= +15%, Q6 >= -10%, both orders >= -5 points; tail reported.
+
 - **2026-11-30 (14:05 task: fix the merge blockers; then R36 next items (1) where NEITHER quorums are lost, (2)
   coordinator stalls by reason; in progress).** The coordinator runs R36 (S3N2 vs A35-P, `bench/A36-S3N2-*`, queue
   47) at c43e2174.
