@@ -1540,6 +1540,19 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   S4bO: neither-coordinator recovery quorum 4.9e-2 | 1.02e-1 | 1.03e-1; with minimal overlap 9.9e-3 | 2.19e-2 |
   2.28e-2; RA F7 1.35e-3 | 1.64e-3 | 1.76e-3; F8 runs 1 | 6 | 8. A idle until R's review.
 
+- **19:48, R's tail review (`plans/tracks/R-tail.md`, cherry-picked as `c5dc05ff`; census code track-R2 `098bace5` not
+  merged)**: SEQUENCE does not make the tail fire more (episodes 43 vs 40, Home runs 13.7 vs 12.6, tail-started
+  recoveries 7.5 vs 7.2 per run); SEQUENCE's higher tail share is the drain (41.6 vs 15.6 decisions: ~12% of segments
+  have slots past the run's last event). Deliverable held work exists at 90% of tail episodes in both models (rule C:
+  unawaited held messages land after the tail's timeouts, clock and Home runs). The tail's recoveries are a design
+  consequence: at Home runs the coordinator had crashed 67% (6.3 coordinator crashes per run), the planned recovery had
+  ended undecided 54%, the decision had been sent but dropped/failed by fate 64%. Bug: the waiter rule counts a quorum
+  of 1 for status-check/Await rounds, ignores fast-path waiting and superseded rounds (fixing it cuts tail recoveries
+  6-10%, halves the drain). The list scans: fates/slots do depend on state at firing (top-up recipients, next slot drawn
+  at firing, superseded/early releases), but no full scan is needed (section 4: a slot-keyed queue and indexes).
+  Proposals: P1 waiter fix, P2 Home runs as keyed genes, P3 past-the-end segments before the drain, P4 indexes, P5 rule
+  C as a keyed per-message chance. **A fresh on P4 (pure refactor), P1, P3 (options) with screens; P2, P5 for the user.**
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
