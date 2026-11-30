@@ -4,6 +4,52 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (22:05 task: the user's decisions on crashes, R-tail.md P2 and P5; in progress, checkpoint R42).**
+  Bench `bench/A-crash/` (`screen.sh inv|panel`, classes copied to /tmp/A-r42; `/tmp/A-probe/Probe.java`: generator
+  only, crash genes per run by source).
+  - **Crash breakdown first (S4bO keys 1, 600 runs, this code; counts `crash origin <source> <flow>: <how>`).**
+    Crashed flows 7.40 per run (~9.9 planned transactions per run at control; 6.49 coordinators start): original
+    coordinators 6.41 (**4.73 from coordinatorCrashChance 0.5 per transaction, 1.74 from interleaveRecoveries
+    drawing the crash again** for a transaction without a planned recovery, crossRecoveryChance 1: effective 0.675 per
+    transaction); first recoveries (firstRecoveryCrashChance 0.75 when a second is planned) 0.99. Of all, 3.49 per
+    run fire as dead crashes (slot never sent). **Unplanned flows draw no crash genes (0)**; node-down crashes are a
+    subset (crashNodeChance 0.1: 0.59 COORD, 0.11 REC per run take the node down), not a source.
+  - **Built (`388e413c`, all off by default; Scenario, schedule, known-schedule identical; features ff84d9c8bae89f58;
+    FeatureCoverageTest and ExplainerSyncTest pass):**
+    - `crashModel=RUN` (generation only): per run lambda_c ~ U[0, 2 coordCrashesPerRun=2], each transaction's
+      coordinator crashes at min(0.75, lambda_c/n), drawn once (no re-draw in interleaveRecoveries); lambda_r ~ U[0, 2
+      recoveryCrashesPerRun=0.4], decay d ~ U[0, 2 recoveryCrashDecay=0.4]: recovery k (any planned, the last
+      included; also the one interleaveRecoveries adds) at min(0.75, lambda_r/n) d^(k-1). Generator probe: n=10 2.0
+      coordinator + 0.41 recovery crash genes per run; n=2 1.2 + 0.43. Inventory (S4bO k1 600 runs): **crashed flows
+      7.40 -> 2.43 per run** (COORD 2.05, REC 0.39; 0 crashes in 16.5% of runs, 5+ in 13%). Tail Home runs barely
+      move (17.3 -> 17.0 per run): they are driven by decisions not reaching home replicas, not only by crashes.
+    - `homeRuns=GENES` (P2): see the glossary (tail). First look (300 runs k1, before homeRunChance 0.6 -> 0.8 and
+      max 3 -> 6): 11.2 scheduled Home runs per run, tail Home runs 17.3 -> 13.3, more Home runs in total.
+    - `seqFate=TOTAL` (P5): the user's 'total fate' is mostly today's SEQUENCE already (cuts at slots, then the
+      rest's per-round/per-shard fate DELIVER/DROP/FAIL at its own slot, DROP registering its timeout); what is not
+      planned at the round's open is the liveness rules bringing segments forward. Under TOTAL the anchor, waiter and
+      callback rules skip messages a sequence holds; kept: the earliest-due firing at quiescence (a clock jump, no
+      need-driven choice), the drain after the work, restSupersededDrop (a drop), seqOlderFirst (order at the
+      recipient; open question). Pair with seqClock=TAIL for slots past the run's events.
+  - **Screen R42, marks fixed before running** (Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and
+    2; arms on S4bO: K +crashModel=RUN, H +homeRuns=GENES, T +seqClock=TAIL,seqFate=TOTAL, C +seqClock=TAIL (to
+    isolate TOTAL), KHT all; RarePanel @control 1200 s per arm K, H, T, KHT vs r40's S4bO). R's census patch not
+    used: this code's own counts measure tail Home runs and recoveries by origin in every arm.
+    - K1 (K, KHT): crashed flows per run <= 3.0 at k1 and k2; original coordinators' <= 2.5; recoveries' <= 0.6;
+      runs without a crash >= 10%.
+    - K2 (K): tail-started recoveries (unplanned HOME flows that send BeginRecovery, Home run from the tail) <=
+      0.9x S4bO (the user's expectation; a failure is a finding).
+    - H1 (H, KHT): scheduled Home runs >= 50% of all Home runs; tail Home runs <= 0.6x S4bO; tail-started
+      recoveries <= 0.6x S4bO; scheduled runs at X's coordinator <= 15% of scheduled; protocol-share tail runs > 0;
+      total Home runs <= 1.5x S4bO.
+    - T1 (T vs C): early releases of sequence-held messages (seq early anchor|waiter|callback) 0; segment firings
+      at the drain <= 1.1x C; tail share reported.
+    - Guards (every arm vs S4bO): every control run passes; runs/s >= -10%; decisions <= +10% (H, KHT +15%); Q6 per
+      run >= -10%; both orders >= -5 points; rec Q NEITHER per run >= 0.9x (K, KHT: >= 0.7x, crashes cut 3x).
+    - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6,
+      C-rec-8c below 0.85x S4bO with non-overlapping 95% intervals (K, KHT: below 0.7x; fewer crashes lower
+      crash-driven rates by design, reported).
+
 - **2026-11-30 (19:55 task: R-tail.md P4, P1, P3; in progress, checkpoint R41).** Read R-tail.md in full. Bench
   `bench/A-p4/` (`eq.sh <tag>`: Inventory control 400 runs keys 1|2 for P and S4bO, full output minus run speed and
   log lines, compared with `eq-base-*`; `prof.sh`, `leaf.py` (async-profiler, per frame); `speed.sh` (matched
