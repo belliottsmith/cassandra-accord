@@ -173,7 +173,7 @@ public class FeatureCoverage
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
                  "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "deadCrashAt=IMMEDIATE", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
@@ -208,6 +208,7 @@ public class FeatureCoverage
         feature("seq-older-first", " -schedule-params late=SEQUENCE,seqOlderFirst=0.75", 40, "seqOlderFirst"),
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
+        feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
         feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),
         feature("home-coord", " -schedule-params homeCoordChance=0.5", 200, "homeCoordChance"),
         feature("neither-quorum", " -schedule-params neitherHeadChances=0.2/0.5,neitherQuorum=true", 40, "neitherQuorum=true"),

@@ -421,13 +421,18 @@ straddle shards (reach a quorum in one and not another).
 ## releases | Liveness releases
 - kind: tail
 - match: `levels release`, `levels drain`, `release throttled`
-- code: RoundEngine#oldestPending, RoundEngine#anchorPending
+- params: waiter
+- code: RoundEngine#oldestPending, RoundEngine#anchorPending, RoundEngine#oldestAwaitedByCallback
 - design: R §6, §14.2-14.4
 - see: pending-set, tail
 
 Work conservation: when nothing else is decided, release the oldest pending message an anchor needs ("release
 anchor"), else one a waiter needs (a flow whose latest round is short of its quorum or reply level: "release
 waiter"), else, only when the tail has nothing to do, any ("release unawaited"). At the end the rest are drained.
+Option `waiter=CALLBACK` (off by default; R-tail.md P1): after the waiter rule, the oldest held message whose reply a
+live coordination awaits (a registered callback, its flow not crashed: a status check's or an Await's full quorum, the
+fast path's votes, a superseded round still awaited), "release callback" (`levels release callback by <kind>
+request|reply`; under SEQUENCE its sequence's next segment, `early callback`).
 **Randomised:** no: oldest first, ties by keyed order.
 
 ## tail | Liveness tail (prelude and tail)

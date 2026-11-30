@@ -571,6 +571,15 @@ public class RoundEngine extends ScheduleDirector
             pendingSet.remove(release);
             return released(true, count(deliver(release, "levels release waiter", null)));
         }
+        // (under waiter=CALLBACK, R-tail.md P1: then the oldest held message whose reply a live coordination awaits)
+        release = schedule.waiter == Schedule.Waiter.CALLBACK ? oldestAwaitedByCallback(choices) : null;
+        if (release != null && early(release, "early callback"))
+            return redecide(simulation, choices);
+        if (release != null)
+        {
+            pendingSet.remove(release);
+            return released(true, count(deliver(release, "levels release callback", null)));
+        }
         // (under rule C, R 14.3, the user's decision: a message no waiter needs is released only when nothing else can
         //  happen, i.e. after heals, fallback starts and the positions tail's timeouts, progress log runs and clock; the
         //  drain at the end of the work is unchanged)
@@ -799,6 +808,44 @@ public class RoundEngine extends ScheduleDirector
                 bestKey = key;
             }
         }
+        return best;
+    }
+
+    /**
+     * @return the oldest held message (ties keyed, then the first held, as {@link #oldestPending}; none reserved by
+     *         rule E) whose reply a live coordination awaits: a registered callback ({@link Choices#awaitingReplies})
+     *         whose round's flow, if scheduled, has not crashed (R-tail.md P1; {@link Schedule.Waiter#CALLBACK})
+     */
+    private @Nullable InFlight oldestAwaitedByCallback(Choices choices)
+    {
+        if (pendingSet.isEmpty())
+            return null;
+        InFlight best = null;
+        long bestAge = Long.MAX_VALUE, bestKey = Long.MAX_VALUE, bestNumber = Long.MAX_VALUE;
+        for (accord.test.impl.directed.DirectedNetwork.AwaitingReply a : choices.awaitingReplies)
+        {
+            List<InFlight> held = pendingSet.byWaitKey(requestKey(a.node(), a.messageId()));
+            if (held == null) continue;
+            Round r = a.isClientPoll() ? null : parts.round(a);
+            SFlow f = r == null ? null : flowOf(r.flow);
+            if (f != null && f.crashed) continue;
+            for (InFlight m : held)
+            {
+                if (reserved != null && reserved.contains(m)) continue;
+                long age = pendingSet.get(m);
+                if (age > bestAge) continue;
+                long key = mixKey(schedule.levelsSeed ^ m.dst().id * 0x9E3779B97F4A7C15L ^ m.requestId());
+                long number = pendingSet.number(m);
+                if (age < bestAge || key < bestKey || (key == bestKey && number < bestNumber))
+                {
+                    best = m;
+                    bestAge = age;
+                    bestKey = key;
+                    bestNumber = number;
+                }
+            }
+        }
+        if (best != null) counts.merge("levels release callback by " + abbreviation(parts.round(best) == null ? "?" : parts.round(best).kind) + (best.isReply() ? " reply" : " request"), 1, Integer::sum);
         return best;
     }
 

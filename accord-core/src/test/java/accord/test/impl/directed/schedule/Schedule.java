@@ -125,6 +125,13 @@ public class Schedule
     public enum PlaceCoord { LEGACY, LOW }
     /** when a crash at a slot its flow never sends fires (RoundEngine#fireDeadCrashes): IMMEDIATE (legacy), as soon as nothing of the flow is in flight; QUIESCENT, only once the director and its tail have nothing else to do (so a coordinator between its last reply and its next send, local work pending, is not crashed in that window) */
     public enum DeadCrash { IMMEDIATE, QUIESCENT }
+    /**
+     * the liveness waiter rule (RoundEngine#redecide, step 6; R-tail.md P1): SHORT (legacy), a held message of a live
+     * flow's latest round that is short of its quorum or reply level (RoundEngine#isShort); CALLBACK, that rule and
+     * then any held message whose reply a live coordination awaits (a registered callback, its flow not crashed: e.g.
+     * a status check's or an Await's full quorum, the fast path's votes, a superseded round still awaited)
+     */
+    public enum Waiter { SHORT, CALLBACK }
 
     /**
      * one segment of a round's delivery sequence (Late#SEQUENCE): a further cut to a reach level, or (level null) the
@@ -677,6 +684,8 @@ public class Schedule
         public boolean neitherQuorum = false;
         /** see {@link DeadCrash} (text {@code deadCrash quiescent}; absent: IMMEDIATE) */
         public DeadCrash deadCrashAt = DeadCrash.IMMEDIATE;
+        /** see {@link Waiter} (text {@code waiter callback}; absent: SHORT) */
+        public Waiter waiter = Waiter.SHORT;
         /** recoveries placed by BOTH, X_ONLY, Y_ONLY, NEITHER and the void fallback avoid every coordinator of a transaction sharing a key with X (X_COORD and Y_COORD unchanged; legacy false: only X's coordinator under LOW and the role's Y's). Text {@code placeAway} */
         public boolean placeAwayFromCoords = false;
         /** the chance a Home progress log run picked by the tail may be at a node coordinating a transaction that shares a key with the entry's (a keyed coin per pick; else the pick is among the other nodes' Home entries, if any); 1 (legacy): any node, no coin. Text {@code homeCoord <chance>} */
@@ -1102,6 +1111,7 @@ public class Schedule
             copy.seqHeadRank = seqHeadRank;
             copy.neitherQuorum = neitherQuorum;
             copy.deadCrashAt = deadCrashAt;
+            copy.waiter = waiter;
             copy.placeAwayFromCoords = placeAwayFromCoords;
             copy.homeCoordChance = homeCoordChance;
             copy.seqOlderFirst = seqOlderFirst;
@@ -1256,6 +1266,8 @@ public class Schedule
     public @javax.annotation.Nullable float[] neitherHeadChances;
     public boolean seqHeadRank = false, neitherQuorum = false;
     public DeadCrash deadCrashAt = DeadCrash.IMMEDIATE;
+    /** see {@link Options#waiter} */
+    public Waiter waiter = Waiter.SHORT;
     public boolean placeAwayFromCoords = false;
     public float homeCoordChance = 1f;
     /** see {@link Options#seqOlderFirst} */
@@ -1457,6 +1469,7 @@ public class Schedule
             schedule.seqHeadRank = options.seqHeadRank;
             schedule.neitherQuorum = options.neitherQuorum;
             schedule.deadCrashAt = options.deadCrashAt;
+            schedule.waiter = options.waiter;
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
             schedule.seqOlderFirst = options.seqOlderFirst;
@@ -1569,6 +1582,7 @@ public class Schedule
             schedule.seqHeadRank = options.seqHeadRank;
             schedule.neitherQuorum = options.neitherQuorum;
             schedule.deadCrashAt = options.deadCrashAt;
+            schedule.waiter = options.waiter;
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
             schedule.seqOlderFirst = options.seqOlderFirst;
@@ -1873,6 +1887,8 @@ public class Schedule
                 sb.append("neitherQuorum\n");
             if (deadCrashAt == DeadCrash.QUIESCENT)
                 sb.append("deadCrash quiescent\n");
+            if (waiter != Waiter.SHORT)
+                sb.append("waiter ").append(waiter.name().toLowerCase()).append('\n');
             if (placeAwayFromCoords)
                 sb.append("placeAway\n");
             if (homeCoordChance < 1f)
@@ -2163,6 +2179,9 @@ public class Schedule
                         break;
                     case "deadCrash":
                         schedule.deadCrashAt = DeadCrash.valueOf(tokens[1].toUpperCase());
+                        break;
+                    case "waiter":
+                        schedule.waiter = Waiter.valueOf(tokens[1].toUpperCase());
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;

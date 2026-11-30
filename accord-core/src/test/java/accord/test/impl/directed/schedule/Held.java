@@ -43,6 +43,8 @@ final class Held
     private final Map<InFlight, Long> number = new IdentityHashMap<>();
     /** per round (as {@link Rounds#round} gives it when indexed), its held messages in the order held */
     private final Map<Round, LinkedHashMap<InFlight, Long>> byRound = new IdentityHashMap<>();
+    /** per wait key ({@link ScheduleDirector#waitKey}: the request's sender and id, a reply's too), its held messages */
+    private final Map<Long, java.util.List<InFlight>> byWaitKey = new java.util.HashMap<>();
     private long held;
     private int remapEpoch;
 
@@ -68,7 +70,11 @@ final class Held
     {
         refresh();
         Long was = all.put(m, age);
-        if (was == null) number.put(m, held++);
+        if (was == null)
+        {
+            number.put(m, held++);
+            byWaitKey.computeIfAbsent(ScheduleDirector.waitKey(m), ignore -> new java.util.ArrayList<>(1)).add(m);
+        }
         Round round = parts.round(m);
         if (round != null) byRound.computeIfAbsent(round, ignore -> new LinkedHashMap<>()).put(m, age);
     }
@@ -78,6 +84,7 @@ final class Held
         Long was = all.remove(m);
         if (was == null) return null;
         number.remove(m);
+        unindexWaitKey(m);
         refresh();
         Round round = parts.round(m);
         if (round != null) unindex(round, m);
@@ -94,6 +101,7 @@ final class Held
             if (inFlight.contains(m)) continue;
             it.remove();
             number.remove(m);
+            unindexWaitKey(m);
             Round round = parts.round(m);
             if (round != null) unindex(round, m);
         }
@@ -104,6 +112,21 @@ final class Held
     {
         refresh();
         return Collections.unmodifiableMap(byRound);
+    }
+
+    /** @return the held messages of the wait key (not to be modified), or null if none */
+    @Nullable java.util.List<InFlight> byWaitKey(long waitKey)
+    {
+        return byWaitKey.get(waitKey);
+    }
+
+    private void unindexWaitKey(InFlight m)
+    {
+        long k = ScheduleDirector.waitKey(m);
+        java.util.List<InFlight> of = byWaitKey.get(k);
+        if (of == null) return;
+        of.remove(m);
+        if (of.isEmpty()) byWaitKey.remove(k);
     }
 
     private void unindex(Round round, InFlight m)
