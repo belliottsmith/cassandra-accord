@@ -68,6 +68,38 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     - R2 (S3, S3N): narrow PreAccepts kept after 4 events >= 1.25x P's.
     - Guards vs P: runs/s >= -15%, decisions per run <= +15%, Q6 per run >= -10%, both orders >= -5 points, every
       control run passes; tail share reported (SEQUENCE failed it, +7.5 points; the user has accepted a sequence).
+  - **Screen R36 results** (`bench/A-part/`, `sum.py P PN S3 S3N`, `part.py`; k1 | k2):
+    - N1 **fail**: recovery Q per pair NEITHER: P 10.8 | 10.4%, PN 13.1 | 12.6% (1.21x), S3N 12.9% | (1.19x). N2
+      **fail**: NEITHER at minimal overlap with X's heard Accept quorum, per run: P 0.98 | 1.42, PN 1.04 | 1.65
+      (1.06 | 1.16x), S3N 1.08 (1.11x). The head is drawn (recovery rounds 15.4 per run, coordinator rounds 13.6) and
+      enacted in the cut (28.5 in cut, 1.1 not), but the quorum a recoverer *hears* is barely moved. Likely cause (not
+      yet measured): Q is the replies heard before the next round, and the reply side is not ranked by the head
+      (unlevelled replies in 30% of runs deliver all at once; levelled replies are heard in keyed order; cut ALL/
+      RANDOM, and late parts delivered before the next round, add members).
+    - R1 **fail**: coordinators with no next round per run S3 1.55 | 1.53 vs P 1.15 | 1.13 (+35%), S3N 1.58; fast
+      decisions 0.165 vs 0.220 (0.75x). So the diagnosis in (2) was wrong: S3 loses *less* than P (fate drop 21.3
+      vs 32.8 per run) and stalls more coordinators. Partial cause measured: coordinator crashes with PRE_ACCEPT
+      the last round sent 2.68 vs 2.44 per run (heard all 0.57 vs 0.36: the crash's reply level is met later, and
+      by then more has arrived); the rest is unexplained (to measure: no next round by reason, crashed, preempted by
+      a recovery, run ended).
+    - R2 pass: narrow PreAccepts kept after 4 events 92.2 | 92.2% vs 61.0 | 57.3% (1.5x).
+    - Guards vs P: runs/s S3 46.1 | 38.6 vs 51.4 | 42.2 (-10 | -9%, pass; with `db9f426b`), S3N -12 | -10% (pass);
+      decisions -2.4 | -3.8% (pass); **Q6 per run S3 0.948 | 0.924 vs 1.325 | 1.234 (-28 | -25%, fail)**, S3N
+      alike; both orders 59.0 | 59.9% vs 48.0 | 48.2% (+11 points); tail 26.9 | 26.7% vs 13.2 | 13.9% (+13.7).
+      restSupersededDrop at 0.6 fires (e.g. BR rests superseded 5.7 drop per run) but does not restore Q6: with
+      fates 0.7/0.15/0.15 the late parts end delivered too often (PreAccept voters 'both all' 8.75 vs 7.84 per run).
+      PN (ROUND + heads) changes nothing else (guards within 1%).
+  - **Checkpoint (R36, interim).** No arm passes; no measurement request yet (a request for an arm that fails its
+    own marks would measure the wrong thing). Next session, in order: (a) rank the recovery's *heard* quorum by the
+    cut's head (levelled replies of head members heard first; screen N1/N2 again); (b) count coordinators' 'no next
+    round' by reason, SEQUENCE vs ROUND, and fix what is the director's doing; (c) Q6: seq2's fates (0.45/0.3/0.25,
+    Q6 -7%) with restSupersededDrop; (d) then the revised arm (sequence + cuts + LOW) and its request against A35-P.
+    Track U's rare-situation panel not used yet (not landed in this branch).
+  - **Screen R36b (marks as R36's, fixed before running).** `neitherQuorum` (new option): a recovery round's cut
+    whose head is NEITHER_COORD is exactly a quorum in that shard (its level replaced), so it is the quorum heard.
+    Arms: PN2 = PN + neitherQuorum=true; S3N2 = late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,
+    restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,seqHeadRank=true,neitherQuorum=true. N1, N2 for both; R1, R2
+    and the guards for S3N2.
 
 - **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
   in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).

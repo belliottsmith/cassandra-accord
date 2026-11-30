@@ -671,6 +671,8 @@ public class Schedule
         public float[] neitherHeadChances = null;
         /** under {@link Late#SEQUENCE}: intermediate segments rank the round's held messages as its cut did (its heads first, then its cut seed), not by the mode seed (legacy false). Text {@code seqHeadRank} */
         public boolean seqHeadRank = false;
+        /** a recovery round's cut whose head is NEITHER_COORD is exactly a quorum in that shard (its level replaced; legacy false). Text {@code neitherQuorum} */
+        public boolean neitherQuorum = false;
         /** the chance that a run has node faults (see {@link FaultGenes}); drawn last, so that without them schedules are unchanged */
         public float faultChance = 0.5f;
         /** the maximum number of node faults a run may draw (each is still subject to the failure budget) */
@@ -1081,6 +1083,7 @@ public class Schedule
             copy.restSupersededDrop = restSupersededDrop;
             copy.neitherHeadChances = neitherHeadChances == null ? null : neitherHeadChances.clone();
             copy.seqHeadRank = seqHeadRank;
+            copy.neitherQuorum = neitherQuorum;
             copy.faultChance = faultChance;
             copy.maxFaults = maxFaults;
             copy.healChance = healChance;
@@ -1230,7 +1233,7 @@ public class Schedule
     /** see {@link Options#restSupersededDrop}, {@link Options#neitherHeadChances}, {@link Options#seqHeadRank} */
     public float restSupersededDrop = 0f;
     public @javax.annotation.Nullable float[] neitherHeadChances;
-    public boolean seqHeadRank = false;
+    public boolean seqHeadRank = false, neitherQuorum = false;
     /** (text {@code levelsCuts <PreAccept cut weights>} when set; see {@link Options#preAcceptCutWeights}) */
     public float[] preAcceptCutWeights;
     /** under LEVELS, the run's TxnId skew scale (text {@code levelsSkew <scale>} when above 0; see {@link Options#txnIdSkewWeights}) */
@@ -1426,6 +1429,7 @@ public class Schedule
             schedule.restSupersededDrop = options.restSupersededDrop;
             schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
             schedule.seqHeadRank = options.seqHeadRank;
+            schedule.neitherQuorum = options.neitherQuorum;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1533,6 +1537,7 @@ public class Schedule
             schedule.restSupersededDrop = options.restSupersededDrop;
             schedule.neitherHeadChances = options.neitherHeadChances == null ? null : options.neitherHeadChances.clone();
             schedule.seqHeadRank = options.seqHeadRank;
+            schedule.neitherQuorum = options.neitherQuorum;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1830,6 +1835,8 @@ public class Schedule
                 sb.append("neitherHeads ").append(floats(neitherHeadChances)).append('\n');
             if (seqHeadRank)
                 sb.append("seqHeadRank\n");
+            if (neitherQuorum)
+                sb.append("neitherQuorum\n");
             if (replyFateWeights != null)
                 sb.append("replyFates ").append(floats(replyFateWeights)).append('\n');
             if (levelsCatchUpOwn)
@@ -2099,6 +2106,9 @@ public class Schedule
                         break;
                     case "seqHeadRank":
                         schedule.seqHeadRank = true;
+                        break;
+                    case "neitherQuorum":
+                        schedule.neitherQuorum = true;
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;

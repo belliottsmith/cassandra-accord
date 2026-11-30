@@ -3103,6 +3103,13 @@ public class RoundEngine extends ScheduleDirector
             List<java.util.function.Predicate<Id>> heads = new ArrayList<>();
             if (head != null) heads.add(electors ? id -> head.test(id) && shard.isInFastPath(id) : head);
             java.util.function.Predicate<Id> role = cutHead(round, shard, si, members, self, op);
+            if (role != null && schedule.neitherQuorum && round.ballot > 0 && lastCutHead.equals("NEITHER_COORD") && cutLevel != Levels.Level.NONE)
+            {
+                // (a recovery's quorum of neither coordinator: exactly a quorum, so that it is the quorum heard)
+                int quorum = target(Levels.Level.QUORUM, fraction, kind, p, members.size());
+                if (quorum != target) counts.merge("levels cut NEITHER_COORD quorum " + (quorum > target ? "raised" : "lowered"), 1, Integer::sum);
+                target = quorum;
+            }
             if (role != null) heads.add(electors ? id -> role.test(id) && shard.isInFastPath(id) : role);
             if (electors) heads.add(id -> shard.isInFastPath(id));
             List<Id> ranked = Roles.rank(members, heads, genes.cutSeed);
