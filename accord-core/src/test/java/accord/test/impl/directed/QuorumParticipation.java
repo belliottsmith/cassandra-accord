@@ -415,7 +415,13 @@ final class QuorumParticipation
                     a.count("part coord fast path lost by: " + lost + " (" + why + ")");
                     a.count("part coord fast path lost: " + why);
                     if (castFast < fq && castFast + never >= fq)
+                    {
                         for (String w : neverWhy) a.count("part coord fast path short by delivery, elector never replied: " + w);
+                        // (the electors unheard at the next round, by state then: their request held undelivered, delivered but the reply not heard, or lost)
+                        int held = 0, replyPending = 0, lostThen = 0;
+                        for (String w : unheard) { if (w.startsWith("request held")) ++held; else if (w.startsWith("reply")) ++replyPending; else ++lostThen; }
+                        a.count("part coord fast path short by delivery, unheard at the next round: requests held " + Math.min(held, 3) + (held >= 3 ? "+" : "") + ", replies pending " + Math.min(replyPending, 2) + (replyPending >= 2 ? "+" : "") + ", lost " + Math.min(lostThen, 1) + (lostThen >= 1 ? "+" : ""));
+                    }
                     if (negBy != null && neg.equals("a slow vote"))
                     {
                         Long d = negBy.equals(px.flow.node) ? null : px.delivered.get(negBy);

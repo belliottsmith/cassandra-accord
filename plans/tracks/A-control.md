@@ -4,6 +4,56 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (18:30 task: the fast-decision gap, 0.83-0.85x; RarePanel in the screens; checkpoint R40).** R39
+  merged (11d2cdfb); track-A fast-forwarded (RarePanel 762d186d).
+  - **Measurement (`468fb268` + this commit, counts only; all four Fingerprints identical; eight tests pass, XML
+    19:29):** QuorumAudit `part coord fast path ...`, per original coordinator with a next round and per shard: under
+    the default IF_ANY_DELAYED_OR_REJECTED (once a slow quorum is heard, any elector's slow vote, rejection, failure,
+    timeout or slow mark abandons the fast path) the first such event; fast votes heard vs fq; whether the votes cast
+    reach fq (achievable), fall short only by electors that never replied (short by delivery), or by slow votes cast;
+    the delivery category of the first slow voter's request; the state of unheard electors at the next round.
+    `bench/A-part/r40/` (`measure.sh`, QuorumAudit control 1,500 runs warm-up 300; S4bOF = S4bO with P's fates
+    0.7/0.15/0.15, to split fates from held late parts; `P-qa2-k1`, `S4bO-qa2-k1`: the unheard-state count).
+  - **Results (per run, k1 | k2).** Fast decisions P 0.220 | 0.257, S4b 0.155 | 0.179, S4bO 0.186 | 0.212 (0.85 |
+    0.82x), **S4bOF 0.200 | 0.220 (0.91 | 0.86x): P's fates close 40% of the gap at k1, 25% at k2**. Medium Accepts
+    rise (S4bO 0.234 | 0.249 vs 0.215 | 0.228, +9%); slow Accepts S4bO 5.82 | 5.87 vs 5.87 | 5.90. Per shard:
+    - short by votes (slow votes cast leave fewer than fq fast votes even if all had voted): P 5.21 | 7.71, S4bO
+      5.02 | 7.46: the votes are not the cause; the pool where the fast path was possible by votes is larger under
+      SEQUENCE (P 1.10, S4bO 1.22, S4bOF 1.16 per run at k1), but converts less: taken P 0.226 (21%), S4bO 0.191
+      (16%), S4bOF 0.207 (18%).
+    - The extra losses are 'short by delivery' (P 0.583 | 0.888, S4bO 0.781 | 1.171, S4bOF 0.691 | 1.033), led by **a
+      slow vote with a quorum heard while fast-voting electors were not yet heard** (P 0.213 | 0.310, S4bO 0.388 |
+      0.574, S4bOF 0.344 | 0.519); the first slow voter's request came with the cut in 85-90% in both models.
+    - The unheard electors at the next round (k1, 1,500 runs, counts): with two or more requests **held undelivered**
+      and none lost, P 248, S4bO 575 (2.3x); with an elector already lost by its fate and none held, P 412, S4bO 299.
+      So under ROUND the fast path is mostly cut short by a fate (FAIL/DROP at the event), under SEQUENCE by electors
+      whose requests are still held in the late part when a cut member's slow vote completes a quorum.
+  - **Reading.** The gap is the protocol's response to the delivery model, not a director mechanism: the coordinator
+    correctly abandons the fast path on the first slow vote once it holds a slow quorum (IF_ANY_DELAYED_OR_REJECTED),
+    and SEQUENCE's held late parts (the narrow-kept gain, 1.4-1.5x) bring the remaining electors' fast votes later
+    than ROUND's catch-up blocks did; S4b's lower rest fates (DELIVER 0.45) add the rest (0.91 -> 0.85x at k1). Nothing
+    stalls (no next round is at P's level since R39), and the medium path is taken more, not less. I propose no fix.
+    If the user wants P's fast-decision rate, the levers are general and trade against narrow-kept: P's fates
+    (0.7/0.15/0.15; S4bOF, which fails Q6 as S3 did, Q6 -28% in R36) or a PreAccept intermediate segment at the
+    FAST level drawn earlier (Meta's skewed slot law, (d) in Design "Late messages"; not built).
+  - **RarePanel (`r40/panel.sh`, BC's tool, @control 1200 s, 845k runs; P and S4b from `bench/BC-panel2`, the same
+    seed and configurations, behaviour unchanged since; `r40/panelcmp.py`).** Per run, P | S4b | S4bO: rec Q NEITHER
+    4.91e-2 | 1.02e-1 | 1.03e-1; NEITHER at minimal overlap with X's decision quorum 9.9e-3 | 2.19e-2 | 2.28e-2; Q3
+    situation 2.1e-5 | 3.9e-5 | 3.9e-5; WP not reported 1.27e-3 | 1.09e-3 | 1.17e-3; C-stbl-c 1.11e-2 | 9.6e-3 |
+    1.04e-2 (boundary 2.7e-3 | 2.8e-3 | 3.1e-3); RA F2 3.07e-2 | 2.92e-2 | 3.14e-2, F5 9.7e-3 | 8.2e-3 | 8.8e-3, F6
+    6.6e-3 | 5.5e-3 | 6.0e-3, F7 1.35e-3 | 1.64e-3 | 1.76e-3, F8 runs 1 | 6 | 8; C-rec-8c 3.3e-3 | 3.1e-3 | 3.4e-3;
+    C-rec-9 2.5e-3 | 2.3e-3 | 2.2e-3; C-rr-4a 12 | 7 | 6 events. So older-first keeps S4b's rare-situation gains
+    (NEITHER 2.1x P, F7 1.3x, F8) and recovers most of what S4b lost against P (F2, F5, F6, WP, C-stbl-c: +7-9% over
+    S4b, 0.91-1.02x P). C-rr-4a stays low (the coordinator suggested a -keys 2 panel for it).
+  - (Process: I rebuilt the test classes while the panel ran; only QuorumParticipation changed, measurement only,
+    which RarePanel does not call for its counts. And `pgrep -f measure.sh` matched zombie shells, so I now wait on a
+    done file.)
+  - **Checkpoint R40 (2026-11-30 19:35).** Commits `468fb268` and this one (measurement counts; notes); Fingerprints
+    identical (features 420248c767cc26ac); the eight tests pass. **Merge request:** track-A at this commit (test-side,
+    measurement only). No new benchmark request: queue 49 (S4bO) answers the detection question. For the user: the
+    fast-decision gap is the protocol's response to held late parts plus S4b's fates; no fix proposed; the levers above
+    if wanted. Next: A36/A38/A39 results when they land; a -keys 2 RarePanel if the coordinator wants C-rr-4a.
+
 - **2026-11-30 (15:10 task: SEQUENCE's extra coordinations with no next round, by outcome; cause; fix as an option;
   checkpoint R39).** R38 merged (52173889).
   - **Measurement (`50e6eb19`, counts only; Scenario, schedule, known-schedule, features Fingerprints identical):**
