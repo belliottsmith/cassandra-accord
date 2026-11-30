@@ -49,6 +49,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6,
       C-rec-8c below 0.85x S4bO with non-overlapping 95% intervals (K, KHT: below 0.7x; fewer crashes lower
       crash-driven rates by design, reported).
+  - **Screen R42 results, Inventory + QuorumAudit** (`r42.py S4bO K H Hb T C KHT KHTb`, per run k1 | k2; Hb, KHTb =
+    after `6248a727`'s void fallback; H, KHT before it, where 10.6 genes per run were not taken because at 1 key
+    nearly every Home holder coordinates a key-sharing transaction). Every control run passed in every arm.
+    - **K1 passes:** crashed flows 7.42 | 7.41 -> 2.38 | 2.37 (COORD 6.36 -> 1.99, REC 1.06 -> 0.39), 16.9% of runs
+      without a crash. Guards pass: decisions +5 | +3%, Q6 1.37 | 1.32 vs 1.36 | 1.34, both orders -1.3 | -0.7
+      points, rec Q NEITHER 0.95 | 0.91x, runs/s unchanged. Planned recovery starts 0.97 -> 0.36 per run.
+    - **K2 fails: tail-started recoveries do not fall** (8.24 | 9.34 -> 8.61 | 9.35, 1.05 | 1.00x), nor tail Home
+      runs (16.3 | 17.4 -> 16.8 | 17.3). The tail's recoveries are driven by decisions that never reach home replicas
+      (S4bO's fates lose 55% of late parts), not by crashes: with crashes cut 3x they stay.
+    - **H1 (Hb):** scheduled Home runs 26.8 | 26.7 vs tail 11.2 | 11.8 (70%, pass); scheduled at X's coordinator
+      13.7 | 15.6% (k1 pass, k2 fails narrowly; void fallbacks); protocol-share tail runs 0.006 per run (> 0, pass,
+      but tiny: the tail rarely picks Home while others are present); **tail Home runs 0.69 | 0.68x and tail
+      recoveries 0.69 | 0.66x (fail, mark 0.6x); total Home runs 38.0 vs 16.3 (2.3x, fail, mark 1.5x)**; recoveries
+      from Home runs in all 12.5 vs 8.2 per run. Guards: decisions +8 | +4% (pass), **runs/s -13 | -12% (fail)**, Q6
+      1.46 | 1.37 (+7 | +2%), both orders -2.2 | -1.9 points (pass), rec Q NEITHER 1.10 | 1.02x. Reading: scheduled
+      Home runs add to the tail's rather than replace them (the tail still runs entries of transactions whose chains
+      ended, mean 3.4 planned runs, and entries keep reappearing while a decision has not reached a home replica).
+    - **T1 (T vs C):** sequence-held early releases 0 (pass, by construction; C 53.8 per run); tail share 0 (C
+      19.0%); **drain firings 13.7 | 13.2 vs C 7.3 | 7.5 (1.87x, fail)**: with nothing pulled forward, more
+      segments are still due when the work completes; they are delivered after it (the plan's late arrivals).
+      Gains: decisions -9 | -10%, runs/s +5 | +7%, **both orders 56.6 | 57.9 vs 52.0 | 53.5 (+4.6 | +4.4 points)**;
+      Q6 1.37 | 1.33 (pass); rec Q NEITHER 0.91 | 0.89x (k2 fails the 0.9x guard narrowly); tail recoveries 0.92x.
+    - **KHTb (combined):** crashes 2.38; tail Home runs 12.9 | 13.0 (0.80 | 0.75x), scheduled 26.9; tail
+      recoveries 6.47 | 6.94 (0.79 | 0.74x) plus 6.83 | 6.51 scheduled; decisions +14 | +8% (pass, +15%); **runs/s
+      -16 | -13% (fail)**; Q6 1.48 | 1.41 (+8 | +5%); both orders 51.3 | 53.3 (-0.7 | -0.2); rec Q NEITHER 1.05 |
+      0.98x.
 
 - **2026-11-30 (19:55 task: R-tail.md P4, P1, P3; in progress, checkpoint R41).** Read R-tail.md in full. Bench
   `bench/A-p4/` (`eq.sh <tag>`: Inventory control 400 runs keys 1|2 for P and S4bO, full output minus run speed and
