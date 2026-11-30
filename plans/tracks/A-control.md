@@ -89,8 +89,16 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
       restSupersededDrop at 0.6 fires (e.g. BR rests superseded 5.7 drop per run) but does not restore Q6: with
       fates 0.7/0.15/0.15 the late parts end delivered too often (PreAccept voters 'both all' 8.75 vs 7.84 per run).
       PN (ROUND + heads) changes nothing else (guards within 1%).
-  - **Checkpoint (R36, interim).** No arm passes; no measurement request yet (a request for an arm that fails its
-    own marks would measure the wrong thing). Next session, in order: (a) rank the recovery's *heard* quorum by the
+  - **Checkpoint R36 (2026-11-30 14:00).** No arm passes all its marks. **Request R36 (optional; for the user's
+    decision):** detection power of the revised sequence S3N2 against A35-P, as R35's protocol (from a clean worktree
+    of this commit; reproducers carry their -schedule-params): arm S3N2 =
+    `-schedule-params late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,seqHeadRank=true,neitherQuorum=true`;
+    N as queue40; controls (@control, directed+guided, 2 x 120 s, loop-seed 51, keys 1 and 2, -liveness-detects
+    true; gate clean), quick (4 x 120 s, seed 51), hard (8 x 600 s, loop-seed 81, vs `A35-P-hard`), @unseen (4 x
+    600 s, seed 81, vs `A35-P-unseen`), @heldout2 (2 x 600 s, seed 81, vs `A35-P-h2`); about 30 CPU-hours; bench names
+    `A36-S3N2-<part>`. If only part fits: hard first (12 h). It answers whether the speed-ups and Q6's restoration
+    recover SP's -3 hard detections; it does not test the NEITHER cuts (their screen failed). Not a default.
+    Next session, in order (my plan regardless of R36): (a) rank the recovery's *heard* quorum by the
     cut's head (levelled replies of head members heard first; screen N1/N2 again); (b) count coordinators' 'no next
     round' by reason, SEQUENCE vs ROUND, and fix what is the director's doing; (c) Q6: seq2's fates (0.45/0.3/0.25,
     Q6 -7%) with restSupersededDrop; (d) then the revised arm (sequence + cuts + LOW) and its request against A35-P.
@@ -100,6 +108,18 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     Arms: PN2 = PN + neitherQuorum=true; S3N2 = late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,
     restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,seqHeadRank=true,neitherQuorum=true. N1, N2 for both; R1, R2
     and the guards for S3N2.
+  - **Screen R36b results** (k1 | k2 vs P): N1 **fail** (NEITHER share per pair PN2 14.1 | 16.2% = 1.30 | 1.46x;
+    S3N2 13.4 | 13.6% = 1.24 | 1.23x). N2 **fail** (PN2 1.05 | 1.09x, S3N2 1.09 | 1.10x). S3N2: R1 **fail** (no next
+    round 1.54 | 1.56 vs 1.15 | 1.13; fast decisions 0.72 | 0.69x), R2 pass (narrow kept@4 93.0 | 93.1%), guards:
+    runs/s 45.7 | 37.9 (-11 | -10%, pass), decisions -0.8 | -3.1% (pass), **Q6 per run 1.336 | 1.329 (+1 | +8%,
+    pass: restored)**, both orders 52.5 | 53.8% (+4.5 | +5.6 points), tail 20.1 | 19.8% (+6.9 | +5.9, fails as SP's).
+    PN2 (ROUND): runs/s +9 | +5%, decisions -5%, Q6 +0.5 | +1.4%, both -0.5 points.
+  - **Reading.** (i) The revised sequence S3N2 (seq2's fates + restSupersededDrop 0.6 + heads) fixes Q6 and keeps
+    SEQUENCE's gains (narrow rounds kept 1.5x, both orders +5 points) at -10% runs/s (from -20% with the speed-ups);
+    its coordinators' stalls (+35% no next round, fast decisions -30%) are unexplained and the likely cause of the
+    fewer activations per run. (ii) Cut heads move recovery quorums toward NEITHER by 1.2-1.5x at most: the marks
+    (1.5x, 1.3x) fail; the head is enacted but something else bounds NEITHER quorums (to measure: per pair, the
+    recoverer's role; the shards' count of non-coordinator replicas; Q's size above the minimum).
 
 - **2026-11-29 (task: late messages per message, recovery placement, meta chances, recover-await-committed's entry;
   in progress).** Base 9bb548e1 (history cleaned; ids before c7937221 refer to `directed-burntest-history-20261127`).
