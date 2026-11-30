@@ -259,8 +259,8 @@ that member, in S's window) until an inside level is met; the rest are **S-first
 ## sequence | Delivery sequence
 - kind: gene
 - match: `levels seq`
-- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst
-- code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, RoundEngine#olderFirst, Schedule#drawnSequence
+- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst, seqClock
+- code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, RoundEngine#olderFirst, RoundEngine#tailArrivals, Schedule#drawnSequence
 - design: A "Late messages per message, and recovery placement"
 - see: fate, pending-set, catch-up, releases
 
@@ -276,7 +276,11 @@ takes its fate; `seqHeadRank`, further cuts take the held messages in the cut's 
 `seqOlderFirst`, when a round of another flow of the same transaction (e.g. a recovery's) opens its event, each held
 request of an earlier round of that transaction to a member of its cut (fate DELIVER, the earlier round still its
 flow's latest) is delivered before the event's deliveries at that keyed chance (`levels seq older first <kind>:
-delivered|kept`), so a request is rarely overtaken at its recipient by its transaction's later requests.
+delivered|kept`), so a request is rarely overtaken at its recipient by its transaction's later requests;
+`seqClock=TAIL` (R-tail.md P3), the slots' clock counts the liveness tail's decisions as well as the round events
+opened, and segments it brings due with no event to open fire at the window's head (`at tail slot`), so that fewer
+segments whose slot lies past the run's last event wait for the drain (measured as `levels late end ...`: once, as
+the work completes, the events opened against the horizon and the sequences still holding messages).
 **Randomised:** the length from `lateLengthWeights`, the levels from the round kind's catch-up weights (without NONE),
 each segment's slot by its u; keyed by the round key; text `seq=`.
 

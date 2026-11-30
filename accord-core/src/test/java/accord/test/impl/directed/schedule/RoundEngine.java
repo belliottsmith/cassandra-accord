@@ -226,7 +226,7 @@ public class RoundEngine extends ScheduleDirector
             q.round.notes.add((q.replies ? "reply " : "") + "seg " + segment.level + ' ' + how + ' ' + actions.size());
         }
         if (!actions.isEmpty()) q.delivered |= actions.stream().anyMatch(a -> a.verb == DELIVER);
-        q.prevAt = openedEvents;
+        q.prevAt = slotClock();
         if (q.next < q.segments.size()) schedule(q);
         else
         {
@@ -241,7 +241,7 @@ public class RoundEngine extends ScheduleDirector
     private void arrivals(List<Action> before, List<Action> with)
     {
         List<Seq> due = new ArrayList<>();
-        for (Seq q : seqsByDue) { if (q.due > openedEvents) break; due.add(q); }
+        for (Seq q : seqsByDue) { if (q.due > slotClock()) break; due.add(q); }
         for (Seq q : due)
         {
             for (Action a : fire(q, "at slot"))
@@ -329,7 +329,7 @@ public class RoundEngine extends ScheduleDirector
             String key = keyOf(round);
             float u = (float) unit(mixKey(schedule.levelsSeed ^ mixKey(("rseq:" + key).hashCode()) ^ k));
             q = new Seq(round, key, genesOf(key, round.roundKind), List.of(new Schedule.Segment(null, u)), true);
-            q.prevAt = openedEvents;
+            q.prevAt = slotClock();
             schedule(q);
             replySeqOf.put(round, q);
             addSeq(q);
@@ -337,8 +337,58 @@ public class RoundEngine extends ScheduleDirector
         q.held.put(reply, Schedule.Fate.DELIVER);
         seqOf.put(reply, q);
     }
+    private boolean endSeen;
+
+    /**
+     * (measurement, R-tail.md P3) once, as the work completes under SEQUENCE: the events opened against the horizon,
+     * and the sequences still holding messages with their next slot past the events opened (drained, for the
+     * protocol lost), by how far past (in events, and against the horizon); counted {@code levels late end ...}
+     */
+    private void endStats()
+    {
+        endSeen = true;
+        if (horizon <= 0) return;
+        double at = (double) openedEvents / horizon;
+        counts.merge("levels late end opened/horizon " + (at < 0.5 ? "<0.5" : at < 0.75 ? "0.5-0.75" : at < 1 ? "0.75-1" : at < 1.25 ? "1-1.25" : ">=1.25"), 1, Integer::sum);
+        for (Seq q : seqsByDue)
+        {
+            if (!heldPending(q)) continue;
+            long past = q.due - slotClock();
+            counts.merge("levels late end held " + (q.replies ? "replies" : abbreviation(q.round.kind)) + (q.next < q.segments.size() && q.segments.get(q.next).level == null ? " rest" : " cut"), 1, Integer::sum);
+            counts.merge("levels late end held past " + (past <= 0 ? "0 (due)" : past <= 5 ? "1-5" : past <= 20 ? "6-20" : past <= 50 ? "21-50" : ">50") + " events", 1, Integer::sum);
+            counts.merge("levels late end held slot " + (q.due <= horizon ? "within" : "past") + " horizon", 1, Integer::sum);
+        }
+    }
+
     /** the round events opened (with requests in flight) */
     long openedEvents;
+    /** under seqClock=TAIL, the liveness tail's decisions (R-tail.md P3; else 0) */
+    long tailTicks;
+
+    /** the clock of SEQUENCE's slots: the round events opened, and under seqClock=TAIL the tail's decisions too */
+    private long slotClock()
+    {
+        return openedEvents + tailTicks;
+    }
+
+    /**
+     * under seqClock=TAIL, with no event to open: the segments whose slot the clock has reached (by the tail's
+     * decisions) fire now, in slot order, at the window's head (counted {@code at tail slot})
+     * @return true if that enacted something
+     */
+    private boolean tailArrivals()
+    {
+        List<Seq> due = new ArrayList<>();
+        for (Seq q : seqsByDue) { if (q.due > slotClock()) break; due.add(q); }
+        List<Action> actions = new ArrayList<>();
+        for (Seq q : due) actions.addAll(fire(q, "at tail slot"));
+        if (actions.isEmpty()) return false;
+        List<Action> rest = new ArrayList<>(window);
+        window.clear();
+        window.addAll(actions);
+        window.addAll(rest);
+        return true;
+    }
 
     /**
      * (measurement) as an event opens, before its deliveries: for each earlier round 1, 2, 4 and 8 events back, how many of
@@ -544,6 +594,10 @@ public class RoundEngine extends ScheduleDirector
                 return redecide(simulation, choices);
         }
 
+        // 4'. under seqClock=TAIL, segments whose slot the tail's decisions have reached (R-tail.md P3)
+        if (tailTicks > 0 && tailArrivals())
+            return redecide(simulation, choices);
+
         // 4a. crashes at slots their flows never sent fire at the flows' last rounds, once nothing of them is in flight
         if (schedule.deadCrashAt == Schedule.DeadCrash.IMMEDIATE)
             fireDeadCrashes(choices);
@@ -583,6 +637,7 @@ public class RoundEngine extends ScheduleDirector
         // (under rule C, R 14.3, the user's decision: a message no waiter needs is released only when nothing else can
         //  happen, i.e. after heals, fallback starts and the positions tail's timeouts, progress log runs and clock; the
         //  drain at the end of the work is unchanged)
+        if (sequences() && !endSeen && simulation.isWorkComplete()) endStats();
         release = !simulation.isWorkComplete() ? null : oldestPending(false);
         if (release != null && early(release, "drain"))
             return redecide(simulation, choices);
@@ -623,6 +678,7 @@ public class RoundEngine extends ScheduleDirector
         }
         lastReleased = false;
         Decision tail = this.tail.tail(simulation, choices, Collections.emptyList(), throttled);
+        if (tail != null && schedule.seqClock == Schedule.SeqClock.TAIL && sequences()) ++tailTicks;
         if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
             return redecide(simulation, choices);
         if (tail == null)
@@ -1062,7 +1118,7 @@ public class RoundEngine extends ScheduleDirector
         }
         if (seq != null && !seq.held.isEmpty())
         {
-            seq.prevAt = openedEvents;
+            seq.prevAt = slotClock();
             schedule(seq);
             addSeq(seq);
         }
