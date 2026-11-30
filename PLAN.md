@@ -308,7 +308,7 @@ and `BranchEventListener`. [P "Architecture"] describes the older layers in more
 - A deliberate change records a new baseline here, and re-runs `KnownDetectionsTest`, `DirectedHarnessTest` and
   `accord.burn.DirectedBurnTest`.
 - Plain `BurnTest -s 1` must be unchanged: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
-- **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest` and (since R26) `OperatorEffectTest`, and
+- **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest`, (since R26) `OperatorEffectTest` and (since 2026-11-30) `ParallelBenchHeldOutTest`, and
   Fingerprint prints four lines (since 2026-11-27 18:30): Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`,
   known-schedule `89c18d243ec7d15d`, **features `cacf02353e4d7f61`** (since R35, 2026-11-29) (every live feature in an active setting;
   `FeatureCoverage`). Merges are also gated on the two held-out lines (section 2). A new option needs a glossary entry and a

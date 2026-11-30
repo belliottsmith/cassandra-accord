@@ -1436,6 +1436,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   51 / 16, **wp-unreported-then-fast-commit-without-dep 0 / 0**. Merged track-BC (`47c584b2`). Lesson: check the
   delivered inbox after an interruption before starting a queue.
 
+- **08:55, BC merged (`36e02bd1`)**: ParallelBench prints UNSEEN/HELDOUT2 as group scores only (summary.txt,
+  -summarise/-compare, progress lines) unless `-heldout-details true`; `ParallelBenchHeldOutTest` added to the
+  after-change tests (PLAN section 4; my gates script). Not covered: FaultBench's own output, worker logs, trials.tsv.
+  Gates identical, eight tests pass. Request 14 written up (question 3 open, low priority). BC at a checkpoint.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
