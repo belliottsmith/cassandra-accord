@@ -1496,6 +1496,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (S3N2 + placeAway + homeCoord 0.25) vs A35-P and A36-S3N2, -jobs 2 (first build failed: "Too many open files in
   system", transient; rebuilt).
 
+- **15:30, U's task reassigned to BC:** five U sessions on Gemini (11-30 13:48-15:25) ended on network errors
+  (UND_ERR_SOCKET) before committing anything (one at ~414k tokens, the rest small), while Anthropic sessions ran
+  normally. The Q3 funnel and the rare-situation panel are controls-only work, so BC (fresh) does them. A fresh on
+  SEQUENCE's extra coordinations with no next round, by outcome.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
