@@ -1420,6 +1420,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (wp-unreported-...); **Request 14** queued as **queue 46** (after queue 44: gates, then @control 1 x 300s per director).
   Third sighting (minor): BC printed a summary with HELDOUT2 per-config lines; used the group score only.
 
+- **(11-29 21:13) queue 44 done (SP: late=SEQUENCE + placeCoord=LOW + rest fates 0.45/0.3/0.25, at 401f3925, seed 81)**:
+  controls clean; quick 14/16; hard 24/72 (A34 27); @unseen 1/24 (A34 2); @heldout2 30/32 (A34 30); runs per CPU-s
+  -32% on hard. Detection-neutral to slightly worse at a third less throughput.
+- **(11-29 19:37) BC (track-BC `47c584b2`):** Requests 12/13 written up (TUNED mean P@120s base 0.30, prev 0.41, new
+  0.47, hard 0.30; the 2 non-conformance differences are budget artefacts: same detecting run numbers, CPU budget
+  under load; compare near-budget arms by runs); question 3's observations built (`6896cb54`, conformance-only);
+  **third sighting**: ParallelBench's summary.txt prints HELDOUT2 per-config lines (BC used only the group score).
+  Request 14 (~80 CPU-min) runs as **queue 46** (11-30 08:45), alongside queue 45 (P hard 53/72).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
