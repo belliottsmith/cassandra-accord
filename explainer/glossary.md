@@ -126,7 +126,7 @@ a keyed rank, led by drawn role heads. A cut met by the sender alone reaches one
 ## rank-heads | Rank heads (roles)
 - kind: gene
 - match: `levels cut head`, `levels catch-up head`, `levels recovery Y head`
-- params: cutHeadWeights, cutHeadYCoordWeights, catchUpHeadWeights, recoveryYHeadWeights, recoveryCoordHeadWeight
+- params: cutHeadWeights, cutHeadYCoordWeights, catchUpHeadWeights, recoveryYHeadWeights, recoveryCoordHeadWeight, neitherHeadChances, neitherQuorum
 - code: RoundEngine#anchorHeads, Roles
 - design: R §3, §15
 - see: cut, catch-up
@@ -134,8 +134,10 @@ a keyed rank, led by drawn role heads. A cut met by the sender alone reaches one
 Which recipients a cut or top-up takes first: a role drawn among those present (ANY, ELECTOR, NON_ELECTOR, X's or P's
 coordinator, WITNESS or !WITNESS of the latest round P; for cuts in a run with G5 on (`cutHeadYCoordWeights`, see `gaps`), Y_COORD: the coordinator of another
 transaction sharing a key), then the keyed order. "drawn" / "in cut" / "void-absent"
-notes say whether the role was present and enacted.
-**Randomised:** per round and shard from the weights, keyed by the round key.
+notes say whether the role was present and enacted. With `neitherHeadChances` (off by default), a cut's head is first
+NEITHER_COORD (members neither X's coordinator nor another key-sharing transaction's) at a chance for coordinators' and
+for recoveries' rounds; with `neitherQuorum`, a recovery round's cut so headed is exactly a quorum in that shard.
+**Randomised:** per round and shard from the weights, keyed by the round key (NEITHER_COORD by its own keyed draw).
 
 ## level | Levels (the vocabulary)
 - kind: concept
@@ -257,7 +259,7 @@ that member, in S's window) until an inside level is met; the rest are **S-first
 ## sequence | Delivery sequence
 - kind: gene
 - match: `levels seq`
-- params: late, lateLengthWeights, lateHorizonPerFlow
+- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank
 - code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, Schedule#drawnSequence
 - design: A "Late messages per message, and recovery placement"
 - see: fate, pending-set, catch-up, releases
@@ -268,7 +270,9 @@ Each segment fires at a slot drawn uniformly over the round events left after th
 `lateHorizonPerFlow` x planned flows, estimates them); its deliveries go before the event's cut or with it. A liveness
 rule that needs a held message brings the next segment forward (counted `early anchor`, `early waiter`, `at
 quiescence`, `drain`); it never changes it. Catch-up and composition do not act (the drawn mode is NONE); deferred
-replies follow one rest segment of their own.
+replies follow one rest segment of their own. Options (off by default): `restSupersededDrop`, a request round's rest
+that fires once its flow has moved on is dropped at that chance (rule B's analogue, `rest superseded drop|fate`), else
+takes its fate; `seqHeadRank`, further cuts take the held messages in the cut's rank (its heads first).
 **Randomised:** the length from `lateLengthWeights`, the levels from the round kind's catch-up weights (without NONE),
 each segment's slot by its u; keyed by the round key; text `seq=`.
 
@@ -497,13 +501,14 @@ confirm what is found without tuned oracle assistance (`RecoveryConformance.Prov
 
 ## measurement | Measurement notes
 - kind: measurement
-- match: `levels gap`, `levels overlap`, `levels PA `, `levels anchor coordinator X`, `levels anchor reached through a release`, `levels late `, `direct placed at`
+- match: `levels gap`, `levels overlap`, `levels PA `, `levels anchor coordinator X`, `levels anchor reached through a release`, `levels late `, `direct placed at`, `levels scan `
 - code: RoundEngine#count, Inventory, QuorumAudit
 - see: decision
 
 Counts kept for Inventory and QuorumAudit (order gaps between transactions, overlaps of their rounds, how PreAccepts
 were delivered; how much of a round's late part has arrived 1, 2, 4 and 8 events on, and whether a narrow PreAccept
-stays narrow; recoveries placed at X's coordinator). They describe a decision; they do not decide anything. Hidden in the viewer unless asked for.
+stays narrow; recoveries placed at X's coordinator; `levels scan`: messages in flight and held pending, summed over
+decisions, the director's per-decision scan lengths). They describe a decision; they do not decide anything. Hidden in the viewer unless asked for.
 **Randomised:** no.
 
 ## positions | Positions model (retired)
