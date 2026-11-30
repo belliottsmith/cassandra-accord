@@ -573,6 +573,8 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
             if (round != null)
             {
                 round.replied.putIfAbsent(message.src(), call);
+                String reply = message.message().getClass().getSimpleName();
+                if (!reply.endsWith("Ok") && !reply.equals("SimpleReply")) round.replyKind.putIfAbsent(message.src(), reply);
                 if (message.message() instanceof accord.messages.PreAccept.PreAcceptOk)
                 {
                     accord.messages.PreAccept.PreAcceptOk ok = (accord.messages.PreAccept.PreAcceptOk) message.message();
@@ -668,6 +670,18 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
             return;
         if (message.isReply()) round.replyDelivered.putIfAbsent(message.src(), call);
         else round.delivered.putIfAbsent(message.dst(), call);
+    }
+
+    @Override
+    public void onClientReply(Packet reply)
+    {
+        // (measurement) a submission's first reply to its client: its coordination's outcome (HeartBeat: it failed, e.g. preempted)
+        Flow flow = submissions.get(reply.replyId);
+        if (flow != null && flow.clientReply == null && reply.message instanceof accord.impl.list.ListResult)
+        {
+            flow.clientReply = ((accord.impl.list.ListResult) reply.message).status().name();
+            flow.clientReplyAt = call;
+        }
     }
 
     @Override

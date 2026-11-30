@@ -681,6 +681,15 @@ public class Schedule
         public boolean placeAwayFromCoords = false;
         /** the chance a Home progress log run picked by the tail may be at a node coordinating a transaction that shares a key with the entry's (a keyed coin per pick; else the pick is among the other nodes' Home entries, if any); 1 (legacy): any node, no coin. Text {@code homeCoord <chance>} */
         public float homeCoordChance = 1f;
+        /**
+         * under {@link Late#SEQUENCE}, when a round of another flow of the same transaction (e.g. a recovery's, sent
+         * later) opens its event, each held request of an earlier round of that transaction to a member of its cut,
+         * of fate DELIVER and whose round is still its flow's latest, is delivered before the event's deliveries at
+         * this chance (a keyed coin per earlier round and recipient), so that a request is overtaken at its recipient
+         * by its transaction's later requests no more often than delivery's age order allows; 0 (legacy): never. Text
+         * {@code seqOlderFirst} (absent: 0)
+         */
+        public float seqOlderFirst = 0f;
         /** the chance that a run has node faults (see {@link FaultGenes}); drawn last, so that without them schedules are unchanged */
         public float faultChance = 0.5f;
         /** the maximum number of node faults a run may draw (each is still subject to the failure budget) */
@@ -1095,6 +1104,7 @@ public class Schedule
             copy.deadCrashAt = deadCrashAt;
             copy.placeAwayFromCoords = placeAwayFromCoords;
             copy.homeCoordChance = homeCoordChance;
+            copy.seqOlderFirst = seqOlderFirst;
             copy.faultChance = faultChance;
             copy.maxFaults = maxFaults;
             copy.healChance = healChance;
@@ -1248,6 +1258,8 @@ public class Schedule
     public DeadCrash deadCrashAt = DeadCrash.IMMEDIATE;
     public boolean placeAwayFromCoords = false;
     public float homeCoordChance = 1f;
+    /** see {@link Options#seqOlderFirst} */
+    public float seqOlderFirst = 0f;
     /** (text {@code levelsCuts <PreAccept cut weights>} when set; see {@link Options#preAcceptCutWeights}) */
     public float[] preAcceptCutWeights;
     /** under LEVELS, the run's TxnId skew scale (text {@code levelsSkew <scale>} when above 0; see {@link Options#txnIdSkewWeights}) */
@@ -1447,6 +1459,7 @@ public class Schedule
             schedule.deadCrashAt = options.deadCrashAt;
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
+            schedule.seqOlderFirst = options.seqOlderFirst;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1558,6 +1571,7 @@ public class Schedule
             schedule.deadCrashAt = options.deadCrashAt;
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
+            schedule.seqOlderFirst = options.seqOlderFirst;
             schedule.modeWeights = options.modeWeights.clone();
             schedule.kindActivity = options.kindActivity.clone();
             schedule.catchUpPreAccept = options.catchUpPreAccept.clone();
@@ -1863,6 +1877,8 @@ public class Schedule
                 sb.append("placeAway\n");
             if (homeCoordChance < 1f)
                 sb.append("homeCoord ").append(homeCoordChance).append('\n');
+            if (seqOlderFirst > 0)
+                sb.append("seqOlderFirst ").append(seqOlderFirst).append('\n');
             if (replyFateWeights != null)
                 sb.append("replyFates ").append(floats(replyFateWeights)).append('\n');
             if (levelsCatchUpOwn)
@@ -2141,6 +2157,9 @@ public class Schedule
                         break;
                     case "homeCoord":
                         schedule.homeCoordChance = Float.parseFloat(tokens[1]);
+                        break;
+                    case "seqOlderFirst":
+                        schedule.seqOlderFirst = Float.parseFloat(tokens[1]);
                         break;
                     case "deadCrash":
                         schedule.deadCrashAt = DeadCrash.valueOf(tokens[1].toUpperCase());

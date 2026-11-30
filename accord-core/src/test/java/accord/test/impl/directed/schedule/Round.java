@@ -52,6 +52,8 @@ public final class Round
     public final Map<Id, Boolean> fastVote = new LinkedHashMap<>();
     /** (measurement) per PreAccept voter, whether its PreAcceptOk was a rejection (witnessedAt REJECTED: a REJECT vote gene, or expired by the clock) */
     public final Map<Id, Boolean> rejectedVote = new LinkedHashMap<>();
+    /** (measurement) per recipient, the class of its (first) reply if not the round's usual success (e.g. PreAcceptNack) */
+    public final Map<Id, String> replyKind = new LinkedHashMap<>();
     /** (measurement) an Accept round's kind (SLOW or MEDIUM), else null */
     public @Nullable String acceptKind;
     /** per recipient, the call at which the sender timed out awaiting its reply, or marked it slow */

@@ -1,6 +1,7 @@
 package accord.test.impl.directed;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -146,6 +147,202 @@ final class QuorumParticipation
             a.count("part coord stall: " + reason);
         }
     }
+
+    /**
+     * (measurement) Coordinators that never sent a round after their PreAccept, by how their coordination ended: the
+     * first of the coordinator's reply to its client (its coordination failed: preempted, i.e. a PreAcceptNack heard;
+     * timed out; failed requests; or invalidated) and its crash, else the run's end; for a crash or the run's end, the
+     * PreAccept's state then (all replies heard, a slow quorum heard in every shard with electors' replies outstanding,
+     * short of a slow quorum), whether X was by then decided by another flow (superseded) or a recovery of X begun, and
+     * per outstanding replier where its exchange was (request in flight, dropped, failed; reply in flight, dropped;
+     * marked slow)
+     */
+    static void stallOutcomes(Audit a)
+    {
+        for (int x = 0 ; x < a.context.txnCount() ; ++x)
+        {
+            TxnId xi = a.context.txnId(x);
+            Round px = xi == null ? null : a.preAccept("T" + x);
+            if (px == null) continue;
+            boolean hasNext = false;
+            for (Round round : a.rounds)
+                if (round.flow == px.flow && round.sentAt > px.sentAt && round.ballot == 0) { hasNext = true; break; }
+            if (hasNext) continue;
+            long crashed = a.crashedAt.applyAsLong(x);
+            long replied = px.flow.clientReplyAt;
+            String outcome;
+            if (px.flow.clientReply != null && (crashed < 0 || replied <= crashed))
+            {
+                boolean nack = false, timedOut = false, failed = false;
+                for (Map.Entry<Id, String> e : px.replyKind.entrySet())
+                {
+                    Long at = px.replyDelivered.get(e.getKey());
+                    nack |= e.getValue().contains("Nack") && at != null && at <= replied;
+                }
+                for (Long at : px.timedOut.values()) timedOut |= at <= replied;
+                for (Long at : px.failed.values()) failed |= at <= replied;
+                String status = px.flow.clientReply;
+                outcome = status.equals("Invalidated") ? "invalidated (told the client)"
+                        : !status.equals("HeartBeat") ? "replied " + status
+                        : nack ? "preempted by a recovery ballot (a PreAcceptNack heard)"
+                        : timedOut ? "timed out"
+                        : failed ? "failed requests"
+                        : "failed, other";
+                a.count("part coord end: " + outcome);
+                if (nack) preempted(a, x, px, replied);
+                continue;
+            }
+            long end = crashed >= 0 ? crashed : Long.MAX_VALUE;
+            long decided = a.firstDecisionSent("T" + x);
+            boolean recovered = false;
+            for (Round round : a.rounds)
+                recovered |= round.ballot > 0 && round.sentAt <= end && ("T" + x).equals(Audit.txnOf(round));
+            // the PreAccept's state at the end, and where each outstanding exchange was
+            int state = 3; // 3 all heard, 2 a slow quorum in every shard, electors outstanding, 1 short of a slow quorum
+            List<String> where = new ArrayList<>();
+            for (Shard shard : a.context.shards(x))
+            {
+                int ok = 0, outstanding = 0;
+                for (Id id : shard.nodes)
+                {
+                    if (id.equals(px.flow.node)) { ++ok; continue; }
+                    if (!px.sent.containsKey(id)) continue;
+                    Long r = px.replyDelivered.get(id);
+                    if (r != null && r <= end) { if (!px.replyKind.containsKey(id)) ++ok; continue; }
+                    ++outstanding;
+                    String w = at(px.failed, id, end) ? "request failed"
+                             : at(px.dropped, id, end) ? "request dropped"
+                             : !at(px.delivered, id, end) ? "request in flight"
+                             : at(px.replyDropped, id, end) ? "reply dropped"
+                             : px.replied.containsKey(id) && px.replied.get(id) <= end ? "reply in flight" : "delivered, not yet replied";
+                    if (at(px.timedOut, id, end)) w += ", timed out";
+                    else if (at(px.slow, id, end)) w += ", marked slow";
+                    if (shard.isInFastPath(id)) w += ", elector";
+                    where.add(w);
+                }
+                int s = outstanding == 0 ? 3 : ok >= shard.slowQuorumSize ? 2 : 1;
+                state = Math.min(state, s);
+            }
+            String st = state == 3 ? "all replies heard" : state == 2 ? "a slow quorum heard, replies outstanding" : "short of a slow quorum";
+            String why = decided >= 0 && decided <= end ? ", superseded (X decided by another flow)" : recovered ? ", a recovery of X begun" : "";
+            outcome = (crashed >= 0 ? "crashed" : "run ended") + ": " + st + why;
+            a.count("part coord end: " + outcome);
+            for (String w : where)
+                a.count("part coord end awaiting (" + (crashed >= 0 ? "crashed" : "run ended") + ", " + (state == 2 ? "slow quorum" : "short") + "): " + w);
+        }
+    }
+
+    /**
+     * (measurement) a preempted coordinator: whether it had heard a slow quorum (in every shard) before the first
+     * PreAcceptNack, whether the nacking replica's PreAccept was delivered after that (a straggler), and the preempting
+     * recovery's round (the first at a recovery ballot delivered at the nacker before the PreAccept): its flow's kind,
+     * and whether it was sent before or after the slow quorum was heard
+     */
+    private static void preempted(Audit a, int x, Round px, long replied)
+    {
+        Id nacker = null;
+        long first = Long.MAX_VALUE;
+        for (Map.Entry<Id, String> e : px.replyKind.entrySet())
+        {
+            Long at = px.replyDelivered.get(e.getKey());
+            if (e.getValue().contains("Nack") && at != null && at <= replied && at < first) { first = at; nacker = e.getKey(); }
+        }
+        if (nacker == null) return;
+        long quorumAt = slowQuorumAt(a, x, px, null);
+        a.count("part coord preempted: at the Nack, " + (quorumAt < first ? "a slow quorum heard, awaiting the fast path's outcome" : "short of a slow quorum"));
+        Long paAt = px.delivered.get(nacker);
+        a.count("part coord preempted: the nacker's PreAccept delivered " + (paAt == null ? "never (?)" : paAt > quorumAt ? "after the slow quorum was heard (a straggler)" : "before the slow quorum was heard")
+                + ", " + (paAt == null ? "" : paAt - px.sentAt <= 20 ? "within 20 calls of the send" : paAt - px.sentAt <= 100 ? "21-100 calls after the send" : "over 100 calls after the send"));
+        Round rec = null;
+        for (Round round : a.rounds)
+        {
+            if ((round.ballot == 0 && round.flow.ballot() == 0) || round.flow == px.flow || !("T" + x).equals(Audit.txnOf(round))) continue;
+            Long d = round.delivered.get(nacker), by = px.replied.get(nacker);
+            if (d != null && (by == null || d <= by) && (rec == null || round.sentAt < rec.sentAt)) rec = round;
+        }
+        a.count("part coord preempted: the recovery's round " + (rec == null ? "not found (none of X's other flows delivered there before the reply)"
+                : rec.kind + " of a " + rec.flow.kind + " flow" + (rec.flow.node != null && rec.flow.node.equals(px.flow.node) ? " at the coordinator" : "")
+                  + ", sent " + (rec.sentAt < px.sentAt ? "before the PreAccept" : rec.sentAt < quorumAt ? "before the slow quorum was heard" : "after the slow quorum was heard")));
+    }
+
+    /** @return the call at which the coordinator had heard a slow quorum of PreAcceptOks in every shard (MAX if never); its last replier in {@code last[0]} */
+    private static long slowQuorumAt(Audit a, int x, Round px, @javax.annotation.Nullable Id[] last)
+    {
+        long quorumAt = Long.MIN_VALUE;
+        for (Shard shard : a.context.shards(x))
+        {
+            List<Map.Entry<Id, Long>> ok = new ArrayList<>();
+            if (px.flow.node != null && shard.contains(px.flow.node)) ok.add(Map.entry(px.flow.node, px.sentAt));
+            for (Map.Entry<Id, Long> e : px.replyDelivered.entrySet())
+                if (shard.contains(e.getKey()) && !px.replyKind.containsKey(e.getKey()) && !e.getKey().equals(px.flow.node)) ok.add(e);
+            ok.sort(Map.Entry.comparingByValue());
+            long at = ok.size() < shard.slowQuorumSize ? Long.MAX_VALUE : ok.get(shard.slowQuorumSize - 1).getValue();
+            if (at > quorumAt)
+            {
+                quorumAt = at;
+                if (last != null) last[0] = at == Long.MAX_VALUE ? null : ok.get(shard.slowQuorumSize - 1).getKey();
+            }
+        }
+        return quorumAt;
+    }
+
+    /**
+     * (measurement) every original coordinator's PreAccept: the race between its slow quorum (heard in every shard) and
+     * the first round of a recovery or invalidation of X sent by another flow; how many calls after the send the quorum
+     * was heard; and the decision category that delivered the request whose reply completed it
+     */
+    static void quorumRace(Audit a)
+    {
+        Map<Long, String> category = new HashMap<>();
+        if (a.decisions != null)
+            for (accord.test.impl.directed.schedule.Rounds.DecisionRecord d : a.decisions) category.putIfAbsent(d.call, d.category);
+        for (int x = 0 ; x < a.context.txnCount() ; ++x)
+        {
+            TxnId xi = a.context.txnId(x);
+            Round px = xi == null ? null : a.preAccept("T" + x);
+            if (px == null) continue;
+            Id[] last = new Id[1];
+            long quorumAt = slowQuorumAt(a, x, px, last);
+            long recAt = Long.MAX_VALUE;
+            for (Round round : a.rounds)
+                if ((round.ballot > 0 || round.flow.ballot() > 0) && round.flow != px.flow && ("T" + x).equals(Audit.txnOf(round))) recAt = Math.min(recAt, round.sentAt);
+            // overtaking: a replica at which a request of another flow's recovery (or invalidation) of X, sent after the
+            // PreAccept, was delivered before it (or while it was never delivered)
+            for (Id id : px.sent.keySet())
+            {
+                if (id.equals(px.flow.node)) continue;
+                Long pa = px.delivered.get(id);
+                boolean overtaken = false;
+                for (Round round : a.rounds)
+                {
+                    if ((round.ballot == 0 && round.flow.ballot() == 0) || round.flow == px.flow || !("T" + x).equals(Audit.txnOf(round)) || round.sentAt <= px.sentAt) continue;
+                    Long d = round.delivered.get(id);
+                    overtaken |= d != null && (pa == null || d < pa);
+                }
+                if (overtaken)
+                    a.count("part coord PA overtaken at a replica by a later recovery request: the PA " + (pa != null ? "delivered later" : at(px.dropped, id, Long.MAX_VALUE) ? "dropped" : at(px.failed, id, Long.MAX_VALUE) ? "failed" : "never delivered"));
+            }
+            boolean q = quorumAt != Long.MAX_VALUE, r = recAt != Long.MAX_VALUE;
+            a.count("part coord race: " + (q && r ? (quorumAt < recAt ? "slow quorum heard, then a recovery began" : "a recovery began, then the slow quorum heard")
+                                           : q ? "slow quorum heard, no recovery" : r ? "a recovery began, no slow quorum heard" : "neither"));
+            if (!q) continue;
+            long d = quorumAt - px.sentAt;
+            a.count("part coord quorum heard after: " + (d <= 10 ? "0-10 calls" : d <= 30 ? "11-30 calls" : d <= 100 ? "31-100 calls" : "over 100 calls"));
+            Long delivered = last[0] == null || last[0].equals(px.flow.node) ? null : px.delivered.get(last[0]);
+            if (delivered != null)
+            {
+                String c = category.getOrDefault(delivered, "?");
+                a.count("part coord quorum's last request by: " + (c.length() > 40 ? c.substring(0, 40) : c) + (delivered == px.sentAt ? " (at the send)" : ""));
+            }
+        }
+    }
+
+    private static boolean at(Map<Id, Long> calls, Id id, long end)
+    {
+        Long at = calls.get(id);
+        return at != null && at <= end;
+    }
+
 
     /** the replies the round's sender heard before its flow's next round (and itself, if a member of the shard) */
     private static Map<Id, Long> heard(Audit a, Round round, Shard shard)

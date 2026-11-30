@@ -75,6 +75,9 @@ public final class Flow
      */
     int ballot;
     boolean invalidates;
+    /** (measurement) for a client's submission ({@link Kind#COORD}), the status of the first reply to the client, and its call */
+    public @Nullable String clientReply;
+    public long clientReplyAt = -1;
 
     Flow(Kind kind, @Nullable Id node, @Nullable String txn, @Nullable String role, int index, @Nullable String detail)
     {
