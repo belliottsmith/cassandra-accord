@@ -1485,6 +1485,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   heard its quorum but before it sent Accept (local work): 0.42 -> 0.64 per run. A resumed: dead-crash timing option,
   a non-coordinator recoverer placement, and the progress-log recoveries' placement.
 
+- **14:58, R38 merged (`52173889`, track-A `75dc3e39`; features `927feb1e4f9c0c1b`, other lines identical; eight tests
+  pass)**: options deadCrashAt, placeAwayFromCoords, homeCoordChance (off). (1) Dead-crash timing QUIESCENT changes
+  nothing in the stall window and worsens stalls: R37's diagnosis refuted; SEQUENCE's extra coordinations ending with no
+  next round still unexplained. (2) Recoverer away from every key-sharing coordinator + NEITHER head: neither-coordinator
+  recovery quorums 10.8 -> 14.7% (keys 1) / 11.1 -> 16.5% (keys 2), 1.36x / 1.49x vs the 1.5x mark: now limited by
+  topology (shards where 3+ of 5 replicas coordinate a key-sharing transaction: 2.85 -> 6.08 per run). Fewer coordinators
+  among replicas (coordinatorRoleWeights=0.3/0.4/0.3) gives 7.5x such quorums but changes the scenario and costs 7 points
+  of both-orders voters: for the user. (3) homeCoordChance=0.25: Home runs at a coordinator 73% -> 45%. **Queue 48**: S4b
+  (S3N2 + placeAway + homeCoord 0.25) vs A35-P and A36-S3N2, -jobs 2 (first build failed: "Too many open files in
+  system", transient; rebuilt).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
