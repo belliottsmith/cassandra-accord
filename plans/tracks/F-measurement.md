@@ -1503,6 +1503,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **16:25, queue 48:** S4b controls clean at keys 1 and 2; quick and hard next.
 
+- **16:54, R39 merged (`11d2cdfb`, track-A `e764ecd9`; features `420248c767cc26ac`, other lines identical; eight tests
+  pass; BurnTest unchanged)**: SEQUENCE's extra coordinations without a next round are all preemptions (+0.41-0.43 per
+  run): a recovery's request overtakes X's held PreAccept (replicas promising the recovery first 2.2 -> 4.5-4.9 per
+  run), which ROUND's composition and catch-up prevent. Option `seqOlderFirst` (a later round of the same transaction
+  opening its event first delivers the earlier round's held DELIVER requests to its cut, at a keyed chance). Screen
+  S4bO (S4b + 0.75) vs P: no next round 0.97-1.02x (pass), overtaken 1.24-1.30x (pass), narrow PreAccepts kept
+  1.43-1.53x (pass), fast decisions 0.83-0.85x (fails narrowly), runs/s -10/-4% back to back, NEITHER quorums
+  1.28-1.32x. **Queue 49**: S4bO, R35's protocol, -jobs 2; it starts when queue 47 (S3N2) reaches @unseen and ends
+  queue 47 there (hard only for S3N2).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
