@@ -1523,6 +1523,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   all; U's F7 1.10e-3 | 1.35e-3 | 1.63e-3 | 1.64e-3; F8 runs 1 | 1 | 5 | 6 (p ~0.06). **Fourth sighting:** FaultBench's
   group lines showed BC three UNSEEN config names (no descriptions).
 
+- **19:30, the user:** (1) why keep and scan a list of held messages if their fates and slots are predetermined? (2)
+  bounded retry with backoff for agent sessions: **done in agents/run-agent.sh** (a non-zero exit whose log ends with a
+  transient provider/network error resumes the same session with "continue", up to 4 times, waiting 1/2/4/8 min;
+  logged to agents/logs/retries.log; written as a new inode so the running wrapper was unaffected). (3) the tail's many
+  recoveries (13 per run vs 5.6 planned, even under ROUND+LOW) suggest something is wrong, possibly SEQUENCE's held
+  slots confusing stall detection: **R fresh on a targeted review** of stall detection and the liveness tail (both
+  models), why the tail recovers so often, and the held-message data structure, before more experiments. Correction
+  to my earlier report: progress-log Home runs are tail-only by default (progressLogChance 0); homeCoordChance only
+  changes which node's entry the tail picks.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
