@@ -4,6 +4,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-11-30 (morning).** Request 14 read (Results): `wp-unreported-then-fast-commit-without-dep`
+  0 / 0 over 67 instances of the situation; Open question 3 stays open at low priority. **Hygiene** (`a4f89689`,
+  prompted by the third sighting): ParallelBench prints held-out groups (UNSEEN, HELDOUT2) as group scores only in
+  `summary.txt`, `-summarise`/`-compare` and its progress lines (`(GROUP) trial k detected`), with no
+  per-configuration lines, reproducers or unattributed details, unless `-heldout-details true`; trials.tsv and the
+  worker logs keep everything. New `ParallelBenchHeldOutTest` (made-up records; add it to the after-change tests);
+  checked on `BC-measure6-new` by counting `h2-` mentions without printing them (0). Fingerprints identical (features
+  `cacf02353e4d7f61`, the current baseline); the six tests pass. Not covered: FaultBench's own single-process output
+  (per-config lines, e.g. `bench/BC-wp3/*.out` if run on held-out groups) and the worker logs. **Next:** as the
+  coordinator directs (candidate: exact boundary count for Open question 3; Track C counters for rare cases).
+
 - **Checkpoint 2026-11-29 (evening).** Open question 3's observations committed (`6896cb54`, conformance-only,
   observed; KnownDetections outcomes unchanged; Fingerprint and tests not run, no CPU free); **Request 14** is their
   run (Requests). No other oracle work without a benchmark seemed worth starting: the remaining open questions (1, 2's
@@ -685,6 +696,21 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
 - **`OBSERVATION_MADE_FATAL`**: `-Daccord.directed.conformanceFatal=<names>` now reports `OBSERVATION_MADE_FATAL:
   <name>: <example>` (a new last `Rule`, never counted as checked).
 
+### Request 14 (`bench/BC-wp3`, at `6896cb54`, 2026-11-29 21:16-22:08): Open question 3's targeted run
+
+- Gates identical (four Fingerprint lines; seven tests pass). `@control` 1 x 300s, `-conformance true`: no
+  detections, both directors.
+- Observations (schedule / Scenario): `wp-not-reported-after-later-vote` 3,067 / 516;
+  `wp-unreported-coordinator-outside-q-t0-proposed` 51 / 16; **`wp-unreported-then-fast-commit-without-dep` 0 / 0**.
+- Reading: the paper-relevant situation (a recovery proposes t0 while the only replicas that could have reported a
+  later privileged transaction's coordinator deps lacking us omitted it, and its coordinator is outside Q) occurs
+  ~67 times in 80 CPU-minutes, a superset of the l.97-100 boundary case. In none did that later transaction then
+  commit on the fast path without the recovered one in its deps. So the implementation compensates in every
+  instance seen, most likely because the later transaction's fast path then fails (its coordinator's deps lack us,
+  and electors that pre-accepted us first report us). Evidence, not proof: 67 instances, and not all at the
+  boundary count. Open question 3 stays open at low priority; next step, if wanted, is counting the exact boundary
+  (it needs RD2's per-shard electorate counts) to see how many of the 67 the paper would have invalidated.
+
 ### Requests 12 and 13 (queue 43, at `9cccc36f`/`5ca9d6c4`; `bench/BC-fp7-*`, `BC-measure6-*`; merged as `def53b55`)
 
 - **Request 12 (false positives): accepted.** 64 trials x 600s, `@control`, zero `conformance` detections:
@@ -1088,7 +1114,8 @@ use the baseline's exact arguments plus `-conformance true`.)
    whose only evidence of id' would be such a replica may count one reject fewer than the paper. Whether the
    implementation compensates (its `extraRejects` counts an unwitnessed coordinator outside Q as a reject) is the
    open part; settling it needs a targeted run: observations committed in `6896cb54`
-   (`wp-unreported-coordinator-outside-q-t0-proposed`, `wp-unreported-then-fast-commit-without-dep`), run as Request 14. (A
+   (`wp-unreported-coordinator-outside-q-t0-proposed`, `wp-unreported-then-fast-commit-without-dep`), run as Request 14:
+   0 harmful follow-ups over 67 instances (Results, "Request 14"). (A
    sighting while reading this code: the filtered print still showed effect lines of two fault switches, names unknown
    to me; I stopped reading `CommandsForKey` there.)
 4. **Guided mode with random keys fails (pre-existing, not mine).** `FaultBench -configs control -modes guided
