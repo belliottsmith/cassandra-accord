@@ -1471,6 +1471,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Q6 restored (+1/+8%), runs/s -10%, but stalls +35%. **Queue 47:** S3N2 vs A35-P (R35's protocol, -jobs 2). A resumed:
   fix the gates, then where neither-coordinator quorums are lost, and stalls by reason.
 
+- **13:54, queue 47 restarted:** its first start failed to build (concurrent Gradle in the main tree) and the gate
+  counted missing trials.tsv as clean, so it "finished" in seconds with 0/0. Fixed in run-queue47.sh: a failed build
+  aborts, and a missing trials.tsv counts as bad. Lesson: never start a queue's build while another Gradle runs.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
