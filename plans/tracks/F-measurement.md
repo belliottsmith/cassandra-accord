@@ -1475,6 +1475,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   counted missing trials.tsv as clean, so it "finished" in seconds with 0/0. Fixed in run-queue47.sh: a failed build
   aborts, and a missing trials.tsv counts as bad. Lesson: never start a queue's build while another Gradle runs.
 
+- **14:21, R37 merged (`80061124`, track-A `cabfcd1c`)**: the gate fixes (glossary, four coverage items; features
+  `c9f7c569d56c70c1`, other lines identical; eight tests pass; held-out 4/4, 22/22). Findings: (1) recovery quorums
+  without any coordinator (X's or a key-sharing transaction's), per quorum under P: the recoverer is itself a
+  coordinator 70%, the shard has too few non-coordinator replicas 20%, a coordinator in the cut 6%, a reply from
+  outside the cut 1%, neither 2%; where the NEITHER head is drawn it works (81%). Levers: who recovers (planned
+  placements 5.6/run, NEITHER 0.04; **unplanned progress-log recoveries 13/run at protocol-chosen nodes**) and topology.
+  (2) The extra coordinator stalls under SEQUENCE are the dead-crash rule firing in the window after a coordinator
+  heard its quorum but before it sent Accept (local work): 0.42 -> 0.64 per run. A resumed: dead-crash timing option,
+  a non-coordinator recoverer placement, and the progress-log recoveries' placement.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
