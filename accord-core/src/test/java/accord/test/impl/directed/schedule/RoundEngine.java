@@ -162,6 +162,7 @@ public class RoundEngine extends ScheduleDirector
                     }
                 }
                 counts.merge(prefix + "rest " + how + (pending.isEmpty() ? " no-op" : ""), 1, Integer::sum);
+                q.round.notes.add((q.replies ? "reply " : "") + "seg rest " + how + (dropSuperseded ? " superseded-drop" : "") + " " + pending.size());
                 if (!q.replies && !pending.isEmpty()) counts.merge("levels seq outcome " + (lost && (q.delivered || pending.size() < q.held.size()) ? "mixed" : "uniform"), 1, Integer::sum);
                 break;
             }
@@ -204,6 +205,7 @@ public class RoundEngine extends ScheduleDirector
                 }
             }
             counts.merge(prefix + segment.level + ' ' + how + (actions.isEmpty() ? " no-op" : ""), 1, Integer::sum);
+            q.round.notes.add((q.replies ? "reply " : "") + "seg " + segment.level + ' ' + how + ' ' + actions.size());
         }
         if (!actions.isEmpty()) q.delivered |= actions.stream().anyMatch(a -> a.verb == DELIVER);
         q.prevAt = openedEvents;
@@ -879,8 +881,9 @@ public class RoundEngine extends ScheduleDirector
             }
             cutOfRound.put(round, cut);
             cutLevelOf.put(round, String.valueOf(genes.cut));
+            round.notes.add("cut " + genes.cut + " head " + (genes.cut == Levels.Level.ALL ? "-" : lastCutHead) + (head != null ? " anchored" : "") + " reply " + genes.reply);
         }
-        else cutLevelOf.put(round, "suspect");
+        else { cutLevelOf.put(round, "suspect"); round.notes.add("cut suspect reply " + genes.reply); }
         if (yOp > 0)
             gapAtEvent(yOp, cut);
         if (yOp > 0)
@@ -893,12 +896,15 @@ public class RoundEngine extends ScheduleDirector
         {
             seq = new Seq(round, key, genes, genes.seq != null ? genes.seq : schedule.drawnSequence(key, Levels.RoundKind.of(round.kind)), false);
             counts.merge("levels seq drawn " + (seq.segments.size() - 1), 1, Integer::sum);
+            StringBuilder sn = new StringBuilder("seq");
+            for (Schedule.Segment s : seq.segments) sn.append(' ').append(s.toText());
+            round.notes.add(sn.toString());
         }
         for (InFlight message : requests)
         {
             if (cut.contains(message.dst())) { inCut.add(message); continue; }
             Schedule.Fate fate = fateOf(round, genes, message.dst());
-            if (!message.dst().equals(round.flow.node)) lateFates.add(fate);
+            if (!message.dst().equals(round.flow.node)) { lateFates.add(fate); round.notes.add("late " + message.dst() + ' ' + fate); }
             if (sequences() && seq != null)
             {
                 pendingSet.put(message, event.index);

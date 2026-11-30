@@ -904,7 +904,7 @@ public final class RecoverAwaitDiagnosis
         System.out.printf("  [cond / F4]     PreAccept(T_L) at Await <= r-qs:      %6d / %6d (%.4f)%n", f4_tlPreAcceptAtAwaitLeRMinusQs, f4_awaitWitnessedAccept, (double) f4_tlPreAcceptAtAwaitLeRMinusQs / Math.max(1, f4_awaitWitnessedAccept));
     }
 
-    private static int countShardWitnesses(accord.topology.Shard shard, List<accord.test.impl.directed.schedule.Round> rounds, long maxCall)
+    static int countShardWitnesses(accord.topology.Shard shard, List<accord.test.impl.directed.schedule.Round> rounds, long maxCall)
     {
         int count = 0;
         for (accord.local.Node.Id node : shard.nodes)
@@ -941,7 +941,7 @@ public final class RecoverAwaitDiagnosis
         return count;
     }
 
-    private static int countEffectiveC0(accord.topology.Shard shard, accord.test.impl.directed.schedule.Round cm0, List<accord.test.impl.directed.schedule.Round> teRecovers)
+    static int countEffectiveC0(accord.topology.Shard shard, accord.test.impl.directed.schedule.Round cm0, List<accord.test.impl.directed.schedule.Round> teRecovers)
     {
         int count = 0;
         for (accord.local.Node.Id node : shard.nodes)
@@ -963,7 +963,7 @@ public final class RecoverAwaitDiagnosis
         return count;
     }
 
-    private static int countUnwitnessedAcceptReplies(accord.topology.Shard shard, accord.test.impl.directed.schedule.Round laterAccept, List<accord.test.impl.directed.schedule.Round> tlAllRounds)
+    static int countUnwitnessedAcceptReplies(accord.topology.Shard shard, accord.test.impl.directed.schedule.Round laterAccept, List<accord.test.impl.directed.schedule.Round> tlAllRounds)
     {
         int unwitnessedReplies = 0;
         accord.local.Node.Id sender = laterAccept.flow.node;

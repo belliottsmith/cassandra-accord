@@ -1874,9 +1874,14 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
             if (reported)
                 continue;
             observeCase("wp-unreported-coordinator-outside-q-t0-proposed", later + " omitted by " + e.getValue() + " for " + recovery.txnId + " at " + recovery.ballot);
+            if (onUnreportedWp != null)
+                onUnreportedWp.accept(new Object[] { recovery.txnId, recovery.ballot, later, new java.util.TreeSet<>(e.getValue()), new ArrayList<>(recovery.quorum.keySet()) });
             unreportedWpPending.add(new TxnId[] { recovery.txnId, later });
         }
     }
+
+    /** (measurement, e.g. RarePanel) told of each instance of {@link #unreportedWpCases}: {recovered TxnId, its recovery's Ballot, the later TxnId, the omitting members (Set of Id), the quorum (List of Id)} */
+    @Nullable java.util.function.Consumer<Object[]> onUnreportedWp;
 
     /** (recovered, later) pairs of {@link #unreportedWpCases}, until the later one commits */
     final List<TxnId[]> unreportedWpPending = new ArrayList<>();
