@@ -121,6 +121,12 @@ public class RoundEngine extends ScheduleDirector
 
     private boolean sequences() { return schedule.late == Schedule.Late.SEQUENCE; }
 
+    /** under SEQUENCE and seqFate=TOTAL (R-tail.md P5): a message a sequence holds, which no liveness rule releases */
+    private boolean totalHeld(InFlight m)
+    {
+        return schedule.seqFate == Schedule.SeqFate.TOTAL && seqOf.containsKey(m);
+    }
+
     /** the slot of the sequence's next segment: uniform over the round events left after the previous one (estimated) */
     private void schedule(Seq q)
     {
@@ -360,6 +366,77 @@ public class RoundEngine extends ScheduleDirector
         }
     }
 
+    /** under homeRuns=GENES, the liveness tail's decisions (the scheduled Home runs' clock counts them with the round events opened) */
+    long homeTailTicks;
+
+    /** the clock of scheduled Home runs' slots (homeRuns=GENES): round events opened and the liveness tail's decisions */
+    long homeClock()
+    {
+        return openedEvents + homeTailTicks;
+    }
+
+    /**
+     * homeRuns=GENES (R-tail.md P2; see {@link Schedule.HomeRuns}): draws each planned transaction's next scheduled
+     * Home run as its Home entries appear (keyed by its label and the run's number), and runs the first whose slot has
+     * come, at the node its placement role picks among the reachable nodes holding its entry
+     */
+    private @Nullable Decision homeRun(Choices choices)
+    {
+        Map<Integer, List<DirectedSimulation.ProgressLogChoice>> byOp = null;
+        for (DirectedSimulation.ProgressLogChoice run : choices.progressLog)
+        {
+            if (run.runKind != accord.impl.progresslog.TxnStateKind.Home || isolated.containsKey(run.node())) continue;
+            int op = opOfTxnId(run.txnId);
+            if (op < 0) continue;
+            if (byOp == null) byOp = new java.util.TreeMap<>();
+            byOp.computeIfAbsent(op, k -> new ArrayList<>()).add(run);
+        }
+        if (byOp == null) return null;
+        long now = homeClock();
+        for (Map.Entry<Integer, List<DirectedSimulation.ProgressLogChoice>> e : byOp.entrySet())
+        {
+            int op = e.getKey();
+            long[] g = homeGenes.computeIfAbsent(op, k -> new long[] { -1, 0 });
+            if (g[0] == Long.MAX_VALUE) continue;
+            long h = mixKey(schedule.levelsSeed ^ mixKey(("home:T" + op + ':' + g[1]).hashCode()) ^ 0x40AE5L);
+            if (g[0] < 0)
+            {
+                if (g[1] >= schedule.homeRunMax || unit(mixKey(h + 1)) >= schedule.homeRunChance)
+                {
+                    g[0] = Long.MAX_VALUE;
+                    counts.merge("levels home gene none after " + g[1], 1, Integer::sum);
+                    continue;
+                }
+                g[0] = now + (long) (unit(mixKey(h + 2)) * schedule.homeRunSpread);
+                counts.merge("levels home gene drawn", 1, Integer::sum);
+            }
+            if (g[0] > now) continue;
+            List<Id> holders = new ArrayList<>();
+            for (DirectedSimulation.ProgressLogChoice run : e.getValue()) if (!holders.contains(run.node())) holders.add(run.node());
+            Roles.Role role = Roles.PLACEMENT.values()[pick(schedule.homePlaceWeights, unit(mixKey(h + 3)))];
+            String[] outcome = new String[1];
+            Id at = starts.homeNode(op, role, mixKey(h + 4), holders, outcome);
+            if (at == null)
+            {
+                // (void, and every holder is X's coordinator under placeCoord=LOW or a key-sharing coordinator under
+                //  placeAway: this run is not taken; the next is drawn)
+                g[0] = -1;
+                ++g[1];
+                counts.merge("levels home run " + outcome[0] + " at coordinators only: not taken", 1, Integer::sum);
+                continue;
+            }
+            DirectedSimulation.ProgressLogChoice chosen = null;
+            for (DirectedSimulation.ProgressLogChoice run : e.getValue()) if (run.node().equals(at)) { chosen = run; break; }
+            g[0] = -1;
+            ++g[1];
+            homeOrigin.put(at + ":" + op, "scheduled");
+            counts.merge("levels home run " + outcome[0], 1, Integer::sum);
+            counts.merge("levels home run at " + (keySharingCoordinators(op).contains(at) ? at.equals(context.coordinator(op)) ? "X's coordinator" : "a coordinator" : "another node"), 1, Integer::sum);
+            return count(Decision.of(chosen, RUN, "levels home run"));
+        }
+        return null;
+    }
+
     /** the round events opened (with requests in flight) */
     long openedEvents;
     /** under seqClock=TAIL, the liveness tail's decisions (R-tail.md P3; else 0) */
@@ -541,6 +618,13 @@ public class RoundEngine extends ScheduleDirector
             if (fetch != null) return released(false, fetch);
         }
 
+        // 1d. under homeRuns=GENES, a scheduled Home progress log run whose slot has come (R-tail.md P2)
+        if (schedule.homeRuns == Schedule.HomeRuns.GENES)
+        {
+            Decision home = homeRun(choices);
+            if (home != null) return released(false, home);
+        }
+
         // 2. the open window's next decided action
         while (!window.isEmpty())
         {
@@ -679,6 +763,7 @@ public class RoundEngine extends ScheduleDirector
         lastReleased = false;
         Decision tail = this.tail.tail(simulation, choices, Collections.emptyList(), throttled);
         if (tail != null && schedule.seqClock == Schedule.SeqClock.TAIL && sequences()) ++tailTicks;
+        if (tail != null && schedule.homeRuns == Schedule.HomeRuns.GENES) ++homeTailTicks;
         if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
             return redecide(simulation, choices);
         if (tail == null)
@@ -825,6 +910,7 @@ public class RoundEngine extends ScheduleDirector
             {
                 if (only != null && !only.test(e.getKey())) continue;
                 if (reserved != null && reserved.contains(e.getKey())) continue;
+                if (awaited && totalHeld(e.getKey())) continue;
                 if (!checked)
                 {
                     // (as the scan: the round's shortness is asked once one of its messages passes the filters)
@@ -888,6 +974,7 @@ public class RoundEngine extends ScheduleDirector
             for (InFlight m : held)
             {
                 if (reserved != null && reserved.contains(m)) continue;
+                if (totalHeld(m)) continue;
                 long age = pendingSet.get(m);
                 if (age > bestAge) continue;
                 long key = mixKey(schedule.levelsSeed ^ m.dst().id * 0x9E3779B97F4A7C15L ^ m.requestId());
@@ -1005,6 +1092,7 @@ public class RoundEngine extends ScheduleDirector
         }
         Levels.RoundKind k = kind;
         return oldestPending(false, m -> {
+            if (totalHeld(m)) return false;
             Round round = parts.round(m);
             if (round == null || !label.equals(Roles.labelOf(round)) || m.isReply() != replies) return false;
             if (to != null) return m.dst().equals(to);
@@ -2876,6 +2964,7 @@ public class RoundEngine extends ScheduleDirector
             }
             if (busy.contains(flow)) continue;
             flow.crash.done = true;
+            flow.crashDead = true;
             counts.merge("levels crash slot " + flow.genes.crashAfter + " dead: fired after slot " + slotOf(flow, e.getValue()) + " " + e.getValue().kind, 1, Integer::sum);
             {
                 // measurement (R36 (2)): was the flow still awaiting replies of its last round (lost ones: it waits for timeouts)?

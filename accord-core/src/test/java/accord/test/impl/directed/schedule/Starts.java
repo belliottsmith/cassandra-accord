@@ -181,6 +181,53 @@ final class Starts
     }
 
     /**
+     * under homeRuns=GENES (R-tail.md P2): the node a scheduled Home progress log run of op takes, among the reachable
+     * nodes holding a Home entry of op ({@code holders}), by its placement role as {@link #placeNode} matches a
+     * recovery's (X_ONLY, BOTH, ... against X = op and a conflicting Y chosen by {@code index}; X's original coordinator
+     * only by X_COORD under placeCoord=LOW; key-sharing coordinators avoided under placeAway), chosen by {@code index};
+     * if no holder has the role (void), a holder that is not X's coordinator (under LOW) or a key-sharing coordinator
+     * (under placeAway) if any, else null (not taken). {@code outcome[0]} is set to the role's label, "void" appended if so
+     */
+    @Nullable Id homeNode(int op, Roles.Role role, long index, List<Id> holders, String[] outcome)
+    {
+        Set<Id> wx = d.context.witnesses(op);
+        List<Integer> conflicting = new ArrayList<>();
+        for (int other = 0 ; other < d.context.txnCount() ; ++other)
+            if (other != op && conflicts(op, other)) conflicting.add(other);
+        int y = conflicting.isEmpty() ? -1 : conflicting.get((int) ((d.mix(index ^ 0x7A11L) >>> 1) % conflicting.size()));
+        Set<Id> wy = y < 0 ? Set.of() : d.context.witnesses(y);
+        Id cy = y < 0 || d.context.coordinator(y).equals(d.context.coordinator(op)) ? null : d.context.coordinator(y);
+        Id cx = d.schedule.placeCoord == Schedule.PlaceCoord.LOW ? d.context.coordinator(op) : null;
+        Set<Id> away = d.schedule.placeAwayFromCoords ? d.keySharingCoordinators(op) : Set.of();
+        List<Id> candidates = new ArrayList<>();
+        for (Id id : holders)
+        {
+            boolean isCy = id.equals(cy) || id.equals(cx) || away.contains(id), inX = wx.contains(id), inY = wy.contains(id);
+            boolean match;
+            switch (role)
+            {
+                default: throw new AssertionError(role);
+                case Y_COORD: match = id.equals(cy) && !id.equals(cx); break;
+                case X_COORD: match = id.equals(d.context.coordinator(op)); break;
+                case BOTH: match = !isCy && inX && inY; break;
+                case X_ONLY: match = !isCy && inX && !inY; break;
+                case Y_ONLY: match = !isCy && inY && !inX; break;
+                case NEITHER: match = !isCy && !inX && !inY; break;
+            }
+            if (match) candidates.add(id);
+        }
+        outcome[0] = Roles.PLACEMENT.label(role);
+        if (candidates.isEmpty())
+        {
+            outcome[0] += " void";
+            for (Id id : holders)
+                if (!id.equals(cx) && !away.contains(id)) candidates.add(id);
+            if (candidates.isEmpty()) return null;
+        }
+        return candidates.get((int) ((d.mix(index * 0x9E3779B97F4A7C15L ^ 0x40AEL) >>> 1) % candidates.size()));
+    }
+
+    /**
      * @return the node a recovery placed by role starts at (see {@link Roles#PLACEMENT}): a reachable node of its
      *         role at this point, chosen by its index (so drawing nothing). If the role is empty here (no conflicting
      *         transaction issued, no node in the intersection, ...),

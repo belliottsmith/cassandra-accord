@@ -140,6 +140,48 @@ public class Schedule
     public enum SeqClock { EVENTS, TAIL }
 
     /**
+     * Under {@link Late#SEQUENCE}, whether the liveness rules may bring a held delivery forward (R-tail.md P5, the
+     * user's decision of 2026-11-30). RULES (legacy): the anchor rule (D), the waiter rule and, under waiter=CALLBACK,
+     * the callback rule release a held message a waiter needs by firing its sequence's next segment early. TOTAL: a
+     * round's delivery plan is complete when its round opens (its cuts at their slots, then its rest's fate, DELIVER
+     * at its own slot, else DROP or FAIL), so those rules release nothing a sequence holds: a waiter waits for the next
+     * slot or times out, an anchor waits for its level or falls back. The clock still moves when nothing else can (the
+     * earliest due segment fires at quiescence), and the drain at the work's end is unchanged; with seqClock=EVENTS
+     * slots past the run's events still wait for the drain (use seqClock=TAIL). Text {@code seqFate total}
+     */
+    public enum SeqFate { RULES, TOTAL }
+
+    /**
+     * How the generator plans flows' crashes (the user's decision of 2026-11-30: far fewer crashes, original and
+     * recovery coordinators' rates separate, recoveries' decaying). LEGACY: each original coordinator crashes with
+     * {@link Options#coordinatorCrashChance}, drawn again by {@link #interleaveRecoveries} for a transaction it gives a
+     * recovery (so about 0.675 per transaction), and a recovery followed by another planned crashes with {@link
+     * Options#firstRecoveryCrashChance}. RUN: each run draws its own rates (meta-randomised): the original coordinators'
+     * expected crashes {@code lambdac} uniform in [0, 2 {@link Options#coordCrashesPerRun}], each transaction's coordinator
+     * crashing with min({@link Options#crashChanceCap}, {@code lambdac}/n) for n transactions (drawn once: interleaved
+     * recoveries do not draw again); the first recoveries' {@code lambdar} uniform in [0, 2 {@link
+     * Options#recoveryCrashesPerRun}], and a decay d uniform in [0, min(0.9, 2 {@link Options#recoveryCrashDecay})]: a
+     * transaction's k-th planned recovery (the last included) crashes with min(cap, {@code lambdar}/n) d^(k-1). Unplanned
+     * flows draw no crashes in either; a recovery {@link #interleaveRecoveries} adds crashes as a first recovery. Generation only (crash genes are explicit in the text form)
+     */
+    public enum CrashModel { LEGACY, RUN }
+
+    /**
+     * Who runs Home progress log entries (R-tail.md P2, the user's decision of 2026-11-30). TAIL (legacy): only the
+     * liveness tail (progressLogChance 0). GENES: each planned transaction's successive Home runs are genes drawn
+     * lazily, by keyed hashes, as its Home entries appear: run j (from 0) is planned with {@link
+     * Options#homeRunChance} (none past {@link Options#homeRunMax}; once one is not planned, the transaction's
+     * scheduled runs end), its slot uniform over the next {@link Options#homeRunSpread} ticks of its clock (round events
+     * opened and the liveness tail's decisions), its node by a placement role drawn from {@link Options#placeWeights}
+     * (as a recovery's: placeCoord and placeAway apply) among the reachable nodes then holding its Home entry. The tail
+     * runs Home entries of transactions whose scheduled runs are pending only at {@link Options#homeProtocolShare}
+     * (a keyed coin per pick; the protocol's own choice of entry, so that the progress log stays tested), or when it
+     * has nothing else; after the scheduled runs end it runs them as before (the fallback). Text {@code homeRuns
+     * genes <chance> <spread> <max> <share> <placeWeights>}
+     */
+    public enum HomeRuns { TAIL, GENES }
+
+    /**
      * one segment of a round's delivery sequence (Late#SEQUENCE): a further cut to a reach level, or (level null) the
      * rest, which takes the round's fate; u places it uniformly over the round events left after the previous segment
      */
@@ -592,6 +634,8 @@ public class Schedule
         public final int slots;
         /** the round index the flow crashes at (at the reply level RoundEngine draws for it), or -1 if the flow does not crash */
         public int crashAfter = -1;
+        /** (measurement only, not in the text form) where the generator drew the crash: coord, cross (interleaved recoveries'), rec; null if not drawn by the generator */
+        public transient String crashSource;
         /**
          * whether the flow's crash also takes its node down (isolated, so it no longer answers as a replica either), and,
          * if not NaN, when the node comes back, a fraction of RoundEngine#HEAL_EVENTS round events after the crash (text: flow token
@@ -658,6 +702,16 @@ public class Schedule
         /** without a crashed coordinator, the chance of a recovery (competing with the coordinator) */
         public float competingRecoveryChance = 0.3f;
         public float firstRecoveryCrashChance = 0.75f;
+        /** see {@link CrashModel} (absent: LEGACY) */
+        public CrashModel crashModel = CrashModel.LEGACY;
+        /** under {@link CrashModel#RUN}, the mean over runs of the original coordinators' expected crashes per run */
+        public float coordCrashesPerRun = 2f;
+        /** under {@link CrashModel#RUN}, the mean over runs of the first recoveries' expected crashes per run */
+        public float recoveryCrashesPerRun = 0.4f;
+        /** under {@link CrashModel#RUN}, the mean over runs of the factor by which each successive recovery's crash chance falls */
+        public float recoveryCrashDecay = 0.4f;
+        /** under {@link CrashModel#RUN}, the largest crash chance per flow */
+        public float crashChanceCap = 0.75f;
         public float waitingChance = 0.3f;
         public float[] fateWeights = { 0.7f, 0.15f, 0.15f };
         /** under LEVELS, how a round's late part is delivered (see {@link Late}; text {@code late}, absent: ROUND) */
@@ -694,6 +748,18 @@ public class Schedule
         public Waiter waiter = Waiter.SHORT;
         /** see {@link SeqClock} (text {@code seqClock tail}; absent: EVENTS) */
         public SeqClock seqClock = SeqClock.EVENTS;
+        /** see {@link SeqFate} (text {@code seqFate total}; absent: RULES) */
+        public SeqFate seqFate = SeqFate.RULES;
+        /** see {@link HomeRuns} (absent: TAIL) */
+        public HomeRuns homeRuns = HomeRuns.TAIL;
+        /** under {@link HomeRuns#GENES}, the chance each successive scheduled Home run of a transaction is planned */
+        public float homeRunChance = 0.8f;
+        /** under {@link HomeRuns#GENES}, the ticks over which a scheduled Home run's slot is drawn (uniformly), from its entry's appearance */
+        public int homeRunSpread = 20;
+        /** under {@link HomeRuns#GENES}, the most scheduled Home runs per transaction */
+        public int homeRunMax = 6;
+        /** under {@link HomeRuns#GENES}, the chance the tail may run a Home entry of a transaction whose scheduled runs are pending (per pick) */
+        public float homeProtocolShare = 0.1f;
         /** recoveries placed by BOTH, X_ONLY, Y_ONLY, NEITHER and the void fallback avoid every coordinator of a transaction sharing a key with X (X_COORD and Y_COORD unchanged; legacy false: only X's coordinator under LOW and the role's Y's). Text {@code placeAway} */
         public boolean placeAwayFromCoords = false;
         /** the chance a Home progress log run picked by the tail may be at a node coordinating a transaction that shares a key with the entry's (a keyed coin per pick; else the pick is among the other nodes' Home entries, if any); 1 (legacy): any node, no coin. Text {@code homeCoord <chance>} */
@@ -1121,6 +1187,17 @@ public class Schedule
             copy.deadCrashAt = deadCrashAt;
             copy.waiter = waiter;
             copy.seqClock = seqClock;
+            copy.seqFate = seqFate;
+            copy.homeRuns = homeRuns;
+            copy.homeRunChance = homeRunChance;
+            copy.homeRunSpread = homeRunSpread;
+            copy.homeRunMax = homeRunMax;
+            copy.homeProtocolShare = homeProtocolShare;
+            copy.crashModel = crashModel;
+            copy.coordCrashesPerRun = coordCrashesPerRun;
+            copy.recoveryCrashesPerRun = recoveryCrashesPerRun;
+            copy.recoveryCrashDecay = recoveryCrashDecay;
+            copy.crashChanceCap = crashChanceCap;
             copy.placeAwayFromCoords = placeAwayFromCoords;
             copy.homeCoordChance = homeCoordChance;
             copy.seqOlderFirst = seqOlderFirst;
@@ -1279,6 +1356,13 @@ public class Schedule
     public Waiter waiter = Waiter.SHORT;
     /** see {@link Options#seqClock} */
     public SeqClock seqClock = SeqClock.EVENTS;
+    /** see {@link Options#seqFate} */
+    public SeqFate seqFate = SeqFate.RULES;
+    /** see {@link Options#homeRuns} and its parameters; {@link #homePlaceWeights} the placement weights of scheduled Home runs */
+    public HomeRuns homeRuns = HomeRuns.TAIL;
+    public float homeRunChance, homeProtocolShare;
+    public int homeRunSpread, homeRunMax;
+    public float[] homePlaceWeights;
     public boolean placeAwayFromCoords = false;
     public float homeCoordChance = 1f;
     /** see {@link Options#seqOlderFirst} */
@@ -1369,6 +1453,8 @@ public class Schedule
      * Track A3b; see {@code ScheduleDirector#progressLogPart}), from this seed; else they run only in the liveness tail
      */
     public long progressLogSeed;
+    /** (measurement only, not in the text form) under {@link CrashModel#RUN}, the run's drawn crash chances: coordinator/first recovery/decay */
+    public transient String crashRates;
     /**
      * Salts of the director's seeded draws (Track R's review, proposal 10b), so that the search can redraw one keyed
      * part of them without reseeding the rest: {@code unplanned:T<op>.<KIND>} for unplanned flows of a transaction and kind
@@ -1411,8 +1497,16 @@ public class Schedule
             schedule.meta = Meta.random(random, options);
             options = schedule.meta.options;
         }
+        float decay = 1f;
+        if (options.crashModel == CrashModel.RUN)
+        {
+            // the run's crash rates (CrashModel): drawn first, from the run's stream
+            options = runCrashOptions(random, options, txnCount);
+            decay = runCrashDecay(random, options);
+            schedule.crashRates = options.coordinatorCrashChance + "/" + options.firstRecoveryCrashChance + "/" + decay;
+        }
         for (int op = 0 ; op < txnCount ; ++op)
-            schedule.flows.addAll(transaction(random, options, op));
+            schedule.flows.addAll(transaction(random, options, op, decay));
         if (options.faultChance > 0 && random.decide(options.faultChance))
         {
             int count = 1 + (options.faultCountWeights == null ? random.nextInt(options.maxFaults) : index(random, options.faultCountWeights));
@@ -1482,6 +1576,8 @@ public class Schedule
             schedule.deadCrashAt = options.deadCrashAt;
             schedule.waiter = options.waiter;
             schedule.seqClock = options.seqClock;
+            schedule.seqFate = options.seqFate;
+            if (options.homeRuns == HomeRuns.GENES) homeRunsOf(schedule, options, txnCount);
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
             schedule.seqOlderFirst = options.seqOlderFirst;
@@ -1596,6 +1692,14 @@ public class Schedule
             schedule.deadCrashAt = options.deadCrashAt;
             schedule.waiter = options.waiter;
             schedule.seqClock = options.seqClock;
+            schedule.seqFate = options.seqFate;
+            schedule.homeRuns = options.homeRuns;
+            if (options.homeRuns == HomeRuns.GENES)
+            {
+                int txns = 0;
+                for (FlowGenes f : schedule.flows) txns = Math.max(txns, f.op + 1);
+                homeRunsOf(schedule, options, txns);
+            }
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
             schedule.seqOlderFirst = options.seqOlderFirst;
@@ -1735,9 +1839,12 @@ public class Schedule
             FlowGenes rec = flowOf(schedule, op, FlowType.REC, 1);
             if (rec == null)
             {
-                if (coord.crashAfter < 0 && random.decide(options.coordinatorCrashChance))
-                    crash(random, coord);
+                if (options.crashModel == CrashModel.LEGACY && coord.crashAfter < 0 && random.decide(options.coordinatorCrashChance))
+                { crash(random, coord); coord.crashSource = "cross"; }
                 rec = flow(op, FlowType.REC, 1);
+                // (CrashModel.RUN: as any transaction's first recovery)
+                if (options.crashModel == CrashModel.RUN && random.decide(options.firstRecoveryCrashChance))
+                { crash(random, rec); rec.crashSource = "cross"; }
                 // (after the transaction's other flows, before its Waiting fetch, as the generator orders them)
                 int at = schedule.flows.indexOf(coord) + 1;
                 while (at < schedule.flows.size() && schedule.flows.get(at).op == op && schedule.flows.get(at).type == FlowType.REC) ++at;
@@ -1753,10 +1860,16 @@ public class Schedule
      */
     static List<FlowGenes> transaction(RandomSource random, Options options, int op)
     {
+        return transaction(random, options, op, 1f);
+    }
+
+    /** see {@link #transaction(RandomSource, Options, int)}; under {@link CrashModel#RUN}, recovery k's crash chance is the first's times {@code decay}^(k-1) */
+    static List<FlowGenes> transaction(RandomSource random, Options options, int op, float decay)
+    {
         List<FlowGenes> flows = new ArrayList<>();
         FlowGenes coord = flow(op, FlowType.COORD, 0);
         if (random.decide(options.coordinatorCrashChance))
-            crash(random, coord);
+        { crash(random, coord); coord.crashSource = "coord"; }
         flows.add(coord);
 
         int recoveries = coord.crashAfter >= 0 ? (random.decide(options.secondRecoveryChance) ? 2 : 1)
@@ -1764,13 +1877,49 @@ public class Schedule
         for (int index = 1 ; index <= recoveries ; ++index)
         {
             FlowGenes rec = flow(op, FlowType.REC, index);
-            if (index < recoveries && random.decide(options.firstRecoveryCrashChance))
-                crash(random, rec);
+            if (options.crashModel == CrashModel.RUN ? random.decide(options.firstRecoveryCrashChance * (float) Math.pow(decay, index - 1))
+                                                     : index < recoveries && random.decide(options.firstRecoveryCrashChance))
+            { crash(random, rec); rec.crashSource = "rec"; }
             flows.add(rec);
         }
         if (random.decide(options.waitingChance))
             flows.add(flow(op, FlowType.WAITING, 1));
         return flows;
+    }
+
+    /** under {@link HomeRuns#GENES}, the schedule's Home run parameters (its placement weights as a recovery's, see {@link #drawPlace}) */
+    static void homeRunsOf(Schedule schedule, Options options, int txnCount)
+    {
+        schedule.homeRuns = HomeRuns.GENES;
+        schedule.homeRunChance = options.homeRunChance;
+        schedule.homeRunSpread = options.homeRunSpread;
+        schedule.homeRunMax = options.homeRunMax;
+        schedule.homeProtocolShare = options.homeProtocolShare;
+        float[] weights = java.util.Arrays.copyOf(options.placeWeights, Roles.PLACEMENT.size());
+        if (options.placeCoord != PlaceCoord.LOW) weights[Roles.PLACEMENT.index(Roles.Role.X_COORD)] = 0;
+        if (txnCount <= 1)
+        {
+            weights[Roles.PLACEMENT.index(Roles.Role.Y_COORD)] = 0;
+            weights[Roles.PLACEMENT.index(Roles.Role.BOTH)] = 0;
+            weights[Roles.PLACEMENT.index(Roles.Role.Y_ONLY)] = 0;
+        }
+        schedule.homePlaceWeights = weights;
+    }
+
+    /** under {@link CrashModel#RUN}, a copy of the options with a run's crash chances drawn (see {@link CrashModel}) */
+    static Options runCrashOptions(RandomSource random, Options options, int txnCount)
+    {
+        Options o = options.copy();
+        int n = Math.max(1, txnCount);
+        o.coordinatorCrashChance = Math.min(o.crashChanceCap, 2 * o.coordCrashesPerRun * random.nextFloat() / n);
+        o.firstRecoveryCrashChance = Math.min(o.crashChanceCap, 2 * o.recoveryCrashesPerRun * random.nextFloat() / n);
+        return o;
+    }
+
+    /** under {@link CrashModel#RUN}, a run's decay of successive recoveries' crash chances (see {@link CrashModel}) */
+    static float runCrashDecay(RandomSource random, Options options)
+    {
+        return Math.min(0.9f, 2 * options.recoveryCrashDecay) * random.nextFloat();
     }
 
     /** draw a node fault, as {@link #random} does */
@@ -1904,6 +2053,14 @@ public class Schedule
                 sb.append("waiter ").append(waiter.name().toLowerCase()).append('\n');
             if (seqClock != SeqClock.EVENTS)
                 sb.append("seqClock ").append(seqClock.name().toLowerCase()).append('\n');
+            if (seqFate != SeqFate.RULES)
+                sb.append("seqFate ").append(seqFate.name().toLowerCase()).append('\n');
+            if (homeRuns == HomeRuns.GENES)
+            {
+                sb.append("homeRuns genes ").append(homeRunChance).append(' ').append(homeRunSpread).append(' ').append(homeRunMax).append(' ').append(homeProtocolShare).append(' ');
+                for (int i = 0 ; i < homePlaceWeights.length ; ++i) sb.append(i == 0 ? "" : "/").append(homePlaceWeights[i]);
+                sb.append('\n');
+            }
             if (placeAwayFromCoords)
                 sb.append("placeAway\n");
             if (homeCoordChance < 1f)
@@ -2200,6 +2357,20 @@ public class Schedule
                         break;
                     case "seqClock":
                         schedule.seqClock = SeqClock.valueOf(tokens[1].toUpperCase());
+                        break;
+                    case "seqFate":
+                        schedule.seqFate = SeqFate.valueOf(tokens[1].toUpperCase());
+                        break;
+                    case "homeRuns":
+                        schedule.homeRuns = HomeRuns.valueOf(tokens[1].toUpperCase());
+                        if (schedule.homeRuns == HomeRuns.GENES)
+                        {
+                            schedule.homeRunChance = Float.parseFloat(tokens[2]);
+                            schedule.homeRunSpread = Integer.parseInt(tokens[3]);
+                            schedule.homeRunMax = Integer.parseInt(tokens[4]);
+                            schedule.homeProtocolShare = Float.parseFloat(tokens[5]);
+                            schedule.homePlaceWeights = parseFloats(tokens[6].replace('/', ','));
+                        }
                         break;
                     case "catchUpOwn":
                         schedule.levelsCatchUpOwn = true;

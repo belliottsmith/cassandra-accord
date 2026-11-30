@@ -243,6 +243,23 @@ final class Tail
         }
         List<accord.test.impl.directed.Choice> fire = new java.util.ArrayList<>();
         for (accord.test.impl.directed.Choice timeout : choices.timeouts) if (permit.test(timeout)) fire.add(timeout);
+        // (homeRuns=GENES, R-tail.md P2: Home entries of transactions whose scheduled runs are pending only at the
+        //  protocol share, a keyed coin per pick, or if nothing else is present)
+        if (d.schedule.homeRuns == Schedule.HomeRuns.GENES && !home.isEmpty())
+        {
+            List<ProgressLogChoice> fallback = new java.util.ArrayList<>();
+            for (ProgressLogChoice run : home)
+            {
+                int op = d.opOfTxnId(run.txnId);
+                if (op < 0 || !d.homePending(op)) fallback.add(run);
+            }
+            if (fallback.size() < home.size())
+            {
+                boolean protocol = keyedCoin("home-protocol", d.schedule.homeProtocolShare);
+                if (!protocol && (!fallback.isEmpty() || !timeouts.isEmpty() || !waiting.isEmpty() || !fire.isEmpty())) home = fallback;
+                else d.counts.merge(protocol ? "tail home protocol share" : "tail home pending, nothing else", 1, Integer::sum);
+            }
+        }
         List<String> categories = new java.util.ArrayList<>(4);
         if (!timeouts.isEmpty()) categories.add("timeout");
         if (!waiting.isEmpty()) categories.add("waiting");
@@ -285,6 +302,7 @@ final class Tail
                 }
                 ProgressLogChoice run = keyedPick(home, this::tailKey);
                 int op = d.opOfTxnId(run.txnId);
+                d.homeOrigin.put(run.node() + ":" + op, op >= 0 && d.homePending(op) ? "tail pending" : "tail");
                 d.counts.merge("tail home at " + (op < 0 ? "an unplanned transaction's node" : d.keySharingCoordinators(op).contains(run.node()) ? "a coordinator" : "another node"), 1, Integer::sum);
                 return Decision.of(run, Choice.Verb.RUN, "unstall");
             }

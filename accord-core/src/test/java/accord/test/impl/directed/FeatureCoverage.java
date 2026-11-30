@@ -173,7 +173,7 @@ public class FeatureCoverage
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
                  "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
@@ -202,13 +202,17 @@ public class FeatureCoverage
         feature2("cut-head-y", " -schedule-params gapShares=0/1/0/0", 100, "cutHeadYCoordWeights"),
         feature("timeout-delays", " -schedule-params gapShares=0/0/0/1,timeoutDelayWeights=0.3/0.7", 40, "timeoutDelayWeights"),
         feature("reply-fates", " -schedule-params gapShares=0/0/1/0,replyFateWeights=0.7/0.3", 40, "replyFateWeights"),
-        feature("late-sequence", " -schedule-params late=SEQUENCE", 40, "late=SEQUENCE", "lateLengthWeights", "lateHorizonPerFlow", "seqHeadRank=false", "seqClock=EVENTS"),
+        feature("late-sequence", " -schedule-params late=SEQUENCE", 40, "late=SEQUENCE", "lateLengthWeights", "lateHorizonPerFlow", "seqHeadRank=false", "seqClock=EVENTS", "seqFate=RULES"),
         feature("rest-superseded", " -schedule-params late=SEQUENCE,restSupersededDrop=0.6", 40, "restSupersededDrop"),
         feature("seq-head-rank", " -schedule-params late=SEQUENCE,seqHeadRank=true", 40, "seqHeadRank=true"),
         feature("seq-older-first", " -schedule-params late=SEQUENCE,seqOlderFirst=0.75", 40, "seqOlderFirst"),
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
         feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
+        feature("crash-run", " -schedule-params crashModel=RUN,coordCrashesPerRun=3,recoveryCrashesPerRun=3,secondRecoveryChance=1", 100, "crashModel=RUN", "coordCrashesPerRun", "recoveryCrashesPerRun", "recoveryCrashDecay", "crashChanceCap"),
+        feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
+        feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
+        feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
         feature("seq-clock-tail", " -schedule-params late=SEQUENCE,seqClock=TAIL", 40, "seqClock=TAIL"),
         feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),
         feature("home-coord", " -schedule-params homeCoordChance=0.5", 200, "homeCoordChance"),
@@ -269,6 +273,12 @@ public class FeatureCoverage
         GENERATOR.put("unplannedChance", "draws whether the run has unplanned flows (their seed)");
         GENERATOR.put("progressLogChance", "draws whether the run schedules progress-log runs (their seed)");
         GENERATOR.put("placeWeights", "draws recoveries' placement roles");
+        GENERATOR.put("crashModel=LEGACY", "plans crashes at fixed chances (coordinators drawn again for interleaved recoveries)");
+        GENERATOR.put("crashModel=RUN", "plans crashes at chances drawn per run");
+        GENERATOR.put("coordCrashesPerRun", "draws the run's coordinator crash chance");
+        GENERATOR.put("recoveryCrashesPerRun", "draws the run's first recoveries' crash chance");
+        GENERATOR.put("recoveryCrashDecay", "draws the run's decay of successive recoveries' crash chances");
+        GENERATOR.put("crashChanceCap", "caps the run's crash chances");
         GENERATOR.put("crashNodeChance", "draws whether a crash takes its node down");
         GENERATOR.put("sources=IMPLEMENTATION", "decides at generation whether the run draws sorter sources (their seed)");
         GENERATOR.put("sources=SORTER", "decides at generation whether the run draws sorter sources (their seed)");

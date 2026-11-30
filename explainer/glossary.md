@@ -259,7 +259,7 @@ that member, in S's window) until an inside level is met; the rest are **S-first
 ## sequence | Delivery sequence
 - kind: gene
 - match: `levels seq`
-- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst, seqClock
+- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst, seqClock, seqFate
 - code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, RoundEngine#olderFirst, RoundEngine#tailArrivals, Schedule#drawnSequence
 - design: A "Late messages per message, and recovery placement"
 - see: fate, pending-set, catch-up, releases
@@ -283,6 +283,12 @@ segments whose slot lies past the run's last event wait for the drain (measured 
 the work completes, the events opened against the horizon and the sequences still holding messages).
 **Randomised:** the length from `lateLengthWeights`, the levels from the round kind's catch-up weights (without NONE),
 each segment's slot by its u; keyed by the round key; text `seq=`.
+Option `seqFate=TOTAL` (R-tail.md P5, the user's decision of 2026-11-30; off by default, RULES): a round's delivery
+plan is complete when its round opens (its cuts at their slots, then its rest's fate at its own slot: DELIVER, else
+DROP with its timeout or FAIL), so no liveness rule (anchor, waiter, callback) brings a sequence's segment forward: a
+waiter waits for the next slot or times out, an anchor waits or falls back. The earliest due segment still fires when
+nothing else can happen, and the drain at the end is unchanged; pair it with `seqClock=TAIL` so that slots past the
+run's events fire between the tail's actions.
 
 ## catch-up | Catch-up
 - kind: rule
@@ -386,7 +392,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, coordCrashesPerRun, recoveryCrashesPerRun, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -395,6 +401,15 @@ A flow with a crash gene crashes after its k-th round is sent, once it has heard
 the send; ONE; QUORUM_1; QUORUM; FAST; ALL). A crash at a round the flow never sends fires at its last round (dead
 crashes). A crash may also take the node down (`crashNodeChance`).
 A crash at a slot its flow never sends (a dead crash) fires once nothing of the flow is in flight (`deadCrashAt` IMMEDIATE, legacy) or only once the director and its tail have nothing else to do (QUIESCENT: not between a coordinator's last reply and its next send).
+Which flows get crash genes (`crashModel`, generation only): LEGACY, each original coordinator at
+`coordinatorCrashChance`, drawn again for a transaction that interleaved recoveries give a recovery (about 0.675 per
+transaction), and a recovery followed by another planned at `firstRecoveryCrashChance` (at the defaults about 7.4
+crashed flows per run at the control configs, 6.4 of them original coordinators). RUN (the user's decision of
+2026-11-30, off by default): each run draws its rates, the original coordinators' expected crashes uniform in [0, 2
+`coordCrashesPerRun`] (per transaction that over the transaction count, capped at `crashChanceCap`; drawn once), the
+first recoveries' likewise from `recoveryCrashesPerRun`, and a decay uniform in [0, min(0.9, 2 `recoveryCrashDecay`)]:
+a transaction's k-th planned recovery (any, the last included) crashes at the first's chance times decay^(k-1).
+Unplanned flows never draw crashes.
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.
 
@@ -441,8 +456,8 @@ request|reply`; under SEQUENCE its sequence's next segment, `early callback`).
 
 ## tail | Liveness tail (prelude and tail)
 - kind: tail
-- match: `tail `, `schedule local timeout`, `client `
-- params: tailActionChance, progressLogChance, localTimeoutChance, homeCoordChance
+- match: `tail `, `schedule local timeout`, `client `, `levels home `
+- params: tailActionChance, progressLogChance, localTimeoutChance, homeCoordChance, homeRuns, homeRunChance, homeRunSpread, homeRunMax, homeProtocolShare
 - code: Tail#tail, ScheduleDirector#prelude
 - see: releases
 
@@ -450,6 +465,15 @@ Inherited from the positions model: timeouts of crashed or lost requests, progre
 local timeouts (live: a LocalExecute timeout fires as soon as it is registered, about 1.6 per run), the clock, and
 telling clients their outcome from a reachable replica. Repeated rounds (retry loops) are throttled here.
 With `homeCoordChance` below 1, a Home progress log run is at a node coordinating a key-sharing transaction only at that keyed chance when another node's entry exists (`tail home at ...` counts where they run).
+Option `homeRuns=GENES` (R-tail.md P2, the user's decision of 2026-11-30; off by default, TAIL): Home progress log
+runs become scheduled genes, drawn lazily by keyed hashes as a planned transaction's Home entries appear: its j-th run
+is planned at `homeRunChance` (at most `homeRunMax`; once one is not, its scheduled runs end), its slot uniform over the
+next `homeRunSpread` ticks of a clock of round events opened and tail decisions, its node by a placement role drawn from
+`placeWeights` as a recovery's (placeCoord=LOW and placeAway apply) among the reachable nodes holding its entry (a
+void role falls back to a holder that is not a coordinator so excluded; if there is none the run is not taken). The
+tail then runs Home entries of transactions with scheduled runs pending only at `homeProtocolShare` (a keyed coin per
+pick, the protocol's own choice) or when it has nothing else, and as before once they end (counts `levels home ...`,
+`tail home protocol share`, `unplanned flow HOME from <origin>`, `unplanned HOME recovered from <origin>`).
 **Randomised:** tail actions against throttled releases with `tailActionChance`, keyed: every pick of the tail (its benign actions too) is the least hash of the tail seed, the candidate's stable key and the pick's number (R-simplify.md P2).
 
 ## direct-starts | Direct starts of recoveries
