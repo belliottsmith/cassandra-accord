@@ -1678,6 +1678,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   question for the user: plan those racing actions (timeouts, Home runs, recoveries while messages are in flight) in the
   schedule rather than let the tail produce them.
 
+- **17:10, queue 51 done (TJC):** controls clean; quick 16/16; hard 35/72; @unseen 0/24 (P 3, S4bO 1); @heldout2
+  31/32 (P 30, S4bO 30). @unseen falls across the sequence arms (3 -> 1 -> 0 of 24; group score; small numbers). Queue
+  52 (TJ, TJT hard) starting.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
