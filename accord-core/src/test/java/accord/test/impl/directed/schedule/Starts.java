@@ -160,6 +160,17 @@ final class Starts
                 if (id.id == flow.genes.node && !d.isolated.containsKey(id)) return id;
             return null;
         }
+        if (d.schedule.recSameNodeChance > 0 && flow.genes.type == Schedule.FlowType.REC && flow.genes.index >= 2
+            && Schedule.unitOf(Schedule.mix(d.schedule.levelsSeed ^ Schedule.mix(("recSameNode:" + flow.genes.label()).hashCode()))) < d.schedule.recSameNodeChance)
+        {
+            // (recSameNode: at the previous recovery's node, once it has started there and the node is reachable)
+            ScheduleDirector.SFlow previous = null;
+            for (ScheduleDirector.SFlow f : d.flows)
+                if (f.genes.op == op && f.genes.type == Schedule.FlowType.REC && f.genes.index == flow.genes.index - 1) previous = f;
+            Id at = previous == null || !previous.start.done ? null : previous.startNode;
+            if (at != null && !d.isolated.containsKey(at)) { d.counts.merge("rec same node as previous", 1, Integer::sum); return at; }
+            d.counts.merge("rec same node as previous void", 1, Integer::sum);
+        }
         if (flow.genes.place != null)
             return placeNode(flow);
         java.util.TreeSet<Id> replicas = new java.util.TreeSet<>();

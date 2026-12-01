@@ -982,6 +982,12 @@ public class Schedule
          * otherCoordAnchors <chance> <weights>}
          */
         public float anchorOtherCoordChance = 0.0f;
+        /**
+         * a transaction's later planned recovery (index 2 on) starts at the node of the recovery before it (once that one
+         * has started, at a node now reachable) at this chance, a keyed coin per flow, as a progress log retries at its
+         * own node; else its placement as usual (0: off; text {@code recSameNode <chance>})
+         */
+        public float recSameNodeChance = 0.0f;
         /** the weights of the anchors on another transaction's coordinator rounds ({@code RoundEngine.OTHER_COORD_ANCHORS}: Y/PA sent; Y/PA delivered ONE, QUORUM; Y/PA replies QUORUM; Y/AC delivered ONE) */
         public float[] otherCoordAnchorWeights = { 1, 1, 1, 1, 1 };
         /**
@@ -1295,6 +1301,7 @@ public class Schedule
             copy.anchorUnrelatedChance = anchorUnrelatedChance;
             copy.anchorOtherChance = anchorOtherChance;
             copy.anchorOtherCoordChance = anchorOtherCoordChance;
+            copy.recSameNodeChance = recSameNodeChance;
             copy.otherCoordAnchorWeights = otherCoordAnchorWeights.clone();
             copy.recoveryYHeadWeights = recoveryYHeadWeights == null ? null : recoveryYHeadWeights.clone();
             copy.cutHeadWeights = cutHeadWeights == null ? null : cutHeadWeights.clone();
@@ -1471,6 +1478,8 @@ public class Schedule
     public float anchorOtherChance = 0.1f;
     /** see {@link Options#anchorOtherCoordChance} (0: off) and its weights (null when off) */
     public float anchorOtherCoordChance;
+    /** see {@link Options#recSameNodeChance} */
+    public float recSameNodeChance;
     public @javax.annotation.Nullable float[] otherCoordAnchorWeights;
     public float[] recoveryYHeadWeights = { 0.1f, 0.1f };
     /** (text {@code levelsHeads <cut weights> <catch-up weights>} when not the defaults; "-" for none) */
@@ -1657,6 +1666,7 @@ public class Schedule
             schedule.anchorUnrelatedChance = options.anchorUnrelatedChance;
             schedule.anchorOtherChance = options.anchorOtherChance;
             schedule.anchorOtherCoordChance = options.anchorOtherCoordChance;
+            schedule.recSameNodeChance = options.recSameNodeChance;
             schedule.otherCoordAnchorWeights = options.anchorOtherCoordChance > 0 ? options.otherCoordAnchorWeights.clone() : null;
             schedule.recoveryYHeadWeights = options.recoveryYHeadWeights == null ? new float[2] : options.recoveryYHeadWeights.clone();
             if (!gapOn(schedule, options, 1)) schedule.cutHeadWeights = options.cutHeadWeights == null ? null : options.cutHeadWeights.clone();
@@ -1782,6 +1792,7 @@ public class Schedule
             schedule.anchorUnrelatedChance = options.anchorUnrelatedChance;
             schedule.anchorOtherChance = options.anchorOtherChance;
             schedule.anchorOtherCoordChance = options.anchorOtherCoordChance;
+            schedule.recSameNodeChance = options.recSameNodeChance;
             schedule.otherCoordAnchorWeights = options.anchorOtherCoordChance > 0 ? options.otherCoordAnchorWeights.clone() : null;
             schedule.recoveryYHeadWeights = options.recoveryYHeadWeights == null ? new float[2] : options.recoveryYHeadWeights.clone();
             if (!gapOn(schedule, options, 1)) schedule.cutHeadWeights = options.cutHeadWeights == null ? null : options.cutHeadWeights.clone();
@@ -2183,6 +2194,7 @@ public class Schedule
             sb.append("anchors ").append(floats(recoveryAnchorWeights)).append(' ').append(floats(coordinatorAnchorWeights)).append(' ').append(anchorAllChance).append('\n');
             if (faultAnchorWeights != null) sb.append("faultAnchors ").append(floats(faultAnchorWeights)).append('\n');
             if (otherAnchorWeights != null) sb.append("otherAnchors ").append(floats(otherAnchorWeights)).append('\n');
+            if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
             if (anchorOtherCoordChance > 0) sb.append("otherCoordAnchors ").append(anchorOtherCoordChance).append(' ').append(floats(otherCoordAnchorWeights)).append('\n');
             if (fetchPhaseWeights != null) sb.append("fetchAnchors ").append(floats(fetchPhaseWeights)).append('\n');
             for (java.util.Map.Entry<String, String> e : anchorGenes.entrySet())
@@ -2507,6 +2519,7 @@ public class Schedule
                         break;
                     case "faultAnchors": schedule.faultAnchorWeights = parseFloats(tokens[1]); break;
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
+                    case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":

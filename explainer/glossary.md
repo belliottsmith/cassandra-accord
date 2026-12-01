@@ -340,7 +340,7 @@ the round key.
 ## anchors | Anchors (starts relative to levels)
 - kind: gene
 - match: `levels anchor`, `levels anchor recovery`, `levels anchor fallback`
-- params: recoveryAnchorWeights, coordinatorAnchorWeights, anchorAllChance, anchorUnrelatedChance, anchorOtherChance, faultAnchorWeights, otherAnchorWeights, anchorOtherCoordChance, otherCoordAnchorWeights
+- params: recoveryAnchorWeights, coordinatorAnchorWeights, anchorAllChance, anchorUnrelatedChance, anchorOtherChance, faultAnchorWeights, otherAnchorWeights, anchorOtherCoordChance, otherCoordAnchorWeights, recSameNodeChance
 - code: RoundEngine#anchorOf, RoundEngine#recoveryReady
 - design: R §4.4, §15, §16
 - see: direct-starts, suspect, fetches
@@ -351,7 +351,9 @@ when it can never be, else at quiescence), counted with why.
 A recovery's anchor may be on another transaction's recovery rounds (`anchorOtherChance`) or, at
 `anchorOtherCoordChance` (off by default), on another transaction Y's coordinator rounds (Y sharing a key with X; Y/PA
 sent, delivered ONE or QUORUM, replies QUORUM, Y/AC delivered ONE by `otherCoordAnchorWeights`): X's recovery while Y
-is mid-flight; void (the own draw) without such a Y.
+is mid-flight; void (the own draw) without such a Y. At `recSameNodeChance` (off by default) a transaction's later
+planned recovery (index 2 on) starts at the previous recovery's node once that one has started there (as a progress
+log retries at its node; counted `rec same node as previous`, `... void`), else as placed.
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
 
