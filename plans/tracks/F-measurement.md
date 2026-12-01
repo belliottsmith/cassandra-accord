@@ -1703,6 +1703,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **21:25, the user adds:** a very low rate of rf 3 (some optimisations become possible) and rf 6 (a bug once needed an
   even topology) topologies, strongly preferring larger odd ones. A stopped and resumed with it.
 
+- **21:28, queue 52 done (hard, seed 81, at 74bc1022):** **TJ (S4bO + TOTAL + JUMP, old crashes) 41/72, mean P@600s
+  0.57** (S4bO 43, 0.58): neutral; **TJT (TJ + triangular crash law) 38/72, 0.52**; TJC (doubling 0.6) 35/72, 0.49. So the
+  crash reduction, not TOTAL/JUMP, costs detections: medium-path-quorum S4bO 6 / TJ 7 / TJT 4 / TJC 3, committed-no-wait
+  4 / 3 / 2 / 1; but recover-await-committed 0 / 0 / 2 / 1 (fewer crashes help it). **propose-no-mark-unstable 0 -> 1
+  under TJ** (its first detection by the schedule director in these benchmarks). Runs/s ~1000 for all but TJC (926).
+  Crashed flows per run at -ops 1-2: old 1.12 genes (0.54 fired), triangular 0.73, doubling 0.55. Reading: adopt TOTAL
+  + JUMP; re-centre the crash law nearer the old effective coordinator rate (~0.6 per transaction) keeping the tapered
+  shape and rare recovery crashes (to the user). Queue 53 (powered @unseen) starting.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
