@@ -425,6 +425,43 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
             }
         }
         {
+            // (measurement, C-rec-8c's attribution: a node's BeginRecovery of a transaction followed by another of its at a
+            //  higher ballot, the earlier heard by a majority of its recipients and deciding nothing at its ballot; by the
+            //  two attempts' origins, same parts flow or not, whether the earlier awaited something after its replies,
+            //  and whether it or its later rounds timed out (Round.timedOut))
+            Map<String, List<Round>> byNode = new java.util.TreeMap<>();
+            for (Round r : parts.rounds)
+                if (r.kind.startsWith("BEGIN_RECOVER") && Roles.labelOf(r) != null) byNode.computeIfAbsent(Roles.labelOf(r) + "@" + r.flow.node, k -> new ArrayList<>()).add(r);
+            stats.merge("rec retry nodes with a BeginRecovery", byNode.size(), Integer::sum);
+            for (List<Round> rs : byNode.values())
+            {
+                for (int i = 0 ; i + 1 < rs.size() ; ++i)
+                {
+                    Round r1 = rs.get(i), r2 = null;
+                    for (int j = i + 1 ; j < rs.size() && r2 == null ; ++j) if (rs.get(j).ballot > r1.ballot) r2 = rs.get(j);
+                    if (r2 == null) continue;
+                    stats.merge("rec retry pairs", 1, Integer::sum);
+                    if (2 * r1.replyDelivered.size() <= r1.sent.size()) continue;
+                    stats.merge("rec retry pairs heard by a majority", 1, Integer::sum);
+                    boolean decided = false, awaited = false, timedOut = !r1.timedOut.isEmpty();
+                    for (Round r : parts.rounds)
+                    {
+                        if (!java.util.Objects.equals(Roles.labelOf(r), Roles.labelOf(r1)) || r.ballot != r1.ballot || r == r1) continue;
+                        if (r.kind.startsWith("ACCEPT") || r.kind.startsWith("NOT_ACCEPT") || r.kind.startsWith("COMMIT") || r.kind.startsWith("STABLE") || r.kind.startsWith("APPLY")) decided = true;
+                    }
+                    for (Round r : parts.rounds)
+                    {
+                        if (r.flow != r1.flow || r.sentAt <= r1.sentAt || r.sentAt >= r2.sentAt) continue;
+                        if (r.kind.contains("AWAIT") || r.kind.contains("WAIT")) awaited = true;
+                        timedOut |= !r.timedOut.isEmpty();
+                    }
+                    if (decided) continue;
+                    stats.merge("rec retry same node " + retryOrigin(r1.flow) + " -> " + retryOrigin(r2.flow) + (r1.flow == r2.flow ? ", same flow" : ", new flow") + (awaited ? ", awaited" : ", no await") + (timedOut ? ", timed out" : ", no timeout"), 1, Integer::sum);
+                    stats.merge("rec retry same node", 1, Integer::sum);
+                }
+            }
+        }
+        {
             // (measurement: the run's crashed flows, as a distribution)
             int crashedFlows = 0;
             for (SFlow flow : flows) if (flow.crashed) ++crashedFlows;
@@ -593,6 +630,15 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
     final Map<Integer, long[]> homeGenes = new HashMap<>();
     /** (measurement) the origin of the latest Home run at a node of a transaction ("node:op"): scheduled or tail */
     final Map<String, String> homeOrigin = new HashMap<>();
+    /** (measurement) a parts flow's origin for the retry attribution: a planned flow's type, an unplanned Home run's origin, else the flow's kind */
+    private String retryOrigin(Flow flow)
+    {
+        SFlow f = byPartsFlow.get(flow);
+        if (f == null) return flow.kind.name();
+        if (!f.unplanned) return "planned " + f.genes.type;
+        return f.homeOrigin != null ? "HOME " + f.homeOrigin : "unplanned " + flow.kind;
+    }
+
     /** (measurement) why the tail ran the latest Home run at a node of a transaction ("node:op"; see Tail#homeWhy) */
     final Map<String, String> homeWhy = new HashMap<>();
     /** (measurement) what the replicas knew of the transaction as the tail ran its latest Home run at a node ("node:op"; see Tail#homeKnown) */
