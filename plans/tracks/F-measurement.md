@@ -1717,6 +1717,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   tapering occurrence of higher and lower chances). For A at its next checkpoint (on topology now); then its arm joins
   the @unseen comparison.
 
+- **23:12, R48 merged (track-A `be02ea10`; RarePanel option overrides and -runlog; gates identical)**: topology at
+  -ops 1-2: rf 3/5/6/7/9 all supported; per CPU-hour relative to rf 5 (rf 3 | 6 | 7 | 9; CPU per run 0.68 | 1.19 |
+  1.31 | 1.73x): C-rec-8c 1.07 | 1.09 | 0.66 | 0.45; neither-coordinator quorums 0 | 0.85 | 0.95 | 0.78; with minimal
+  overlap 0 | 1.11 | 0.58 | 0.33; C-stbl-c-bc 1.22 | 0.42 | 0.97 | 0.78; RA F5 1.37 | 1.47 | 0.79 | 0.60. With at most 2
+  transactions an rf-5 shard always has a quorum without the pair's coordinators (R38's shortage was the 4-15 workload).
+  Electorates: in privileged controls the smallest is worst (full 1.35x C-rec-8c); elsewhere no effect. **Workload
+  matters more: -ops 2-4 gives 1.6-2.9x of every panel row per CPU-hour vs -ops 1-2.** Proposal: -rf weights 3 0.05, 5
+  0.30, 6 0.05, 7 0.40, 9 0.20, -electorates 0.5, electorateExcessWeights 1/1/2: screen passes (1.165x CPU per run;
+  per CPU-hour 0.71-1.01x). Sighting (5th overall, A's first): a grep showed FaultBench Fault. switch names incl. an
+  UNSEEN one already in PLAN.md. Meta's draws are fixed to [0.25, 1] and off by default: recSameNodeChance drawn per run
+  directly. To the user: workload (-ops) and topology weights.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
