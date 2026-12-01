@@ -303,11 +303,41 @@ final class Tail
                 ProgressLogChoice run = keyedPick(home, this::tailKey);
                 int op = d.opOfTxnId(run.txnId);
                 d.homeOrigin.put(run.node() + ":" + op, op >= 0 && d.homePending(op) ? "tail pending" : "tail");
+                {
+                    // (measurement: why the tail runs this Home entry: its transaction's state then)
+                    String why = homeWhy(op, run);
+                    d.homeWhy.put(run.node() + ":" + op, why);
+                    d.counts.merge("tail home why " + why, 1, Integer::sum);
+                }
                 d.counts.merge("tail home at " + (op < 0 ? "an unplanned transaction's node" : d.keySharingCoordinators(op).contains(run.node()) ? "a coordinator" : "another node"), 1, Integer::sum);
                 return Decision.of(run, Choice.Verb.RUN, "unstall");
             }
             default: return Decision.of(keyedPick(fire, this::tailKey), FIRE, "unstall");
         }
+    }
+
+    /**
+     * (measurement) a Home entry's transaction state as the tail runs it: whose client is waiting (its own, or only
+     * other transactions'), whether its original coordinator crashed, how far its decision went (none sent; sent, not
+     * delivered to this node; delivered to it) and whether a planned recovery of it started
+     */
+    String homeWhy(int op, ProgressLogChoice run)
+    {
+        if (op < 0) return "unplanned transaction";
+        boolean own = !d.context.isComplete(op);
+        String coord = d.coordinatorCrashedAt(op) >= 0 ? "coord crashed" : "coord live";
+        String label = d.parts.label(run.txnId);
+        boolean sent = false, atNode = false;
+        for (Round r : d.parts.decisionRounds(label))
+        {
+            if (r.kind.equals("READ")) continue;
+            sent = true;
+            atNode |= r.delivered.containsKey(run.node());
+        }
+        boolean recStarted = false;
+        for (ScheduleDirector.SFlow f : d.flows)
+            if (f.genes.op == op && f.genes.type == Schedule.FlowType.REC && f.start.done) recStarted = true;
+        return (own ? "own client waiting" : "other client waiting") + ", " + coord + ", decision " + (!sent ? "none sent" : atNode ? "at node" : "sent, not at node") + ", " + (recStarted ? "rec started" : "no rec started");
     }
 
     /** a keyed coin (true with the given chance): of {@link Schedule#tailSeed}, the name and how often it has been tossed */

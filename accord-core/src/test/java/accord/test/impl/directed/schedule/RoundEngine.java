@@ -366,6 +366,9 @@ public class RoundEngine extends ScheduleDirector
         }
     }
 
+    /** (measurement) the simulation call of the latest liveness-tail decision */
+    long lastTailDecision = -2;
+
     /** under homeRuns=GENES, the liveness tail's decisions (the scheduled Home runs' clock counts them with the round events opened) */
     long homeTailTicks;
 
@@ -764,6 +767,14 @@ public class RoundEngine extends ScheduleDirector
         Decision tail = this.tail.tail(simulation, choices, Collections.emptyList(), throttled);
         if (tail != null && schedule.seqClock == Schedule.SeqClock.TAIL && sequences()) ++tailTicks;
         if (tail != null && schedule.homeRuns == Schedule.HomeRuns.GENES) ++homeTailTicks;
+        if (tail != null)
+        {
+            // (measurement: liveness-tail episodes, runs of consecutive tail decisions)
+            long call = simulation.calls();
+            if (lastTailDecision != call - 1) counts.merge("tail episodes", 1, Integer::sum);
+            if (lastTailDecision != call) counts.merge("tail decisions", 1, Integer::sum);
+            lastTailDecision = call;
+        }
         if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
             return redecide(simulation, choices);
         if (tail == null)
