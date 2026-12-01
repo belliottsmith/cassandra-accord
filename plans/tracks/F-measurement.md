@@ -1700,6 +1700,9 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   proposed topology distribution for the re-baselining (it changes the benchmarks' N line); recSameNodeChance ~0.1
   (meta [0, 0.2]) into the plan.
 
+- **21:25, the user adds:** a very low rate of rf 3 (some optimisations become possible) and rf 6 (a bug once needed an
+  even topology) topologies, strongly preferring larger odd ones. A stopped and resumed with it.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
