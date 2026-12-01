@@ -1631,6 +1631,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   hypothesis: idle time passes only through tail decisions; test a discrete-event rule firing the next pending segment
   before any tail action), plus a plan for TOTAL as the sole model. Screens at -ops 1-2.
 
+- **12:10, the user refines:** (2) scheduled Home runs add little: no extra streams of recovery-like actions; planned
+  recoveries may instead draw the Home run / MaybeRecover entry point; for tail Home runs, measure how many concern a
+  transaction with a decision somewhere and whether the client could get it directly without more recoveries. (3) the
+  tail must act only once all the run's predefined slots/schedule are exhausted. A stopped and resumed with these.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
