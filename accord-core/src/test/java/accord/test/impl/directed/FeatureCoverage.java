@@ -209,6 +209,7 @@ public class FeatureCoverage
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
         feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
+        feature("rec-same-node", " -schedule-params recSameNodeChance=1,secondRecoveryChance=1", 100, "recSameNodeChance"),
         feature("anchor-other-coord", " -schedule-params anchorOtherCoordChance=0.5", 40, "anchorOtherCoordChance", "otherCoordAnchorWeights"),
         feature("crash-run-triangular", " -schedule-params crashModel=RUN,coordCrashMode=0.6,recCrashMax=0.9,recCrashMode=0.6,secondRecoveryChance=1", 100, "crashLaw=TRIANGULAR", "coordCrashMode", "recCrashMax", "recCrashMode"),
         feature("crash-run", " -schedule-params crashModel=RUN,crashLaw=DOUBLING,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "crashLaw=DOUBLING", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),

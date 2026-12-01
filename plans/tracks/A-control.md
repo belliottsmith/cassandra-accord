@@ -4,6 +4,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (16:40 task: later recoveries at the previous recoverer's node; design note for planned tail actions;
+  checkpoint R47).** Bench `bench/A-r47/` (`screen.sh`: Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1
+  and 2, -ops 1-2, then RarePanel @control 900 s per arm; one JVM at a time; classes /tmp/A-r47).
+  - **Built:** `recSameNodeChance` (0, off): a transaction's later planned recovery (index 2 on) starts at the previous
+    recovery's node once that one has started there and is reachable (a keyed coin per flow), as a progress log
+    retries at its own node; else its placement. Probe (600 runs, B + 1): taken 0.19 per run, void 0.01; same-node
+    retries (R46's count) 0.02 vs B's 0.006.
+  - **Marks, fixed before running** (arms B = S4bO +seqFate=TOTAL,idle=JUMP; BS5, BS10 = B + recSameNodeChance 0.5, 1):
+    S1: RarePanel C-rec-8c per run, BS10 >= 1.2x B with non-overlapping 95% intervals (BS5 between); S2: taken >= 50%
+    of attempts; guards as R45's (every control run passes; decisions <= +10%; both orders >= -3 points; rec Q NEITHER
+    >= 0.9x; RarePanel rec Q NEITHER, minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6 not below 0.9x B with
+    non-overlapping intervals).
+  - **R47 results.** RarePanel (`pcmp-run.txt`, per run vs B; * = 95% intervals apart): **C-rec-8c BS5 1.22x*, BS10
+    1.44x* (3.41e-3, r40's S4bO rate exactly): S1 passes**, monotone in the chance. Every other row 0.98-1.01x (RA F8
+    1.25x on 5 vs 4 runs). S2 passes: taken 0.124 (BS5) and 0.230 (BS10) per run, void 0.005-0.008 (97%). Inventory +
+    QuorumAudit: decisions -0.2 | +0.2%, both orders identical, rec Q NEITHER 0.98-1.01x, tail Home runs and tail
+    recoveries unchanged, every control run passed. **Guards pass.** Reading: under the jump, C-rec-8c's shortfall
+    was placement (no later recovery at the earlier recoverer's node), not the loss of racing tail actions; planning
+    the progress log's retry-at-its-node recovers it at no cost elsewhere. **Proposal:** recSameNodeChance 1 in the
+    generation-6 defaults (or 0.5, if a mix of placements is preferred; its effect is linear).
+  - Design note (no code): "Planned tail-like actions" in Design (slow-reply timeouts at slots, crashed-coordinator
+    timeouts at slots, recovery/fetch starts at slots), for the case that queue 52 shows the jump costs detections.
+  - **Checkpoint R47.** Commit: see git log (recSameNodeChance, glossary, coverage; Scenario, schedule, known-schedule
+    Fingerprints identical, **features d8fbb97564a6d256**; the seven tests pass; BurnTest -s 1 956/0/41/2/1). No
+    requests.
+
 - **2026-12-01 (16:15 task: C-rec-8c's origin and slow-reply timeouts; what in TJC could cost medium-path-quorum and
   committed-no-wait; checkpoint R46).** Bench `bench/A-r46/` (`act.sh`). Queue 51 (from the coordinator):
   TJC hard 35/72 vs S4bO 43/72 (mean P@600s 0.58 -> 0.49; medium-path-quorum 6 -> 3, committed-no-wait 4 -> 1, ...);
@@ -2064,6 +2090,44 @@ which the jump and G6 timeouts in every run reduce without new recoveries.
 (screen, -ops 1-2); (b) the generation 6 re-baselining (defaults, retirements, KnownDetections, Fingerprints); (c) the
 fate biases 1-4, one screen each.
 
+### Planned tail-like actions: design note (2026-12-01 R47; no code; for the case that queue 52 shows the jump costs detections)
+
+**What S4bO's tail did while messages were still held** (R44b, per run at -ops 1-2, keys 1): 4.30 of 5.45 tail
+decisions were taken with a segment still holding messages: progress log runs 1.16 (Home runs, some starting
+recoveries: 0.44 tail recoveries per run in all), awaited-reply timeouts 0.55, crashed-coordinator timeouts 1.32, the
+rest local timeouts and throttled releases. Under idle=JUMP these wait until no scheduled slot remains, and the
+rates that need a recovery or timeout racing late messages fall (TJ: C-rec-8c 0.71x, RA F5 0.88x, F6 0.89x,
+C-stbl-c 0.92x). The aim: the same kinds of action, but each a deliberate, keyed gene at a slot of the slot clock,
+so the jump and the tail-after-the-schedule rule stay, and the races are planned rather than idle fill.
+
+**1. Slow-reply timeouts (G6 generalised from loss to slowness).** Per round with awaited replies (coordinator and
+recovery rounds, Await/WaitOnCommit, CheckStatus, fetches), a keyed gene (round key, salt `to`): with chance p_slow
+(per run, Meta-drawn, e.g. triangular [0, 0.5]) the round's sender times out at slot s = its event + 1 + floor(u x
+remaining horizon), if a reply it awaits is still outstanding, whatever that reply's fate (held or dropped); counted
+fired / no-op (all replies in). Text: round token `to=SLOT:<u>` beside today's `to=EVENTS:<n>`; a DROP keeps its G6
+timeout. This is the protocol's own behaviour (timeouts fire on slowness), and it makes "a coordinator gives up
+before late replies arrive" a planned event.
+
+**2. Crashed-coordinator timeouts at slots.** When a crash fires, each callback its flow still awaits draws (keyed by
+the flow's label and the callback's kind) a slot offset over the next few slots, at which the reply times out, so
+that clients and waiting replicas learn to ask elsewhere at a planned time instead of as the tail's first act. With
+the jump this keeps their order relative to held segments a drawn one (before, between or after them).
+
+**3. Starts at slots (Home-run-like recoveries while messages are in flight).** No separate stream (homeRuns=GENES
+retires): planned recoveries (and Waiting fetches) get a further anchor kind, `SLOT:<u>`, a start at a drawn slot of
+the slot clock rather than at a round's level, drawn at a share of the recovery anchor weights (Meta-drawn). With
+MAYBE_RECOVER among the entry points this is what a Home run did (MaybeRecover with the node's progress token), and
+with recSameNodeChance a later recovery may retry at the earlier one's node, as a progress log does.
+
+**Ordering and bounds.** All three are slots of one clock: the jump advances to the earliest of segments, G6 and
+slow-reply timeouts, crash timeouts and slot-anchored starts (ties keyed); each gene fires at most once; the tail
+still acts only when none remains. Generation only adds genes; explicit texts carry them.
+
+**Measurement when built (marks to be fixed then):** arms B and B + each family at -ops 1-2; tail decisions with
+segments held stay 0; the planned counterparts (timeouts fired while a reply was held; crash timeouts before the
+last segment; slot starts while segments held) approach S4bO's tail levels (0.55, 1.32, 1.16 per run); RarePanel
+C-rec-8c, RA F5, F6, C-stbl-c back to S4bO's rates; guards as R45's; then the hard set on the coordinator's queue.
+
 ### Generation 6: the single re-baselining, plan (prepared 2026-12-01 R45; to apply after queue 51's results and the user's go)
 
 Supersedes R35's generation-6 plan (never applied). Agreed with the user on 2026-12-01 13:35: TOTAL as the sole fate
@@ -2081,7 +2145,7 @@ model (Design above), crashes per transaction with the triangular law, G6 in eve
 neitherHeadChances 0.2/0.5, neitherQuorum, seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25) plus late
 SEQUENCE (the only model), TOTAL fates (the only rule), idle JUMP, crashModel RUN with crashLaw TRIANGULAR (0.9 /
 0.25, 0.3 / 0.02), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
-C-rec-8c), restSupersededDrop as the fate value of step 0 (or 0). Every other default unchanged.
+C-rec-8c), recSameNodeChance 1 (R47), restSupersededDrop as the fate value of step 0 (or 0). Every other default unchanged.
 
 **2. Retirements (code removed; the option names, text lines and tokens rejected with `RETIRED6`: "retired in Track
 A's generation-6 re-baselining; replay at directed-burntest <last generation-5 commit>"):**
