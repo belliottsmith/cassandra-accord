@@ -1668,6 +1668,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   significant per config, but a consistent drop. **Queue 52** (after 51): hard ablations TJ (no crash change) and TJT
   (TJ + the triangular crash law) to locate it. The re-baselining waits for them.
 
+- **16:35, R46 merged (track-A `aeee1b53`; measurement only, gates identical)**: `ActivationRates`: over the same 1,500
+  genomes at -ops 1-2, S4bO, J, TJ, TJC, TJT activate the hard faults alike (only TOTAL without the jump is lower), so
+  TJC's loss, if real, is after activation. A's reading: under S4bO 79% of tail decisions (Home runs, timeouts of awaited
+  replies and crashed coordinators) race still-held messages; the jump defers them until the schedule is used up, and
+  that racing may be what produced some detections (RarePanel under TJ: C-rec-8c 0.71x, RA F5/F6 ~0.88x). C-rec-8c is
+  mostly a second planned recovery placed at the first recoverer's node (0.006 per run), not slow-reply timeouts. Next
+  (A): a placement option for later recoveries at the previous recoverer's node. If the jump is the cause, the design
+  question for the user: plan those racing actions (timeouts, Home runs, recoveries while messages are in flight) in the
+  schedule rather than let the tail produce them.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
