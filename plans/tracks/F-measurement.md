@@ -1623,6 +1623,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   the fast-decision gap disappears (S4bO 1.08-1.11x P); overtaking reverses; Q6 ~0.02 per run (its guards say little).
   **Queue 50 (S4bOX) stopped** during hard (quick 15/16) since it measured more crashes, not fewer. To the user.
 
+- **09:00, the user after R43:** (1) crashes: parameterise per transaction, open to meta-randomisation; recoveries
+  may draw higher chances in some runs with decreasing (log) likelihood; tuning later. (2) asked how scheduled Home runs
+  differ from the tail's (answered: a planned slot and node during the run, via the progress log's MaybeRecover path,
+  whether or not anything is stuck; the tail's run only when stuck, at the entry the tail picks). (3) wants total fate as
+  the only fate model, biased towards interesting fates later; first understand its cost. A fresh on (1) and (3) (my
+  hypothesis: idle time passes only through tail decisions; test a discrete-event rule firing the next pending segment
+  before any tail action), plus a plan for TOTAL as the sole model. Screens at -ops 1-2.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
