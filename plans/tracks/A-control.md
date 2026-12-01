@@ -4,18 +4,93 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
-- **2026-12-01 (21:15 task, refined 21:25: topology; rf 3/5/6/7/9 and electorates; checkpoint R48; IN PROGRESS).**
-  Bench `bench/A-r48/` (`measure.sh`, `measure2.sh`: RarePanel arms by rf, `-runlog`; `brk.py`, `mix.py`: breakdowns
-  and mixture predictions; `screen.sh`). Arm params G = S4bO +seqFate=TOTAL,idle=JUMP,crashModel=RUN,G6
-  (gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1),recSameNodeChance=0.1 (the generation-6 candidate); -ops 1-2,
-  -keys 1 (multi-key control: 2), @control, counterfactuals off.
+- **2026-12-01 (21:15 task, refined 21:25: topology; rf 3/5/6/7/9 and electorates; checkpoint R48).**
+  Bench `bench/A-r48/` (`measure.sh` m1: RarePanel arms rf 5/7/9, 900 s each, 420k runs per arm; `measure2.sh` m2:
+  rf 3/6 + rf 5 anchor, 450 s, 131k; `screen.sh` s1; `ops.sh` o1; runlogs `*.tsv.gz` (gunzip before `brk.py`,
+  `mix.py`, `scmp.py`); tables `m-rates.txt`, `m1-grpe.txt`, `m1-rfc.txt`, `m2-grp.txt`, `s1-cmp.txt`, `o1-rf.txt`).
+  Arm params G = S4bO +seqFate=TOTAL,idle=JUMP,crashModel=RUN,G6 (gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1),
+  recSameNodeChance=0.1 (the generation-6 candidate); -ops 1-2, -keys 1 (multi-key control: 2), @control (6
+  configs), counterfactuals off; one JVM at a time, nice 10.
+  - **Built (measurement only, `bd0bc51d`):** RarePanel arms may override shared options after `;` (topology arms);
+    `-runlog` writes per run its shards (rf, electorate size, excess over the minimum, coordinators among replicas)
+    and nonzero rows.
+  - **Harness support (checked):** every quorum size comes from `Shard` (no rf/2 in the schedule package). rf 3:
+    slow = recovery quorum 2, the minimum electorate is the full one (never shrunk). rf 6: maxFailures 2, slow =
+    recovery quorum 4, fast quorum (full electorate) 4 privileged / 5 simple, minimum electorate 5 (so 5 or 6). rf 9:
+    quorum 5, minimum electorate 6 privileged / 7 simple. Electorates reachable: rf 5 P 4|5, N 5 only; rf 7 P 5/6|7,
+    N 6|7; rf 9 P 6/7/8|9, N 7/8|9 (excess clamped to rf - 1; P = the privileged controls medium-path-quorum-fixed,
+    privileged-epochs-fixed, privileged-multi-key-fixed, track-stable-fixed; N = the others). Every run passed in
+    every arm (m1 1.26M, m2 393k, s1 755k, o1 126k runs).
+  - **(1) Rates by rf** (`m-rates.txt`; pooled over the controls, same seeds; per run | per CPU-h, relative to rf 5;
+    CPU per run rf 3 0.68x, 5 1 (1.24 ms), 6 1.19x, 7 1.31x, 9 1.73x):
+    | row | rf 3 | rf 6 | rf 7 | rf 9 |
+    |---|---|---|---|---|
+    | C-rec-8c (rf 5: 2.26e-3 per run) | 0.73 / 1.07 | 1.29 / 1.09 | 0.86 / 0.66 | 0.77 / 0.45 |
+    | rec Q NEITHER (0.090) | 0 / 0 | 1.00 / 0.85 | 1.24 / 0.95 | 1.35 / 0.78 |
+    | rec Q NEITHER, minimal overlap | 0 / 0 | 1.31 / 1.11 | 0.76 / 0.58 | 0.57 / 0.33 |
+    | rec Q NEITHER, straddles | 0 / 0 | 1.46 / 1.23 | 1.47 / 1.12 | 1.72 / 1.00 |
+    | C-stbl-c-bc (2.3e-3) | 0.83 / 1.22 | 0.49 / 0.42 | 1.27 / 0.97 | 1.34 / 0.78 |
+    | RA F5 (7.0e-3) | 0.93 / 1.37 | 1.74 / 1.47 | 1.04 / 0.79 | 1.03 / 0.60 |
+    | RA F6 | 0.77 / 1.14 | 1.09 / 0.92 | 0.99 / 0.76 | 1.02 / 0.59 |
+    | C-rec-9 | 1.11 / 1.63 | 1.08 / 0.91 | 1.06 / 0.81 | 1.08 / 0.63 |
+    Q3 situation 14 / 3 / 14 / 10 runs (rf 5 / 6 / 7 / 9; 0 at rf 3), RA F8 3 / 0 / 5 / 3, C-rr-4a 6 / 0 / 0 / 4:
+    too few to rank. **By electorate** (`m1-grpe.txt`, within P or N, per run): in P the smallest electorate is the
+    worst: rf 5 full vs 4: C-rec-8c 1.35x (4.46 vs 3.30e-3, intervals apart), RA F5 1.27x; rf 9 e9 vs e6: C-rec-8c
+    1.24x, RA F5 1.41x, C-stbl-c-bc 1.31x; rf 7 flat (e5 ~ e6 ~ e7). In N the reduced electorate (rf - 1) equals or
+    beats the full one (rf 7 e6 vs e7: C-stbl-c-bc 1.27x, RA F5 1.37x). Excess among reduced sizes: flat.
+    **By coordinators among the shard's replicas** (`m1-rfc.txt`): the panel lives in runs with two coordinators
+    among the replicas (c2: 23-27% of runs; C-rec-8c 5.7e-3 per run vs 1.4e-3 at c1, NEITHER only there).
+  - **Answer to the user's (b): at the benchmarks' workload (-ops 1-2) C-rec-8c and the other rare rows do not need
+    more replicas.** R38's "no quorum with neither coordinator" was at the default 4-15 operations; with at most two
+    transactions, a rf 5 shard always has a quorum avoiding both coordinators (5 - 2 = 3). Per run, larger rf raises
+    the NEITHER quorums (+24 | +35%), the straddling ones and C-stbl-c-bc (+27 | +34%), but lowers C-rec-8c (-14 |
+    -23%) and minimal-overlap NEITHER quorums (-24 | -43%); per CPU-h rf 5 is best or tied on every row except
+    C-stbl-c-bc (rf 7 0.97x) and straddles. rf 3 and rf 6 are *not* poorer here: rf 3 has no NEITHER quorums (as
+    expected) but the best per-CPU-h C-rec-8c, C-stbl-c-bc, RA F5 and C-rec-9; rf 6 has the most C-rec-8c,
+    minimal-overlap and RA F5 per run, but half the C-stbl-c-bc. **Descriptive check at -ops 2-4** (`o1-rf.txt`, rf
+    5 / 7 / 9, 42k runs each): the same ordering (per CPU-h C-rec-8c 1 / 0.61 / 0.44, minimal 1 / 0.64 / 0.36;
+    per run NEITHER 1 / 1.23 / 1.31, C-stbl-c-bc 1 / 1.24 / 1.13), and at rf 5 NEITHER quorums still form at 3-4
+    coordinators (0.60 | 0.68 per run: NEITHER excludes the pair's two coordinators only). Side observation (not
+    topology): -ops 2-4 gives more of every panel row per CPU-h than -ops 1-2 at rf 5 (C-rec-8c 11.0k vs 6.9k per
+    CPU-h, RA F5 ~2.4x, minimal-overlap ~2.9x); the workload is a bigger lever than the topology.
+  - **(2) Proposal** (the user's preference for 7 and 9, rf 5 kept, rf 3 and 6 low; the costs are measured, not
+    hidden): benchmarks' shared options `-rf 3,5,5,5,5,5,5,6,7,7,7,7,7,7,7,7,9,9,9,9 -electorates 0.5` (rf 3 0.05,
+    5 0.30, 6 0.05, 7 0.40, 9 0.20) and `electorateExcessWeights` 1/1/2 (reduced electorates biased to the larger
+    sizes; at rf 5 it changes nothing, only the chance does). CPU per run 1.17x (predicted) | 1.165x (screened);
+    per CPU-h the panel rows fall to 0.71-1.0x. A cheaper variant, U2 (3 0.05, 5 0.40, 6 0.05, 7 0.35, 9 0.15;
+    `-rf 3,5x8,6,7x7,9x3`): 1.12x CPU, per CPU-h 0.77-0.99x (predicted from (1), not screened).
   - **Screen marks, fixed before running** (`screen.sh`: cur = `-rf 5,5,5,7 -electorates 0.7` (excess 1/1/1) vs prop
-    = `-rf 3,5x6,6,7x8,9x4 -electorates 0.5`, electorateExcessWeights=1/1/2; 600 s per arm, same seeds). Predictions
-    from the rf mixture of (1) with electorates as measured: CPU per run 1.17x; per run C-rec-8c 0.93, rec Q NEITHER
-    1.05, minimal overlap 0.83, C-stbl-c-bc 1.07, RA F5 1.04, RA F6 1.00.
-    S1: CPU per run prop/cur in [1.10, 1.30]. S2: every control run passes in both arms (rf 3 and 6 included).
-    S3: the per-run ratios of those six rows within +-0.12 of the predictions (else the electorate change has an
-    effect of its own, reported as such). S4: no panel row per CPU-h below 0.65x cur with 95% intervals apart.
+    = the proposal; 600 s per arm, same seeds). Predictions from the rf mixture of (1) with electorates as measured:
+    CPU per run 1.17x; per run C-rec-8c 0.93, rec Q NEITHER 1.05, minimal overlap 0.83, C-stbl-c-bc 1.07, RA F5
+    1.04, RA F6 1.00. S1: CPU per run prop/cur in [1.10, 1.30]. S2: every control run passes in both arms (rf 3 and
+    6 included). S3: the per-run ratios of those six rows within +-0.12 of the predictions (else the electorate
+    change has an effect of its own, reported as such). S4: no panel row per CPU-h below 0.65x cur with 95%
+    intervals apart.
+  - **Screen results** (`s1-cmp.txt`, 377,295 runs per arm; realised rf shares 0.046 / 0.276 / 0.046 / 0.368 /
+    0.183, reduced electorates 0.42 vs 0.46 of shards): **S1 passes** (1.165x); **S2 passes** (all passed); **S3
+    passes**: per run C-rec-8c 0.98, NEITHER 1.05*, minimal 0.82*, C-stbl-c-bc 1.06, RA F5 1.05, RA F6 1.02 (all
+    within 0.05 of the predictions: the electorate change has no measurable effect of its own); **S4 passes**: per
+    CPU-h C-rec-8c 0.84*, NEITHER 0.90*, minimal 0.71*, straddles 1.01, C-stbl-c 0.89*, C-stbl-c-bc 0.91, RA F2
+    0.89*, F5 0.90*, F6 0.87*, C-rec-9 0.92. Flagged (intervals overlap, below 0.65x): Q3 situation 12 vs 5 runs
+    (0.36x per CPU-h), C-rr-4a 5 vs 1; RA F8 1 vs 5.
+  - **How it enters the re-baselining** (Design, generation-6 plan, item 1b): the benchmarks' Options line (the N
+    line) and RarePanel's defaults change to the proposal's `-rf`/`-electorates`; electorateExcessWeights 1/1/2
+    becomes a generation-6 default; the tests' scenario strings and ScenarioOptions' NARROW_RFS stay (Scenario
+    Fingerprint unchanged); the generation-6 KnownDetections search, the held-out re-establishment and the
+    post-merge measurement use the new N line, so the new baseline's detection rates include the topology change
+    (not separable from the rest of generation 6 afterwards; if the coordinator wants it separable, queue 53's
+    successor can run S4bO at both N lines: ~0.3 CPU-h of controls plus the hard set twice).
+  - **recSameNodeChance (the user's (a)):** the generation-6 plan now has about 0.1, drawn per run uniformly over
+    [0, 0.2] (a per-run draw recorded in the schedule's text, not Meta: Meta's scopes are [0.25, 1] and metaChance
+    is 0 by default).
+  - **Sighting (2026-12-01):** a grep of FaultBench for `privilegedSingleKey` printed configuration lines with their
+    `Fault.` enum names (my filter matched `faults\.`, not `Fault\.`), among them the switch name of the UNSEEN
+    configuration that PLAN.md already lists by name. No description, site or `activatedIf` branch. Also
+    read a control's description naming a known UNSEEN configuration ("as recover-await-unstable-dep"). Nothing in
+    this work uses either. Filter `Fault\.` from now on.
+  - **Checkpoint R48.** Commits `bd0bc51d` (RarePanel; measurement only, Fingerprints not affected) and the notes.
+    No requests (the separable measurement above is optional). Next: as the coordinator directs (the
+    re-baselining after queue 52; or a workload screen, -ops 1-2 vs wider, if the coordinator wants it).
 
 - **2026-12-01 (16:40 task: later recoveries at the previous recoverer's node; design note for planned tail actions;
   checkpoint R47).** Bench `bench/A-r47/` (`screen.sh`: Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1
@@ -2158,7 +2233,15 @@ model (Design above), crashes per transaction with the triangular law, G6 in eve
 neitherHeadChances 0.2/0.5, neitherQuorum, seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25) plus late
 SEQUENCE (the only model), TOTAL fates (the only rule), idle JUMP, crashModel RUN with crashLaw TRIANGULAR (0.9 /
 0.25, 0.3 / 0.02), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
-C-rec-8c), recSameNodeChance 1 (R47), restSupersededDrop as the fate value of step 0 (or 0). Every other default unchanged.
+C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (the user's decision, 2026-12-01 21:15:
+low but non-zero, recoveries from a different witness generally preferred; a per-run draw kept in the schedule's
+text; R47 measured 0.5 and 1), electorateExcessWeights 1/1/2 (R48), restSupersededDrop as the fate value of step 0
+(or 0). Every other default unchanged.
+
+**1b. Topology (R48; the benchmarks' N line):** the shared options `-rf 3,5,5,5,5,5,5,6,7,7,7,7,7,7,7,7,9,9,9,9
+-electorates 0.5` replace `-rf 5,5,5,7 -electorates 0.7` in the coordinator's benchmark commands and RarePanel's
+defaults (1.17x CPU per run; panel rows 0.71-1.0x per CPU-h; screened). Tests' scenario strings and NARROW_RFS
+unchanged.
 
 **2. Retirements (code removed; the option names, text lines and tokens rejected with `RETIRED6`: "retired in Track
 A's generation-6 re-baselining; replay at directed-burntest <last generation-5 commit>"):**
