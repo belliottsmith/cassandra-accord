@@ -29,10 +29,8 @@ import accord.primitives.TxnId;
 import accord.primitives.Unseekable;
 import accord.primitives.Unseekables;
 import accord.utils.Invariants;
-
 import accord.utils.ReducingRangeMap;
 
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Timestamp.Flag.HLC_BOUND;
 
 public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
@@ -62,9 +60,18 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
             return "{any=" + any + ",hlcBound=" + hlcBound + ",appliedAtQuorum=" + appliedAtQuorum + '}';
         }
 
-        DecidedRX withoutAppliedAtQuorum()
+        /**
+         * This value if we may use it to filter the dependencies of {@code txnId}, i.e. no later sync point is decided;
+         * otherwise null. {@link #appliedAtQuorum} is a fact about the shard, so may be consulted either way.
+         */
+        public @Nullable DecidedRX forDeps(TxnId txnId)
         {
-            return appliedAtQuorum.equals(TxnId.NONE) ? this : new DecidedRX(any, hlcBound, TxnId.NONE);
+            return any.compareTo(txnId) < 0 ? this : null;
+        }
+
+        public boolean isQuorumApplied(TxnId txnId)
+        {
+            return txnId.compareTo(appliedAtQuorum) <= 0;
         }
 
         public boolean includeDecided(TxnId txnId)
@@ -92,8 +99,8 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         DecidedRX min(DecidedRX that)
         {
             TxnId any = TxnId.min(this.any, that.any);
-            TxnId hlcBound = TxnId.mergeMin(this.hlcBound, that.hlcBound, TxnId::fromValues);
-            TxnId appliedAtQuorum = TxnId.mergeMin(this.appliedAtQuorum, that.appliedAtQuorum, TxnId::fromValues);
+            TxnId hlcBound = TxnId.min(this.hlcBound, that.hlcBound);
+            TxnId appliedAtQuorum = TxnId.min(this.appliedAtQuorum, that.appliedAtQuorum);
             return selectOrCreate(any, hlcBound, appliedAtQuorum, this, that);
         }
 
@@ -136,7 +143,7 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
 
         public boolean equals(DecidedRX that)
         {
-            return this.any.equals(that.any) && this.hlcBound.equals(that.hlcBound);
+            return this.any.equals(that.any) && this.hlcBound.equals(that.hlcBound) && this.appliedAtQuorum.equals(that.appliedAtQuorum);
         }
 
         @Override
@@ -194,9 +201,7 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         Invariants.require(txnId.isSyncPoint());
         if (keyOrRange.domain() == Domain.Key)
         {
-            DecidedRX decidedRx = get((RoutingKey) keyOrRange);
-            if (decidedRx.any.compareTo(txnId) < 0)
-                return decidedRx;
+            return get((RoutingKey) keyOrRange).forDeps(txnId);
         }
         else
         {
@@ -237,18 +242,6 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         return merge(this, create(keysOrRanges, update, Builder::new), DecidedRX::max, Builder::new);
     }
 
-    private static @Nullable DecidedRX appliedAtQuorum(@Nullable RedundantBefore.Bounds bounds)
-    {
-        if (bounds == null)
-            return null;
-        TxnId appliedAtQuorum = bounds.maxBound(QUORUM_APPLIED);
-        // for a transaction after we ceased to own the range RedundantBefore reports WAS_OWNED, which implies
-        // QUORUM_APPLIED only once the range is retired (WAS_OWNED_RETIRED)
-        if (bounds.endEpoch < Long.MAX_VALUE && appliedAtQuorum.epoch() >= bounds.endEpoch)
-            appliedAtQuorum = bounds.isRetired() ? TxnId.MAX : TxnId.maxForEpoch(bounds.endEpoch - 1);
-        return appliedAtQuorum.equals(TxnId.NONE) ? null : new DecidedRX(TxnId.NONE, TxnId.NONE, appliedAtQuorum);
-    }
-
     static class Builder extends AbstractBoundariesBuilder<RoutingKey, DecidedRX, MaxDecidedRX>
     {
         protected Builder(int capacity)
@@ -265,5 +258,4 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
             return new MaxDecidedRX(starts.toArray(new RoutingKey[0]), values.toArray(new DecidedRX[0]));
         }
     }
-
 }

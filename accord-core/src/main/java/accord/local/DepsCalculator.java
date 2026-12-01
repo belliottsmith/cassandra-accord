@@ -56,7 +56,6 @@ import static accord.local.DepsCalculator.Initialised.DONE;
 import static accord.local.DepsCalculator.Initialised.INCOMPLETE;
 import static accord.local.DepsCalculator.Initialised.REJECTED;
 import static accord.local.LoadKeys.INCR;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Txn.Kind.EphemeralRead;
 import static accord.primitives.Txn.Kind.ExclusiveSyncPoint;
 import static accord.utils.Invariants.illegalState;
@@ -66,18 +65,17 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
     public static class MinDependencyCalculator
     {
         final MaxDecidedRX maxDecidedRX;
-        final RedundantBefore redundantBefore;
         final DecidedRX minDecidedRx;
         final TxnId txnId;
         Unseekable prevKeyOrRange;
+        // null if a later sync point is decided, so that we may not filter by it
         DecidedRX prevDecidedRx;
-        RoutingKey prevBoundsKey;
-        RedundantBefore.Bounds prevBounds;
+        // prevKeyOrRange's value regardless of later sync points, for appliedAtQuorum; for a range computed only if needed
+        DecidedRX prevAppliedRx;
 
-        MinDependencyCalculator(MaxDecidedRX maxDecidedRX, RedundantBefore redundantBefore, Unseekables<?> keysOrRanges, TxnId txnId)
+        MinDependencyCalculator(MaxDecidedRX maxDecidedRX, Unseekables<?> keysOrRanges, TxnId txnId)
         {
             this.maxDecidedRX = maxDecidedRX;
-            this.redundantBefore = redundantBefore;
             this.minDecidedRx = maxDecidedRX.forDeps(keysOrRanges, txnId);
             this.txnId = txnId;
         }
@@ -107,27 +105,38 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
             if (minDecidedRx != null && minDecidedRx.excludeDecided(depId))
                 return true;
 
-            if (!keyOrRange.equals(prevKeyOrRange))
-            {
-                prevKeyOrRange = keyOrRange;
-                prevDecidedRx = maxDecidedRX.forDeps(keyOrRange, txnId);
-            }
-
+            select(keyOrRange);
             return prevDecidedRx != null && prevDecidedRx.excludeDecided(depId);
         }
 
         private boolean isQuorumApplied(Unseekable keyOrRange, TxnId depId)
         {
-            if (keyOrRange.domain() == Domain.Range)
-                return redundantBefore.status(depId, null, Ranges.of((Range) keyOrRange)).all(QUORUM_APPLIED);
+            if (minDecidedRx != null && minDecidedRx.isQuorumApplied(depId))
+                return true;
 
-            RoutingKey key = (RoutingKey) keyOrRange;
-            if (!key.equals(prevBoundsKey))
+            select(keyOrRange);
+            if (prevAppliedRx == null)
+                prevAppliedRx = maxDecidedRX.min(Ranges.of((Range) keyOrRange));
+            return prevAppliedRx.isQuorumApplied(depId);
+        }
+
+        private void select(Unseekable keyOrRange)
+        {
+            if (keyOrRange.equals(prevKeyOrRange))
+                return;
+
+            prevKeyOrRange = keyOrRange;
+            if (keyOrRange.domain() == Domain.Key)
             {
-                prevBoundsKey = key;
-                prevBounds = redundantBefore.get(key);
+                prevAppliedRx = maxDecidedRX.get((RoutingKey) keyOrRange);
+                prevDecidedRx = prevAppliedRx.forDeps(txnId);
             }
-            return prevBounds != null && prevBounds.get(depId, null).all(QUORUM_APPLIED);
+            else
+            {
+                prevDecidedRx = maxDecidedRX.forDeps(keyOrRange, txnId);
+                // if non-null this is the minimum over the range
+                prevAppliedRx = prevDecidedRx;
+            }
         }
     }
 
@@ -374,7 +383,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
 
         // the main difference between RX and RV is whether we apply this filtering
         if (txnId.is(ExclusiveSyncPoint))
-            minDepCalc = new MinDependencyCalculator(safeStore.maxDecidedRX(), safeStore.redundantBefore(), touches, txnId);
+            minDepCalc = new MinDependencyCalculator(safeStore.maxDecidedRX(), touches, txnId);
 
         safeStore.visit(touches, executeAt, txnId.witnesses(), this, executeAt == txnId ? null : txnId, minDepCalc);
         if (safeStore.context().keys().containsAll(touches))

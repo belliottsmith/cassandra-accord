@@ -877,6 +877,7 @@ public abstract class CommandStore implements AbstractAsyncExecutor, ExclusiveAs
         TxnId locallyRedundantBefore = safeStore.redundantBefore().min(slicedRanges, Bounds::maxLocallyAppliedBefore);
         RedundantBefore addNow = RedundantBefore.create(slicedRanges, globalSyncId, status);
         safeStore.upsertRedundantBefore(addNow);
+        unsafeSetMaxDecidedRX(unsafeGetMaxDecidedRX().withAppliedAtQuorum(slicedRanges, globalSyncId));
 
         if (status != SHARD_APPLIED_ONLY)
             return;

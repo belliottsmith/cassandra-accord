@@ -56,7 +56,6 @@ import static accord.local.CommandSummaries.SummaryStatus.NOTACCEPTED;
 import static accord.local.CommandSummaries.SummaryStatus.PREACCEPTED;
 import static accord.local.FindKeys.DECLARED;
 import static accord.local.MaxDecidedRX.forDeps;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Known.KnownDeps.NoDeps;
 import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.SaveStatus.PreAcceptedPrivCoord;
@@ -333,18 +332,23 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return true;
 
+            // Skip the key only if every transaction of the key is decided by an earlier sync point and applied at a
+            // quorum: skipping the key omits them all from our dependencies, which may otherwise mislead their recovery
+            // (see DepsCalculator.MinDependencyCalculator.include), and we cannot see their durability here.
             // TODO (expected): can we improve our inferences to avoid looping?
-            if (decidedRx == null || !decidedRx.excludeDecided(last))
-            {
-                DecidedRX decidedRx = maxDecidedRX.forDeps(key, primaryTxnId);
-                if (decidedRx == null || decidedRx.includeDecided(last))
-                    return true;
-            }
+            boolean decided = decidedRx != null && decidedRx.excludeDecided(last);
+            if (decided && decidedRx.isQuorumApplied(last))
+                return false;
 
-            // Every transaction of the key is decided by an earlier sync point, but skipping the key omits them all
-            // from our dependencies, which may mislead their recovery (see DepsCalculator.MinDependencyCalculator.include).
-            // We cannot see their durability here, so skip only if a quorum has applied them all.
-            return !redundantBefore.status(last, null, key).all(QUORUM_APPLIED);
+            DecidedRX forKey = maxDecidedRX.get(key);
+            if (!forKey.isQuorumApplied(last))
+                return true;
+
+            if (decided)
+                return false;
+
+            DecidedRX decidedForKey = forKey.forDeps(primaryTxnId);
+            return decidedForKey == null || decidedForKey.includeDecided(last);
         }
 
         /**
@@ -361,11 +365,9 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return true;
 
+            // if non-null, this is the minimum over the range
             DecidedRX decidedRx = maxDecidedRX.forDeps(range, primaryTxnId);
-            if (decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0)
-                return true;
-
-            return !redundantBefore.status(maxLast, null, Ranges.of(range)).all(QUORUM_APPLIED);
+            return decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0 || !decidedRx.isQuorumApplied(maxLast);
         }
 
         public boolean shouldRecordFutureRx(TxnId txnId, SummaryStatus status)

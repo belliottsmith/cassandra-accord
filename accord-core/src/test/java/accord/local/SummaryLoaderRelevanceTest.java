@@ -69,8 +69,8 @@ public class SummaryLoaderRelevanceTest
 
     private static MaxDecidedRX maxDecidedRX(Ranges decided, TxnId decidedBy, Ranges quorumApplied, TxnId appliedBy)
     {
-        return MaxDecidedRX.EMPTY.update(decided, decidedBy)
-                                 .withAppliedAtQuorum(RedundantBefore.create(quorumApplied, appliedBy.addFlag(SHARD_BOUND), SomeStatus.QUORUM_APPLIED_ONLY));
+        return MaxDecidedRX.EMPTY.withDecided(decided, decidedBy)
+                                 .withAppliedAtQuorum(quorumApplied, appliedBy.addFlag(SHARD_BOUND));
     }
 
     private static Relevance relevance(SummaryLoader loader, TxnId txnId, Durability durability, Ranges participants)
@@ -90,7 +90,7 @@ public class SummaryLoaderRelevanceTest
     @Test
     public void notQuorumApplied()
     {
-        MaxDecidedRX mdx = MaxDecidedRX.EMPTY.update(ALL, EARLIER_RX);
+        MaxDecidedRX mdx = MaxDecidedRX.EMPTY.withDecided(ALL, EARLIER_RX);
         SummaryLoader loader = loader(mdx, RX, ALL);
         Assertions.assertThat(relevance(loader, WRITE, Durability.NotDurable, ALL)).isEqualTo(ACTIVE);
         Assertions.assertThat(relevance(loader, WRITE, Durability.DurablyCommitted, ALL)).isEqualTo(IRRELEVANT);
@@ -110,7 +110,7 @@ public class SummaryLoaderRelevanceTest
     @Test
     public void laterSyncPointDecided()
     {
-        MaxDecidedRX mdx = maxDecidedRX(ALL, EARLIER_RX, ALL, EARLIER_RX).update(Ranges.of(range(40, 60)), LATER_RX);
+        MaxDecidedRX mdx = maxDecidedRX(ALL, EARLIER_RX, ALL, EARLIER_RX).withDecided(Ranges.of(range(40, 60)), LATER_RX);
         SummaryLoader loader = loader(mdx, RX, ALL);
         Assertions.assertThat(relevance(loader, WRITE, Durability.NotDurable, ALL)).isEqualTo(ACTIVE);
         Assertions.assertThat(relevance(loader, WRITE, Durability.NotDurable, Ranges.of(range(0, 40)))).isEqualTo(IRRELEVANT);
@@ -162,10 +162,15 @@ public class SummaryLoaderRelevanceTest
         for (int i = 0 ; i < updates ; ++i)
         {
             // sync points both before and after RX
-            if (rs.nextBoolean()) mdx = mdx.update(Ranges.of(randomRange(rs)), randomRx(rs, 200));
-            else redundantBefore = RedundantBefore.merge(redundantBefore, RedundantBefore.create(Ranges.of(randomRange(rs)), randomRx(rs, 100).addFlag(SHARD_BOUND), SomeStatus.QUORUM_APPLIED_ONLY));
+            if (rs.nextBoolean()) mdx = mdx.withDecided(Ranges.of(randomRange(rs)), randomRx(rs, 200));
+            else
+            {
+                Ranges ranges = Ranges.of(randomRange(rs));
+                TxnId rx = randomRx(rs, 100).addFlag(SHARD_BOUND);
+                mdx = mdx.withAppliedAtQuorum(ranges, rx);
+                redundantBefore = RedundantBefore.merge(redundantBefore, RedundantBefore.create(ranges, rx, SomeStatus.QUORUM_APPLIED_ONLY));
+            }
         }
-        mdx = mdx.withAppliedAtQuorum(redundantBefore);
 
         Ranges searchFor = randomRanges(rs);
         SummaryLoader loader = loader(mdx, RX, searchFor);
