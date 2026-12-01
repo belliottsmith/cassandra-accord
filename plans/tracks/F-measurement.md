@@ -1694,6 +1694,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   implementation only; a coverage rate, not a detection.) **Queue 53** (after 52): powered @unseen, 16 trials x 600s per
   config at seed 91, arms P and S4bO at 883c767a (group scores only); the candidate arm to follow.
 
+- **21:15, the user on topology:** C-rec-8c may need more replicas; explore more rf-7 and rf-9 topologies and bias
+  against small electorates (enough non-witnesses). Today: -rf 5,5,5,7 (no rf 9), -electorates 0.7 with excess weights
+  1/1/1. A fresh: rare-situation rates by rf and electorate excess at -ops 1-2 (incl. rf 9 support, CPU per run), then a
+  proposed topology distribution for the re-baselining (it changes the benchmarks' N line); recSameNodeChance ~0.1
+  (meta [0, 0.2]) into the plan.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
