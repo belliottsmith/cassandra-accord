@@ -118,6 +118,10 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         final Set<Flow> partsFlows = Collections.newSetFromMap(new IdentityHashMap<>());
         final boolean[] begun;
         boolean crashed;
+        /** (measurement) for an unplanned Home flow, the origin of the Home run it came from */
+        String homeOrigin;
+        /** (measurement) whether the crash fired as a dead crash (its slot never sent) */
+        boolean crashDead;
         long crashedAt = Long.MAX_VALUE;
         /** the highest slot begun, or -1 */
         int maxBegun = -1;
@@ -407,6 +411,23 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         if (sources != null)
             sources.counts().forEach((k, v) -> stats.merge(k, v, Integer::sum));
         int skipped = 0, total = 0, passed = 0;
+        {
+            // (measurement: the unplanned Home flows that went on to recover, by the origin of their Home run)
+            for (SFlow flow : unplannedFlows)
+            {
+                if (flow.homeOrigin == null) continue;
+                boolean recovered = false;
+                for (Round r : parts.rounds)
+                    if (flow.partsFlows.contains(r.flow) && r.kind.startsWith("BEGIN_RECOVER")) { recovered = true; break; }
+                if (recovered) stats.merge("unplanned HOME recovered from " + flow.homeOrigin, 1, Integer::sum);
+            }
+        }
+        {
+            // (measurement: the run's crashed flows, as a distribution)
+            int crashedFlows = 0;
+            for (SFlow flow : flows) if (flow.crashed) ++crashedFlows;
+            stats.merge("crashes in run " + (crashedFlows >= 8 ? "8+" : Integer.toString(crashedFlows)), 1, Integer::sum);
+        }
         for (SFlow flow : flows)
         {
             for (int i = 0 ; i < flow.begun.length ; ++i)
@@ -422,6 +443,13 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
             if (flow.genes.crashAfter >= 0 && !flow.crashed) stats.merge("dead crash", 1, Integer::sum);
             if (flow.genes.type == FlowType.WAITING && !flow.start.done) stats.merge("fetch planned not started", 1, Integer::sum);
             if (flow.crashed) stats.merge("crashed flows", 1, Integer::sum);
+            if (flow.genes.crashAfter >= 0)
+            {
+                // (measurement: crashes by where the generator drew them, and how they fired)
+                String of = flow.genes.type + (flow.unplanned ? " unplanned" : flow.genes.type == FlowType.REC ? Integer.toString(flow.genes.index) : "");
+                String how = !flow.crashed ? "not fired" : flow.crashDead ? "dead" : "at its slot";
+                stats.merge("crash origin " + flow.genes.crashSource + " " + of + ": " + how, 1, Integer::sum);
+            }
             if (flow.genes.type == FlowType.REC && !flow.start.done && flow.startAttempts == 0) stats.merge("recoveries not begun", 1, Integer::sum);
             if (flow.invalidateShard != null) stats.merge("invalidate shard " + flow.invalidateShard, 1, Integer::sum);
             if (flow.genes.type == FlowType.REC && flow.startRelation != null)
@@ -541,11 +569,31 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         unplannedFlows.add(unplanned);
         byPartsFlow.put(flow, unplanned);
         counts.merge("unplanned flow " + flow.kind, 1, Integer::sum);
+        if (flow.kind == Flow.Kind.HOME)
+        {
+            unplanned.homeOrigin = homeOrigin.getOrDefault(flow.node + ":" + op, "other");
+            counts.merge("unplanned flow HOME from " + unplanned.homeOrigin, 1, Integer::sum);
+        }
         return unplanned;
     }
 
     /** per key of progress log entries (see {@link #progressLogPart}), its scheduled run not yet taken, and the number taken */
     final Map<String, Step> progressLogParts = new HashMap<>();
+
+    /**
+     * under homeRuns=GENES (R-tail.md P2): per planned transaction, {next scheduled Home run's slot on {@code
+     * homeClock}, or -1 if not drawn, or Long.MAX_VALUE once its scheduled runs ended; the number planned so far}
+     */
+    final Map<Integer, long[]> homeGenes = new HashMap<>();
+    /** (measurement) the origin of the latest Home run at a node of a transaction ("node:op"): scheduled or tail */
+    final Map<String, String> homeOrigin = new HashMap<>();
+
+    /** @return whether op's scheduled Home runs are pending (drawn and not ended; homeRuns=GENES) */
+    boolean homePending(int op)
+    {
+        long[] g = homeGenes.get(op);
+        return g != null && g[0] != Long.MAX_VALUE;
+    }
 
     /** unplanned flows' indices (so that their labels are not those of planned flows) */
     static final int UNPLANNED_INDEX = 100;

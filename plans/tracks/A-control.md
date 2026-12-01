@@ -4,6 +4,78 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-11-30 (22:05 task: the user's decisions on crashes, R-tail.md P2 and P5; in progress, checkpoint R42).**
+  Bench `bench/A-crash/` (`screen.sh inv|panel`, classes copied to /tmp/A-r42; `/tmp/A-probe/Probe.java`: generator
+  only, crash genes per run by source).
+  - **Crash breakdown first (S4bO keys 1, 600 runs, this code; counts `crash origin <source> <flow>: <how>`).**
+    Crashed flows 7.40 per run (~9.9 planned transactions per run at control; 6.49 coordinators start): original
+    coordinators 6.41 (**4.73 from coordinatorCrashChance 0.5 per transaction, 1.74 from interleaveRecoveries
+    drawing the crash again** for a transaction without a planned recovery, crossRecoveryChance 1: effective 0.675 per
+    transaction); first recoveries (firstRecoveryCrashChance 0.75 when a second is planned) 0.99. Of all, 3.49 per
+    run fire as dead crashes (slot never sent). **Unplanned flows draw no crash genes (0)**; node-down crashes are a
+    subset (crashNodeChance 0.1: 0.59 COORD, 0.11 REC per run take the node down), not a source.
+  - **Built (`388e413c`, all off by default; Scenario, schedule, known-schedule identical; features ff84d9c8bae89f58;
+    FeatureCoverageTest and ExplainerSyncTest pass):**
+    - `crashModel=RUN` (generation only): per run lambda_c ~ U[0, 2 coordCrashesPerRun=2], each transaction's
+      coordinator crashes at min(0.75, lambda_c/n), drawn once (no re-draw in interleaveRecoveries); lambda_r ~ U[0, 2
+      recoveryCrashesPerRun=0.4], decay d ~ U[0, 2 recoveryCrashDecay=0.4]: recovery k (any planned, the last
+      included; also the one interleaveRecoveries adds) at min(0.75, lambda_r/n) d^(k-1). Generator probe: n=10 2.0
+      coordinator + 0.41 recovery crash genes per run; n=2 1.2 + 0.43. Inventory (S4bO k1 600 runs): **crashed flows
+      7.40 -> 2.43 per run** (COORD 2.05, REC 0.39; 0 crashes in 16.5% of runs, 5+ in 13%). Tail Home runs barely
+      move (17.3 -> 17.0 per run): they are driven by decisions not reaching home replicas, not only by crashes.
+    - `homeRuns=GENES` (P2): see the glossary (tail). First look (300 runs k1, before homeRunChance 0.6 -> 0.8 and
+      max 3 -> 6): 11.2 scheduled Home runs per run, tail Home runs 17.3 -> 13.3, more Home runs in total.
+    - `seqFate=TOTAL` (P5): the user's 'total fate' is mostly today's SEQUENCE already (cuts at slots, then the
+      rest's per-round/per-shard fate DELIVER/DROP/FAIL at its own slot, DROP registering its timeout); what is not
+      planned at the round's open is the liveness rules bringing segments forward. Under TOTAL the anchor, waiter and
+      callback rules skip messages a sequence holds; kept: the earliest-due firing at quiescence (a clock jump, no
+      need-driven choice), the drain after the work, restSupersededDrop (a drop), seqOlderFirst (order at the
+      recipient; open question). Pair with seqClock=TAIL for slots past the run's events.
+  - **Screen R42, marks fixed before running** (Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and
+    2; arms on S4bO: K +crashModel=RUN, H +homeRuns=GENES, T +seqClock=TAIL,seqFate=TOTAL, C +seqClock=TAIL (to
+    isolate TOTAL), KHT all; RarePanel @control 1200 s per arm K, H, T, KHT vs r40's S4bO). R's census patch not
+    used: this code's own counts measure tail Home runs and recoveries by origin in every arm.
+    - K1 (K, KHT): crashed flows per run <= 3.0 at k1 and k2; original coordinators' <= 2.5; recoveries' <= 0.6;
+      runs without a crash >= 10%.
+    - K2 (K): tail-started recoveries (unplanned HOME flows that send BeginRecovery, Home run from the tail) <=
+      0.9x S4bO (the user's expectation; a failure is a finding).
+    - H1 (H, KHT): scheduled Home runs >= 50% of all Home runs; tail Home runs <= 0.6x S4bO; tail-started
+      recoveries <= 0.6x S4bO; scheduled runs at X's coordinator <= 15% of scheduled; protocol-share tail runs > 0;
+      total Home runs <= 1.5x S4bO.
+    - T1 (T vs C): early releases of sequence-held messages (seq early anchor|waiter|callback) 0; segment firings
+      at the drain <= 1.1x C; tail share reported.
+    - Guards (every arm vs S4bO): every control run passes; runs/s >= -10%; decisions <= +10% (H, KHT +15%); Q6 per
+      run >= -10%; both orders >= -5 points; rec Q NEITHER per run >= 0.9x (K, KHT: >= 0.7x, crashes cut 3x).
+    - RarePanel: no rate among rec Q NEITHER, NEITHER at minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6,
+      C-rec-8c below 0.85x S4bO with non-overlapping 95% intervals (K, KHT: below 0.7x; fewer crashes lower
+      crash-driven rates by design, reported).
+  - **Screen R42 results, Inventory + QuorumAudit** (`r42.py S4bO K H Hb T C KHT KHTb`, per run k1 | k2; Hb, KHTb =
+    after `fc71022f`'s void fallback; H, KHT before it, where 10.6 genes per run were not taken because at 1 key
+    nearly every Home holder coordinates a key-sharing transaction). Every control run passed in every arm.
+    - **K1 passes:** crashed flows 7.42 | 7.41 -> 2.38 | 2.37 (COORD 6.36 -> 1.99, REC 1.06 -> 0.39), 16.9% of runs
+      without a crash. Guards pass: decisions +5 | +3%, Q6 1.37 | 1.32 vs 1.36 | 1.34, both orders -1.3 | -0.7
+      points, rec Q NEITHER 0.95 | 0.91x, runs/s unchanged. Planned recovery starts 0.97 -> 0.36 per run.
+    - **K2 fails: tail-started recoveries do not fall** (8.24 | 9.34 -> 8.61 | 9.35, 1.05 | 1.00x), nor tail Home
+      runs (16.3 | 17.4 -> 16.8 | 17.3). The tail's recoveries are driven by decisions that never reach home replicas
+      (S4bO's fates lose 55% of late parts), not by crashes: with crashes cut 3x they stay.
+    - **H1 (Hb):** scheduled Home runs 26.8 | 26.7 vs tail 11.2 | 11.8 (70%, pass); scheduled at X's coordinator
+      13.7 | 15.6% (k1 pass, k2 fails narrowly; void fallbacks); protocol-share tail runs 0.006 per run (> 0, pass,
+      but tiny: the tail rarely picks Home while others are present); **tail Home runs 0.69 | 0.68x and tail
+      recoveries 0.69 | 0.66x (fail, mark 0.6x); total Home runs 38.0 vs 16.3 (2.3x, fail, mark 1.5x)**; recoveries
+      from Home runs in all 12.5 vs 8.2 per run. Guards: decisions +8 | +4% (pass), **runs/s -13 | -12% (fail)**, Q6
+      1.46 | 1.37 (+7 | +2%), both orders -2.2 | -1.9 points (pass), rec Q NEITHER 1.10 | 1.02x. Reading: scheduled
+      Home runs add to the tail's rather than replace them (the tail still runs entries of transactions whose chains
+      ended, mean 3.4 planned runs, and entries keep reappearing while a decision has not reached a home replica).
+    - **T1 (T vs C):** sequence-held early releases 0 (pass, by construction; C 53.8 per run); tail share 0 (C
+      19.0%); **drain firings 13.7 | 13.2 vs C 7.3 | 7.5 (1.87x, fail)**: with nothing pulled forward, more
+      segments are still due when the work completes; they are delivered after it (the plan's late arrivals).
+      Gains: decisions -9 | -10%, runs/s +5 | +7%, **both orders 56.6 | 57.9 vs 52.0 | 53.5 (+4.6 | +4.4 points)**;
+      Q6 1.37 | 1.33 (pass); rec Q NEITHER 0.91 | 0.89x (k2 fails the 0.9x guard narrowly); tail recoveries 0.92x.
+    - **KHTb (combined):** crashes 2.38; tail Home runs 12.9 | 13.0 (0.80 | 0.75x), scheduled 26.9; tail
+      recoveries 6.47 | 6.94 (0.79 | 0.74x) plus 6.83 | 6.51 scheduled; decisions +14 | +8% (pass, +15%); **runs/s
+      -16 | -13% (fail)**; Q6 1.48 | 1.41 (+8 | +5%); both orders 51.3 | 53.3 (-0.7 | -0.2); rec Q NEITHER 1.05 |
+      0.98x.
+
 - **2026-11-30 (19:55 task: R-tail.md P4, P1, P3; in progress, checkpoint R41).** Read R-tail.md in full. Bench
   `bench/A-p4/` (`eq.sh <tag>`: Inventory control 400 runs keys 1|2 for P and S4bO, full output minus run speed and
   log lines, compared with `eq-base-*`; `prof.sh`, `leaf.py` (async-profiler, per frame); `speed.sh` (matched
@@ -2302,171 +2374,4 @@ pending):
 6. **(9) Slow replies by round and recipient:** `-schedule-slow-key message|round` (legacy message).
    - Under `round`: a reply is slow iff `mix(slowSeed, flow label, round key, recipient)` < the density. The round
      key is `Parts`' (flow, ballot, kind, occurrence).
-   - No role weighting yet (R's optional `slowRoleWeights`; add it as a parameter at uniform if cheap).
-   - Changes the Fingerprint when on.
-7. **(11) Adhoc flows with the run's options:** `-schedule-adhoc-options default|run` (legacy default).
-   - Under `run`, adhoc genes use the schedule's options: copied into the schedule at generation, or re-derived.
-     Text: `adhocOptions run`. They also get per-slot features (probes, late replies, scatter), drawn from their own
-     label-keyed stream.
-8. **(2) Electorate-aware cuts:** `-schedule-electorate-cuts true|false` (legacy false).
-   - In `earlyOf`/`quorum`, a MINIMAL (or ONE_SHY) fast cut takes the fast-quorum count among the shard's
-     electors first. Non-electors follow only beyond that, at random. The recovery cut counts electors likewise.
-   - **Conflict with R's 1:** both order a part's recipients. If 1 is adopted, its keyed order should apply *within*
-     the elector and non-elector tiers, so the two compose. Record this in the code.
-9. **(3) Per-shard cuts and fates:** `perShardChance` (`-schedule-per-shard`, default 0).
-   - For a multi-shard slot, the draw is made with this chance. The slot then gets a shape per shard
-     (`SlotGenes.shardShapes`) and a late fate per shard (`shardFates`), drawn last. Text: slot token
-     `shards=<shape>/<fate>,...`.
-   - CUT and FATE mutations act per shard when present. At keys 1, it is a no-op: one shard.
-   - Check at `-keys 2` that both shards' quorums are still reachable when shapes differ, i.e. the liveness tail
-     completes.
-- **Checks after all steps:**
-  - Fingerprints identical with all at legacy.
-  - The three tests, DirectedBurnTest 3+ times; `BurnTest -s 1`.
-  - Inventory at keys 1 and 2 with each option on, showing it enacted.
-  - Control smoke with the bundle on, at keys 1 and keys 2 (8 @control configs x 100s each, directed, liveness).
-- **Request (to write then), R11:** the bundle (all new options on: 2, 3, 6, 7 at a small chance, 9, 11, 12)
-  against the R10 winner.
-  - Controls first, both modes, at keys 1 and 2. Then quick configs, then hard configs at keys 1 and a keys-2 set.
-  - Adoption rule as R10's ("not worse" pooled, controls clean, quick configs 4/4).
-  - Each option is general. The bundle cannot attribute among them, so single-option ablations would follow
-    adoption.
-
-### Recovery placement by role (`380ef991`; the user's design, 2026-11-23)
-- **Option:** `-schedule-start-at replica|witness|role` (`Schedule.StartAt`; text `startAt ROLE`, absent meaning
-  REPLICA). It is printed only when not `replica`, so reproducers without it keep meaning `replica`. A parsed
-  schedule keeps its own `startAt` line, so parsed schedules keep their mechanics.
-- **Gene:** `FlowGenes.place` (a `Schedule.Placement`) and `placeIndex` (16 bits); flow token `place=<role>:<index>`.
-  - Drawn per REC flow, last of all (after `via`), and only under `role`. So other draws are unchanged, and
-    Fingerprints are identical by default.
-  - The draw (`Schedule.drawPlace`): (as first built in `380ef991`; superseded by the update below)
-    - an Invalidate start (`via=INVALIDATE`, not MaybeRecover) is NEITHER with chance `placeNeitherShare`
-      (`-schedule-place-neither`, default 0.1);
-    - otherwise, with one transaction, X_ONLY (the only role that can be non-empty);
-    - otherwise uniform over OTHER_COORDINATOR, BOTH, X_ONLY and Y_ONLY;
-    - then the index.
-  - The PLACEMENT mutation operator (weight 0.5, 0 unless `role`) redraws one recovery's role and index.
-  - A flow redraw keeps the gene. RECOVERY_START keeps it too, so a NEITHER gene whose entry point becomes Recover is
-    void (below).
-- **Witnesses** (`ScheduleContext.witnesses(op)`, implemented in `ScenarioState` from ProtocolModel):
-  - the nodes some round of X's consensus was delivered to, at any ballot: PreAccept, Accept, NotAccept, Commit,
-    CommitInvalidate, Read, Apply, BeginRecovery, BeginInvalidation;
-  - plus each such round's coordinator, if it replicates X (its own request is processed locally, unseen by the
-    network). So X's coordinator is a witness once it has sent anything.
-  - Fetches and other OTHER-phase messages do not make a witness.
-- **Y:** an issued transaction conflicting with X, chosen by a hash of the index. Conflicting means sharing a shard
-  (the same range), with one kind witnessing the other (`Txn.Kind.witnesses`). Read-read pairs therefore have no Y.
-  - I chose the keyed draw over reusing a cross-recovery's Y. It is defined for every recovery, and with `-ops 1-2`
-    there is at most one candidate anyway.
-- **Resolution** (`ScheduleDirector.placeNode`, at the start position, i.e. when the director would start the flow):
-  - The roles partition the reachable nodes: Y's coordinator (unless it is X's) is only OTHER_COORDINATOR; BOTH is
-    witnesses of X and Y; X_ONLY is X's but not Y's; Y_ONLY is Y's but not X's; NEITHER is a replica of X's shards
-    that witnessed neither. NEITHER counts only if the entry point is Invalidate.
-  - The node within the role is chosen by a hash of the index (sorted candidates).
-  - **Void rule:** if the role is empty there (no Y issued yet, no intersection, NEITHER under another entry point,
-    ...), the fallback is any reachable witness of X, chosen by the index. That fallback never adds a witness. It is
-    counted as `rec place <role> void`, with `noY` if there was no Y and `void not-invalidate` for NEITHER under
-    another entry point. If even the fallback is empty, the start waits, as start roles do.
-  - Explicit `node=` and `startRole=` genes still take precedence. A flow without a `place` gene starts as under
-    `replica`.
-- **Stats:** `rec place <outcome>`, `rec place <outcome> via <entry> at <relation>`, and `rec place ballot <outcome>`.
-  The relation is the Parts-based one of `50ba265d`, an independent check of the ProtocolModel witnesses.
-- **Updated 2026-11-23 (`485b7784`, the user's decisions):**
-  - **Role draw:** by `placeWeights` (`-schedule-place-weights`, default 1,1,1,1,0.05 in the order OTHER_COORDINATOR,
-    BOTH, X_ONLY, Y_ONLY, NEITHER). A one-transaction run uses only X_ONLY's and NEITHER's weights.
-  - NEITHER is now allowed for every entry point, but rare: 0.3% of recoveries in the Inventory. This replaces
-    `placeNeitherShare`, which never shipped as a default.
-  - **Entry point under `role`:**
-    - The gene is a quantile, `FlowGenes.entryDraw` (flow token `entry=<u>`), drawn with the placement.
-    - At the start it maps, in `Schedule.Entry` order (RECOVER, PREPARE, INVALIDATE, MAYBE_RECOVER), onto the
-      distribution for the start node's `Schedule.StartKnowledge`:
-      - WITNESS (the node witnessed X, including any void fallback): the existing shares, `entryWitness(maybe 0.1,
-        recover 0.6, invalidate 0.15)`, PrepareRecovery the rest ("as now");
-      - UNSEEN (not a witness of X, but of Y, or Y's coordinator): `entryUnseen`, default 0.15/0.2/0.6/0.05, leaning
-        towards Invalidate;
-      - NEITHER (placed at NEITHER): `entryNeither`, default the same.
-    - All three distributions are in the schedule text (`entryDistributions w u n`), so a reproducer keeps them.
-    - `maybeRecover` and `via` are still drawn (so other streams are unchanged), but are ignored once a quantile
-      decides. The resolved entry is in `SFlow.entry`, and `isMaybe()` and `via()` read it everywhere.
-    - Mutations: RECOVERY_START redraws the quantile of a role-placed recovery. PLACEMENT redraws role, index and
-      quantile, or the shard index (below).
-  - **Why these defaults** (protocol plausibility, not faults):
-    - A node that has not witnessed X knows it at most as a dependency id, without its definition and route. In
-      the implementation it would fetch (PrepareRecovery's CheckStatus) or invalidate; it cannot recover outright
-      unless it learns the definition. So Invalidate 0.6 and PrepareRecovery 0.2. Recover is kept at 0.15, as a
-      client retry through another coordinator would be, and MaybeRecover at 0.05 (a node without a Home entry has
-      little reason to run it).
-    - NEITHER uses the same distribution, as the user asked ("allow both"). Its rarity comes from the role weight,
-      0.05 against 1: a node that took part in nothing for X rarely has a reason to act on it.
-
-### Direct Invalidate's shard (`485b7784`; option `-schedule-invalidate-scope route|shard`, default route)
-- **Before:** a direct Invalidate got the full route. Its BeginInvalidation reached every shard, and
-  `Invalidate.handle` proposed on `tracker.promisedShard()`, the first shard to reach a promise quorum (in practice
-  the home shard).
-- **Under `shard`:** each REC flow gets `FlowGenes.shardIndex` (flow token `shard=<i>`), drawn last, and only then.
-  - At the start, for a transaction of several shards, the director picks one of X's shards by a hash of the index.
-    The weights are `invalidateHomeWeight` (`-schedule-invalidate-home-weight`, default 1, i.e. uniform) for the home
-    shard and 1 for each other.
-  - It passes the route sliced to that shard (`route.slice(Ranges.of(shard.range), Minimal)`) as `invalidateWith`.
-    BeginInvalidation, the promise and the NotAccept proposal are then all on that shard. This is the API's own
-    scoped form, as a transitively invoked invalidation uses.
-  - With one shard, the full route is passed as before.
-  - The schedule text records it (`invalidateScope SHARD <homeWeight>`), and stats count `invalidate shard
-    home|other of n` or `single`.
-- **Recover's own invalidation path** (protocol behaviour, not changed): `Recover.invalidate` proposes via
-  `proposeInvalidate(..., scope.homeKey(), ...)`, always on the home key of the recovery's scope.
-- **Invalidate's fallback:** finding the transaction possibly decided, Invalidate calls `PrepareRecovery.recover` with
-  the full route. With a scoped invalidation, `witnessedByInvalidation` is passed as null unless the scope covers the
-  full route (`Invalidate` l.211).
-
-### Fetch chances by phase (`485b7784`; `-schedule-fetch-gate phase`, `-schedule-fetch-chances`)
-- **`Schedule.FetchGate.PHASE`** joins NONE and DISSEMINATED, which work as before. When a progress-log Waiting
-  fetch of X is offered at node n, the director reads X's `Schedule.FetchPhase`:
-  - UNDECIDED: no decision round sent;
-  - COMMIT_IN_FLIGHT: decided, not disseminated, no Stable sent;
-  - STABLE_IN_FLIGHT: a Stable Commit (of any Stable kind, including StableThenRead) or a Read or Apply round sent,
-    not all decision rounds finished;
-  - DISSEMINATED: every decision round finished, as the old gate defines it.
-  - "Stable sent" is read from the Commit message's `kind.saveStatus` in the director's network listener.
-- **Draws:** one per (X, n, phase): u = a hash of `fetchSeed` (a schedule-level seed drawn last, only under PHASE)
-  with the label, node and phase. The fetch runs if u < `fetchChances[phase]`, and the outcome is cached.
-  - So a declined fetch is not offered again at n until X's phase changes. Then it is drawn afresh, i.e. deferred
-    to a later phase.
-  - In the liveness tail, declined fetches are treated as DISSEMINATED treats gated ones. UNDECIDED fetches may run
-    there (the anti-starvation rule of `fd5698da`), and when nothing else can proceed a declined fetch runs (`tail
-    gated`). So the director stays work-conserving.
-- The schedule text records `fetchPhase <seed> <chances>`. The schedule's Waiting runs in A3b's mode are gated by
-  the same draw.
-- **Defaults** (0.05, 0.05, 0.3, 1 by phase):
-  - Before Stable, very low: such fetches are legal but rare in reality, and unproven here.
-  - Disseminated: 1.
-  - Stable in flight: 0.3. Once Stable is sent, executeAt and deps are fixed, so a fetch then learns the final
-    decision early rather than an intermediate one. Dropped Stable or Apply rounds reach the same state after
-    dissemination anyway. It is still a leak of the decision ahead of its rounds, so not near 1.
-- Not done: no mutation operator redraws `fetchSeed`. Flipping one (X, n, phase) draw would be the meaningful
-  mutation, and the seed redraws all at once. Left for the review round.
-
-### Probability parameters of the schedule director (2026-11-23; effective defaults as `ScenarioOptions` sets them)
-- **Since `e02cb020`:** the hard-coded chances below are named Options fields (settable with `-schedule-params`), and
-  the defaults changed for start-at, invalidate scope, fetch gate and the review round's options: see "R-review
-  round: as built". The list below is as of 2026-11-23.
-- **Where they live:** every parameter is a field of `Schedule.Options`, documented there with its meaning, and set
-  from `ScenarioOptions` (option in brackets). "Drawn" means at generation (`Schedule.random` and helpers), unless
-  noted.
-- **Flows and their shapes:**
-  - `coordinatorCrashChance` 0.5: a coordinator's flow crashes.
-  - `secondRecoveryChance` 0.3: a transaction gets a second recovery.
-  - `competingRecoveryChance` 0.3: the second recovery competes.
-  - `firstRecoveryCrashChance` 0.75: the first recovery crashes, given a second.
-  - `waitingChance` 0.3: a planned Waiting fetch flow.
-  - `shapeWeights` 0.35/0.2/0.1/0.15/0.2: a slot's recipient shape (MINIMAL, ONE_SHY, SINGLE, RANDOM, ALL, as in
-    `Shape`).
-  - `lateFateWeights` 0.7/0.15/0.15: a late part's fate (deliver, drop, fail).
-  - `fastQuorumChance` 0.5: a slot's shape counts the fast quorum.
-- **Node faults:**
-  - `faultChance` 0.5 (`-schedule-faults`): node isolation genes.
-  - `maxFaults` 3.
-  - `healChance` 0.5: an isolation heals.
-  - `targetWeights` 0.3/0.3/0.3/0.1: the fault's target kind.
-- **Per-slot features** (each a per-run or per-slot chance; drawn last, so 0 leaves schedules unchanged):
-  - `blendChance` 0 (`-schedule-blend`),
+   - No role weig
