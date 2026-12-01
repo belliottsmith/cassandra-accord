@@ -1648,6 +1648,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   coordinator), so these recoveries complete decided transactions. Plan for TOTAL as the sole model in A-control.md
   (Design). **Queue 51**: TJC = S4bO + seqClock=TAIL, seqFate=TOTAL, idle=JUMP, crashModel=RUN, R35's protocol, -jobs 4.
 
+- **13:20, queue 51:** TJC controls clean at keys 1 and 2; quick and hard next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
