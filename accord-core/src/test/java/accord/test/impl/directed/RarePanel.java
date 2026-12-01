@@ -55,6 +55,12 @@ import accord.topology.Shard;
  * [-details file] [shared options]}; shared options default to Request 14's ({@code -keys 1 -ops 1-2 -rf 5,5,5,7
  * -electorates 0.7 -votes 0.5 -gates 0.3}); {@code -conformance true} and {@code -director schedule} are always set.
  * {@code -seconds} bounds each arm's run CPU time (the arms stop together, at the first to reach it).
+ * <p>
+ * An arm may override shared options after a {@code ;} ({@code name=params;-rf 9 -electorates 0.5}: Track A R48,
+ * topology arms; then the arms share seeds, not genomes). {@code -runlog file} writes one line per run: arm,
+ * configuration, seed, run CPU nanoseconds, the run's shards (per distinct shard of its transactions: rf, electorate
+ * size, its excess over the smallest allowed electorate, the original coordinators among its replicas), and the
+ * nonzero rows as {@code index:count} (counts as {@link #matched}), for breakdowns by topology.
  */
 public final class RarePanel
 {
@@ -109,7 +115,7 @@ public final class RarePanel
 
     public static void main(String[] args) throws Exception
     {
-        String configs = "@control", details = null;
+        String configs = "@control", details = null, runLogFile = null;
         long runs = Long.MAX_VALUE, seed = 0x2A7E0000L;
         double seconds = Double.POSITIVE_INFINITY;
         String armsText = "g5=";
@@ -127,6 +133,7 @@ public final class RarePanel
                 case "-seed": seed = Long.decode(args[i + 1]); break;
                 case "-arms": armsText = args[i + 1]; break;
                 case "-details": details = args[i + 1]; break;
+                case "-runlog": runLogFile = args[i + 1]; break;
                 case "-counterfactuals": counterfactuals = Boolean.parseBoolean(args[i + 1]); break;
                 default: sharedArgs.put(args[i], args[i + 1]);
             }
@@ -146,12 +153,16 @@ public final class RarePanel
         {
             int eq = spec.indexOf('=');
             String name = eq < 0 ? spec : spec.substring(0, eq), params = eq < 0 ? "" : spec.substring(eq + 1).trim();
+            String armShared = "";
+            int semi = params.indexOf(';');
+            if (semi >= 0) { armShared = " " + params.substring(semi + 1).trim(); params = params.substring(0, semi).trim(); }
             List<ScenarioOptions> options = new ArrayList<>();
             for (FaultBench.Config cfg : cfgs)
-                options.add(ScenarioOptions.fromArgs(shared + (cfg.options == null ? "" : " " + cfg.options) + " -director schedule -conformance true" + (params.isEmpty() ? "" : " -schedule-params " + params)));
-            arms.add(new Arm(name, params, options));
+                options.add(ScenarioOptions.fromArgs(shared + armShared + (cfg.options == null ? "" : " " + cfg.options) + " -director schedule -conformance true" + (params.isEmpty() ? "" : " -schedule-params " + params)));
+            arms.add(new Arm(name, params + armShared, options));
         }
         PrintStream detailOut = details == null ? null : new PrintStream(new java.io.FileOutputStream(details), true);
+        runLog = runLogFile == null ? null : new PrintStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(runLogFile), 1 << 16), false);
         StringBuilder names = new StringBuilder();
         for (FaultBench.Config cfg : cfgs) names.append(names.length() == 0 ? "" : ",").append(cfg.name);
         System.out.printf("RARE-PANEL configs %s (run i: configuration i mod %d), shared%s, seed 0x%X, %d arm(s)%n", names, cfgs.size(), shared, seed, arms.size());
@@ -172,6 +183,35 @@ public final class RarePanel
         }
         print(arms, true);
         if (detailOut != null) detailOut.close();
+        if (runLog != null) runLog.close();
+    }
+
+    /** -runlog's stream, or null */
+    static PrintStream runLog;
+
+    /** a run's shards for -runlog: per distinct shard of its transactions, rf, electorate size, excess over the smallest allowed, coordinators among its replicas */
+    static String topologyOf(DirectedBurn.Result r)
+    {
+        if (r.director == null) return "-";
+        ScheduleContext context = r.director.context();
+        boolean hasPrivileged = accord.burn.BurnTestBase.protocolConfig.hasPrivilegedCoordinator();
+        Map<String, Shard> shards = new TreeMap<>();
+        for (int op = 0 ; op < context.txnCount() ; ++op)
+            for (Shard s : context.shards(op)) shards.putIfAbsent(s.range.toString(), s);
+        StringBuilder sb = new StringBuilder();
+        for (Shard s : shards.values())
+        {
+            java.util.Set<Id> coords = new java.util.TreeSet<>();
+            for (int op = 0 ; op < context.txnCount() ; ++op)
+            {
+                Id c = context.coordinator(op);
+                if (c != null && s.nodes.contains(c)) coords.add(c);
+            }
+            int min = EpochChanges.minElectorateSize(s, hasPrivileged);
+            sb.append(sb.length() == 0 ? "" : "+").append("rf").append(s.rf).append("e").append(s.fastPathElectorateSize)
+              .append(s.fastPathElectorateSize >= s.nodes.size() ? "F" : "x" + (s.fastPathElectorateSize - min)).append("c").append(coords.size());
+        }
+        return sb.length() == 0 ? "-" : sb.toString();
     }
 
     static void run(Arm arm, int ci, String config, long seed, PrintStream detailOut)
@@ -232,6 +272,17 @@ public final class RarePanel
         {
             arm.counts.merge(e.getKey(), e.getValue(), Long::sum);
             arm.runsWith.merge(e.getKey(), 1L, Long::sum);
+        }
+        if (runLog != null)
+        {
+            StringBuilder line = new StringBuilder();
+            line.append(arm.name).append('\t').append(config).append('\t').append(Long.toHexString(seed)).append('\t').append(r.cpuNanos).append('\t').append(topologyOf(r)).append('\t');
+            for (int k = 0 ; k < ROWS.length ; ++k)
+            {
+                long n = matched(run, ROWS[k][1]);
+                if (n > 0) line.append(k).append(':').append(n).append(' ');
+            }
+            runLog.println(line);
         }
     }
 
