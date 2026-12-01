@@ -452,18 +452,25 @@ public interface CommandSummaries
             if (primaryExecuteAt.compareTo(txnId) < 0 || !primaryTxnId.witnesses(txnId))
                 return atLeast;
 
-            boolean mayFilterAsDecided = maxDecidedRX != null && (txnId.isSyncPoint() || (durability != null && durability.isDurablyCommitted()));
-            if (!mayFilterAsDecided)
+            // RV does not filter decided transactions
+            if (maxDecidedRX == null)
                 return atLeast.or(ACTIVE);
 
-            if (decidedRx != null && decidedRx.excludeDecided(txnId))
+            // A transaction decided by an earlier sync point may be omitted only if this cannot mislead its recovery:
+            // see DepsCalculator.MinDependencyCalculator.include, which this must not exceed. We may use the minimum
+            // over searchFor for any participants, as summaries are sliced to searchFor.
+            boolean omitIfDecided = txnId.isSyncPoint() || (durability != null && durability.isDurablyCommitted());
+            if (decidedRx != null && decidedRx.excludeDecided(txnId) && (omitIfDecided || decidedRx.isQuorumApplied(txnId)))
                 return atLeast;
 
             if (participants == null)
                 return atLeast.or(ACTIVE);
 
             DecidedRX decidedRx = forDeps(maxDecidedRX, participants, primaryTxnId);
-            return atLeast.or(decidedRx == null || decidedRx.includeDecided(txnId) ? ACTIVE : IRRELEVANT);
+            if (decidedRx == null || decidedRx.includeDecided(txnId))
+                return atLeast.or(ACTIVE);
+
+            return omitIfDecided || decidedRx.isQuorumApplied(txnId) ? atLeast : atLeast.or(ACTIVE);
         }
 
         private Relevance supersedingRelevance(TxnId txnId, @Nullable SaveStatus saveStatus, @Nullable Timestamp executeAt, @Nullable Unseekables<?> participants)
