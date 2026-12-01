@@ -258,8 +258,8 @@ that member, in S's window) until an inside level is met; the rest are **S-first
 
 ## sequence | Delivery sequence
 - kind: gene
-- match: `levels seq`
-- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst, seqClock, seqFate
+- match: `levels seq`, `levels idle jump`
+- params: late, lateLengthWeights, lateHorizonPerFlow, restSupersededDrop, seqHeadRank, seqOlderFirst, seqClock, seqFate, idle
 - code: RoundEngine#fire, RoundEngine#arrivals, RoundEngine#early, RoundEngine#olderFirst, RoundEngine#tailArrivals, Schedule#drawnSequence
 - design: A "Late messages per message, and recovery placement"
 - see: fate, pending-set, catch-up, releases
@@ -289,6 +289,13 @@ DROP with its timeout or FAIL), so no liveness rule (anchor, waiter, callback) b
 waiter waits for the next slot or times out, an anchor waits or falls back. The earliest due segment still fires when
 nothing else can happen, and the drain at the end is unchanged; pair it with `seqClock=TAIL` so that slots past the
 run's events fire between the tail's actions.
+Option `idle=JUMP` (the user's decision of 2026-12-01: the tail acts only once the run's schedule is exhausted; off
+by default, TAIL): when nothing scheduled can proceed before the work is complete, the clocks first jump to the
+earliest scheduled slot left, a segment still holding messages or a registered coordinator timeout (G6) still awaited,
+and what is then due fires (counted `at idle jump`, `levels idle jumps to a segment|to a timeout`), before quiescence
+fallbacks and the liveness tail: fates are unchanged, only idle time is compressed, and the tail acts only when no
+such slot remains. Under TAIL the tail acts first (its decisions moving the clock under `seqClock=TAIL`), and the
+earliest due segment fires only once the tail has nothing to do.
 
 ## catch-up | Catch-up
 - kind: rule
@@ -392,7 +399,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, coordCrashesPerRun, recoveryCrashesPerRun, recoveryCrashDecay, crashChanceCap
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, coordCrashMax, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -404,11 +411,13 @@ A crash at a slot its flow never sends (a dead crash) fires once nothing of the 
 Which flows get crash genes (`crashModel`, generation only): LEGACY, each original coordinator at
 `coordinatorCrashChance`, drawn again for a transaction that interleaved recoveries give a recovery (about 0.675 per
 transaction), and a recovery followed by another planned at `firstRecoveryCrashChance` (at the defaults about 7.4
-crashed flows per run at the control configs, 6.4 of them original coordinators). RUN (the user's decision of
-2026-11-30, off by default): each run draws its rates, the original coordinators' expected crashes uniform in [0, 2
-`coordCrashesPerRun`] (per transaction that over the transaction count, capped at `crashChanceCap`; drawn once), the
-first recoveries' likewise from `recoveryCrashesPerRun`, and a decay uniform in [0, min(0.9, 2 `recoveryCrashDecay`)]:
-a transaction's k-th planned recovery (any, the last included) crashes at the first's chance times decay^(k-1).
+crashed flows per run at the control configs, 6.4 of them original coordinators). RUN (per transaction, the user's
+decision of 2026-12-01, off by default; meta-randomised): each run draws the original coordinators' crash chance
+uniform in [0, `coordCrashMax`] (capped at `crashChanceCap`; each transaction's coordinator crashes at it, drawn once),
+the first recoveries' chance between `recCrashMin` and `crashChanceCap` with each doubling `recCrashPerDoubling` times
+as likely as the previous (1: log-uniform), and a decay uniform in [0, min(0.9, 2 `recoveryCrashDecay`)]: a
+transaction's k-th planned recovery (any, the last included) crashes at the first's chance times decay^(k-1). (Until
+2026-12-01 RUN drew per-run targets divided over the transaction count.)
 Unplanned flows never draw crashes.
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.

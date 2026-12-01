@@ -152,17 +152,33 @@ public class Schedule
     public enum SeqFate { RULES, TOTAL }
 
     /**
+     * What happens when nothing scheduled can proceed while scheduled slots remain (the user's decision of 2026-12-01:
+     * the tail acts only once the run's schedule is exhausted). TAIL (legacy): the liveness tail acts (timeouts,
+     * progress log runs, recoveries), its decisions advancing the slot clock under seqClock=TAIL; the earliest due
+     * segment fires only once the tail has nothing to do, and a registered coordinator timeout (G6) whose number of
+     * events has not come waits for the tail. JUMP: before the work is complete, and before quiescence fallbacks and
+     * the tail, the clocks jump to the earliest scheduled slot left, a segment holding messages (under {@link
+     * Late#SEQUENCE}) or a registered timeout still awaited (ties: the segment), and what is then due fires (fates
+     * unchanged; only idle time is compressed; both clocks advance by the jump); the tail acts only when none remains.
+     * Text {@code idle jump}
+     */
+    public enum Idle { TAIL, JUMP }
+
+    /**
      * How the generator plans flows' crashes (the user's decision of 2026-11-30: far fewer crashes, original and
      * recovery coordinators' rates separate, recoveries' decaying). LEGACY: each original coordinator crashes with
      * {@link Options#coordinatorCrashChance}, drawn again by {@link #interleaveRecoveries} for a transaction it gives a
      * recovery (so about 0.675 per transaction), and a recovery followed by another planned crashes with {@link
-     * Options#firstRecoveryCrashChance}. RUN: each run draws its own rates (meta-randomised): the original coordinators'
-     * expected crashes {@code lambdac} uniform in [0, 2 {@link Options#coordCrashesPerRun}], each transaction's coordinator
-     * crashing with min({@link Options#crashChanceCap}, {@code lambdac}/n) for n transactions (drawn once: interleaved
-     * recoveries do not draw again); the first recoveries' {@code lambdar} uniform in [0, 2 {@link
-     * Options#recoveryCrashesPerRun}], and a decay d uniform in [0, min(0.9, 2 {@link Options#recoveryCrashDecay})]: a
-     * transaction's k-th planned recovery (the last included) crashes with min(cap, {@code lambdar}/n) d^(k-1). Unplanned
-     * flows draw no crashes in either; a recovery {@link #interleaveRecoveries} adds crashes as a first recovery. Generation only (crash genes are explicit in the text form)
+     * Options#firstRecoveryCrashChance}. RUN (per transaction, the user's decision of 2026-12-01; meta-randomised): each
+     * run draws the original coordinators' crash chance c uniform in [0, min({@link Options#crashChanceCap}, {@link
+     * Options#coordCrashMax})], each transaction's coordinator crashing with c (drawn once: interleaved recoveries do
+     * not draw again); the first recoveries' chance r log-distributed in [{@link Options#recCrashMin}, {@link
+     * Options#crashChanceCap}], the likelihood of each doubling of r {@link Options#recCrashPerDoubling} times the
+     * previous (1: log-uniform; smaller: high chances rarer), and a decay d uniform in [0, min(0.9, 2 {@link
+     * Options#recoveryCrashDecay})]: a transaction's k-th planned recovery (the last included) crashes with r d^(k-1).
+     * Unplanned flows draw no crashes in either; a recovery {@link #interleaveRecoveries} adds crashes as a first
+     * recovery. Generation only (crash genes are explicit in the text form). (Before 2026-12-01, RUN drew per-run
+     * targets, coordCrashesPerRun and recoveryCrashesPerRun, divided over the transaction count.)
      */
     public enum CrashModel { LEGACY, RUN }
 
@@ -704,10 +720,12 @@ public class Schedule
         public float firstRecoveryCrashChance = 0.75f;
         /** see {@link CrashModel} (absent: LEGACY) */
         public CrashModel crashModel = CrashModel.LEGACY;
-        /** under {@link CrashModel#RUN}, the mean over runs of the original coordinators' expected crashes per run */
-        public float coordCrashesPerRun = 2f;
-        /** under {@link CrashModel#RUN}, the mean over runs of the first recoveries' expected crashes per run */
-        public float recoveryCrashesPerRun = 0.4f;
+        /** under {@link CrashModel#RUN}, the largest per-transaction crash chance of original coordinators a run draws (uniform from 0) */
+        public float coordCrashMax = 0.6f;
+        /** under {@link CrashModel#RUN}, the smallest crash chance of first recoveries a run draws */
+        public float recCrashMin = 0.02f;
+        /** under {@link CrashModel#RUN}, the relative likelihood of each doubling of the run's first-recovery crash chance (1: log-uniform) */
+        public float recCrashPerDoubling = 0.5f;
         /** under {@link CrashModel#RUN}, the mean over runs of the factor by which each successive recovery's crash chance falls */
         public float recoveryCrashDecay = 0.4f;
         /** under {@link CrashModel#RUN}, the largest crash chance per flow */
@@ -750,6 +768,8 @@ public class Schedule
         public SeqClock seqClock = SeqClock.EVENTS;
         /** see {@link SeqFate} (text {@code seqFate total}; absent: RULES) */
         public SeqFate seqFate = SeqFate.RULES;
+        /** see {@link Idle} (text {@code idle jump}; absent: TAIL) */
+        public Idle idle = Idle.TAIL;
         /** see {@link HomeRuns} (absent: TAIL) */
         public HomeRuns homeRuns = HomeRuns.TAIL;
         /** under {@link HomeRuns#GENES}, the chance each successive scheduled Home run of a transaction is planned */
@@ -1188,14 +1208,16 @@ public class Schedule
             copy.waiter = waiter;
             copy.seqClock = seqClock;
             copy.seqFate = seqFate;
+            copy.idle = idle;
             copy.homeRuns = homeRuns;
             copy.homeRunChance = homeRunChance;
             copy.homeRunSpread = homeRunSpread;
             copy.homeRunMax = homeRunMax;
             copy.homeProtocolShare = homeProtocolShare;
             copy.crashModel = crashModel;
-            copy.coordCrashesPerRun = coordCrashesPerRun;
-            copy.recoveryCrashesPerRun = recoveryCrashesPerRun;
+            copy.coordCrashMax = coordCrashMax;
+            copy.recCrashMin = recCrashMin;
+            copy.recCrashPerDoubling = recCrashPerDoubling;
             copy.recoveryCrashDecay = recoveryCrashDecay;
             copy.crashChanceCap = crashChanceCap;
             copy.placeAwayFromCoords = placeAwayFromCoords;
@@ -1358,6 +1380,8 @@ public class Schedule
     public SeqClock seqClock = SeqClock.EVENTS;
     /** see {@link Options#seqFate} */
     public SeqFate seqFate = SeqFate.RULES;
+    /** see {@link Options#idle} */
+    public Idle idle = Idle.TAIL;
     /** see {@link Options#homeRuns} and its parameters; {@link #homePlaceWeights} the placement weights of scheduled Home runs */
     public HomeRuns homeRuns = HomeRuns.TAIL;
     public float homeRunChance, homeProtocolShare;
@@ -1501,7 +1525,7 @@ public class Schedule
         if (options.crashModel == CrashModel.RUN)
         {
             // the run's crash rates (CrashModel): drawn first, from the run's stream
-            options = runCrashOptions(random, options, txnCount);
+            options = runCrashOptions(random, options);
             decay = runCrashDecay(random, options);
             schedule.crashRates = options.coordinatorCrashChance + "/" + options.firstRecoveryCrashChance + "/" + decay;
         }
@@ -1577,6 +1601,7 @@ public class Schedule
             schedule.waiter = options.waiter;
             schedule.seqClock = options.seqClock;
             schedule.seqFate = options.seqFate;
+            schedule.idle = options.idle;
             if (options.homeRuns == HomeRuns.GENES) homeRunsOf(schedule, options, txnCount);
             schedule.placeAwayFromCoords = options.placeAwayFromCoords;
             schedule.homeCoordChance = options.homeCoordChance;
@@ -1693,6 +1718,7 @@ public class Schedule
             schedule.waiter = options.waiter;
             schedule.seqClock = options.seqClock;
             schedule.seqFate = options.seqFate;
+            schedule.idle = options.idle;
             schedule.homeRuns = options.homeRuns;
             if (options.homeRuns == HomeRuns.GENES)
             {
@@ -1907,13 +1933,31 @@ public class Schedule
     }
 
     /** under {@link CrashModel#RUN}, a copy of the options with a run's crash chances drawn (see {@link CrashModel}) */
-    static Options runCrashOptions(RandomSource random, Options options, int txnCount)
+    static Options runCrashOptions(RandomSource random, Options options)
     {
         Options o = options.copy();
-        int n = Math.max(1, txnCount);
-        o.coordinatorCrashChance = Math.min(o.crashChanceCap, 2 * o.coordCrashesPerRun * random.nextFloat() / n);
-        o.firstRecoveryCrashChance = Math.min(o.crashChanceCap, 2 * o.recoveryCrashesPerRun * random.nextFloat() / n);
+        o.coordinatorCrashChance = Math.min(o.crashChanceCap, o.coordCrashMax) * random.nextFloat();
+        o.firstRecoveryCrashChance = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
         return o;
+    }
+
+    /**
+     * the inverse distribution function at {@code u} of a chance in [min, max] whose log2 has density proportional to
+     * {@code perDoubling}^(log2(p/min)): each doubling of the chance {@code perDoubling} times as likely as the previous
+     */
+    static float logDoublings(float u, float min, float max, float perDoubling)
+    {
+        if (min <= 0 || max <= min) return Math.max(0, Math.min(min, max));
+        double l = Math.log(max / (double) min) / Math.log(2);
+        double e;
+        if (perDoubling <= 0) e = 0;
+        else if (Math.abs(perDoubling - 1) < 1e-6) e = u * l;
+        else
+        {
+            double lambda = -Math.log(perDoubling);
+            e = -Math.log(1 - u * (1 - Math.exp(-lambda * l))) / lambda;
+        }
+        return (float) Math.min(max, min * Math.pow(2, e));
     }
 
     /** under {@link CrashModel#RUN}, a run's decay of successive recoveries' crash chances (see {@link CrashModel}) */
@@ -2055,6 +2099,8 @@ public class Schedule
                 sb.append("seqClock ").append(seqClock.name().toLowerCase()).append('\n');
             if (seqFate != SeqFate.RULES)
                 sb.append("seqFate ").append(seqFate.name().toLowerCase()).append('\n');
+            if (idle != Idle.TAIL)
+                sb.append("idle ").append(idle.name().toLowerCase()).append('\n');
             if (homeRuns == HomeRuns.GENES)
             {
                 sb.append("homeRuns genes ").append(homeRunChance).append(' ').append(homeRunSpread).append(' ').append(homeRunMax).append(' ').append(homeProtocolShare).append(' ');
@@ -2360,6 +2406,9 @@ public class Schedule
                         break;
                     case "seqFate":
                         schedule.seqFate = SeqFate.valueOf(tokens[1].toUpperCase());
+                        break;
+                    case "idle":
+                        schedule.idle = Idle.valueOf(tokens[1].toUpperCase());
                         break;
                     case "homeRuns":
                         schedule.homeRuns = HomeRuns.valueOf(tokens[1].toUpperCase());

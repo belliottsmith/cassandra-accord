@@ -632,7 +632,7 @@ public final class Mutations
                 // (a transaction's other flows exist without its coordinator's only in a malformed schedule)
                 int o = op;
                 s.flows.removeIf(flow -> flow.op == o);
-                List<FlowGenes> added = options.crashModel == Schedule.CrashModel.RUN ? Schedule.transaction(random, Schedule.runCrashOptions(random, options, txnCount), op, Schedule.runCrashDecay(random, options))
+                List<FlowGenes> added = options.crashModel == Schedule.CrashModel.RUN ? Schedule.transaction(random, Schedule.runCrashOptions(random, options), op, Schedule.runCrashDecay(random, options))
                                                                                       : Schedule.transaction(random, options, op);
                 for (FlowGenes flow : added)
                     if (flow.type == FlowType.REC) Schedule.drawStartGenes(random, options, flow, txnCount);

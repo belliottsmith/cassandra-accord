@@ -119,7 +119,7 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         final boolean[] begun;
         boolean crashed;
         /** (measurement) for an unplanned Home flow, the origin of the Home run it came from */
-        String homeOrigin, homeWhy;
+        String homeOrigin, homeWhy, homeKnown;
         /** (measurement) whether the crash fired as a dead crash (its slot never sent) */
         boolean crashDead;
         long crashedAt = Long.MAX_VALUE;
@@ -421,6 +421,7 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
                     if (flow.partsFlows.contains(r.flow) && r.kind.startsWith("BEGIN_RECOVER")) { recovered = true; break; }
                 if (recovered) stats.merge("unplanned HOME recovered from " + flow.homeOrigin, 1, Integer::sum);
                 if (recovered && flow.homeOrigin.startsWith("tail")) stats.merge("unplanned HOME recovered from tail why " + flow.homeWhy, 1, Integer::sum);
+                if (recovered && flow.homeOrigin.startsWith("tail")) stats.merge("unplanned HOME recovered from tail known " + flow.homeKnown, 1, Integer::sum);
             }
         }
         {
@@ -576,6 +577,7 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
         {
             unplanned.homeOrigin = homeOrigin.getOrDefault(flow.node + ":" + op, "other");
             unplanned.homeWhy = homeWhy.get(flow.node + ":" + op);
+            unplanned.homeKnown = homeKnown.get(flow.node + ":" + op);
             counts.merge("unplanned flow HOME from " + unplanned.homeOrigin, 1, Integer::sum);
         }
         return unplanned;
@@ -593,6 +595,8 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
     final Map<String, String> homeOrigin = new HashMap<>();
     /** (measurement) why the tail ran the latest Home run at a node of a transaction ("node:op"; see Tail#homeWhy) */
     final Map<String, String> homeWhy = new HashMap<>();
+    /** (measurement) what the replicas knew of the transaction as the tail ran its latest Home run at a node ("node:op"; see Tail#homeKnown) */
+    final Map<String, String> homeKnown = new HashMap<>();
 
     /** @return whether op's scheduled Home runs are pending (drawn and not ended; homeRuns=GENES) */
     boolean homePending(int op)
