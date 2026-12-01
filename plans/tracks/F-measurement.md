@@ -1636,6 +1636,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   transaction with a decision somewhere and whether the client could get it directly without more recoveries. (3) the
   tail must act only once all the run's predefined slots/schedule are exhausted. A stopped and resumed with these.
 
+- **12:42, R44 merged (track-A `21ef6526`; features `8d38fb53e326d98b`, others identical; eight tests pass)**: (1)
+  crashModel=RUN per transaction (coordinator chance U[0, 0.6]; first recoveries log-distributed from 0.02, median
+  ~0.04; decay): 0.55 crashes per run (0.46 coordinators, 0.10 recoveries) vs S4bO 1.11; 57% of runs none. (3)
+  `idle=JUMP` (jump to the next held segment or registered timeout before the tail): 79-83% of tail decisions had been
+  taken while a segment still held messages. Per run (keys 1), S4bO | +jump | TOTAL | TOTAL+jump: tail Home runs 0.96 |
+  0.79 | 1.40 | 0.78; tail recoveries 0.44 | 0.35 | 0.61 | 0.36: TOTAL's cost is gone with the jump. C-rec-8c 0.72x
+  (fails its mark; TOTAL without the jump had 2.8x: tail recoveries racing held messages). (2) planned recoveries can
+  already enter via MaybeRecover (entry weight 0.10/0.05); half of tail Home runs concern a transaction committed or
+  stable somewhere but applied nowhere: a committed replica has no result (execution needs reads and Apply from a
+  coordinator), so these recoveries complete decided transactions. Plan for TOTAL as the sole model in A-control.md
+  (Design). **Queue 51**: TJC = S4bO + seqClock=TAIL, seqFate=TOTAL, idle=JUMP, crashModel=RUN, R35's protocol, -jobs 4.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
