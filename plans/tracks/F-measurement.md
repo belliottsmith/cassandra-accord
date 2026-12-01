@@ -1611,6 +1611,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **08:19, queue 50:** S4bOX controls clean at keys 1 and 2; quick and hard next.
 
+- **08:34, R43 merged (track-A `2d219c98`; counts only, gates identical)**: confirmed: R36-R42 screens (A-part, A-p4,
+  A-crash), the A-seqprof profile and R's tail census ran at the default 4-15 operations (~9.9 transactions); R35's
+  A-late screen and every RarePanel ran at -ops 1-2. **At -ops 1-2 (per run; P | S4bO | S4bOX):** transactions 1.51;
+  crash genes 1.12 | 1.12 | 1.32 (fired live 0.54 | 0.52 | 0.63); crashed recoveries 0.18 | 0.18 | 0.39; tail episodes
+  3.7 | 3.4 | 4.3; tail Home runs 1.07 | 0.96 | 0.66 (+2.49 scheduled); tail-started recoveries 0.49 | 0.43 | 0.27 (+0.72
+  from scheduled Home runs). Causes of tail recoveries (S4bO): coordinator crashed without/with decision sent 19/21%,
+  alive but stalled 28%, decision sent but not yet known durable 32%; none from a decision dropped before home. A run's
+  work ends when every client has a reply; a home replica stays Undecided until it learns durability, so MaybeRecover
+  recovers. Changed conclusions: crashModel=RUN raises crashes at this workload (targets set for ~10 transactions);
+  the fast-decision gap disappears (S4bO 1.08-1.11x P); overtaking reverses; Q6 ~0.02 per run (its guards say little).
+  **Queue 50 (S4bOX) stopped** during hard (quick 15/16) since it measured more crashes, not fewer. To the user.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
