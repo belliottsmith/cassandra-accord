@@ -32,6 +32,7 @@ import accord.utils.Invariants;
 
 import accord.utils.ReducingRangeMap;
 
+import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Timestamp.Flag.HLC_BOUND;
 
 public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
@@ -41,24 +42,29 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
     //  usage when mixing with other txnId (which did happen)
     public static final class DecidedRX
     {
-        static final DecidedRX NONE = new DecidedRX(TxnId.NONE, TxnId.NONE);
-        static final DecidedRX MAX = new DecidedRX(TxnId.MAX, TxnId.MAX);
+        static final DecidedRX NONE = new DecidedRX(TxnId.NONE, TxnId.NONE, TxnId.NONE);
+        static final DecidedRX MAX = new DecidedRX(TxnId.MAX, TxnId.MAX, TxnId.MAX);
 
         public final TxnId any;
         public final TxnId hlcBound;
+        public final TxnId appliedAtQuorum;
 
-        public DecidedRX(TxnId any, TxnId hlcBound)
+        public DecidedRX(TxnId any, TxnId hlcBound, TxnId appliedAtQuorum)
         {
-            Invariants.nonNull(any);
-            Invariants.nonNull(hlcBound);
-            this.any = any;
-            this.hlcBound = hlcBound;
+            this.any = Invariants.nonNull(any);
+            this.hlcBound = Invariants.nonNull(hlcBound);
+            this.appliedAtQuorum = Invariants.nonNull(appliedAtQuorum);
         }
 
         @Override
         public String toString()
         {
-            return "{any=" + any + ",hlcBound=" + hlcBound + '}';
+            return "{any=" + any + ",hlcBound=" + hlcBound + ",appliedAtQuorum=" + appliedAtQuorum + '}';
+        }
+
+        DecidedRX withoutAppliedAtQuorum()
+        {
+            return appliedAtQuorum.equals(TxnId.NONE) ? this : new DecidedRX(any, hlcBound, TxnId.NONE);
         }
 
         public boolean includeDecided(TxnId txnId)
@@ -87,7 +93,8 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         {
             TxnId any = TxnId.min(this.any, that.any);
             TxnId hlcBound = TxnId.mergeMin(this.hlcBound, that.hlcBound, TxnId::fromValues);
-            return selectOrCreate(any, hlcBound, this, that);
+            TxnId appliedAtQuorum = TxnId.mergeMin(this.appliedAtQuorum, that.appliedAtQuorum, TxnId::fromValues);
+            return selectOrCreate(any, hlcBound, appliedAtQuorum, this, that);
         }
 
         static DecidedRX nonNullOrMin(DecidedRX a, DecidedRX b)
@@ -101,7 +108,8 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         {
             TxnId any = TxnId.max(this.any, that.any);
             TxnId hlcBound = TxnId.max(this.hlcBound, that.hlcBound);
-            return selectOrCreate(any, hlcBound, this, that);
+            TxnId appliedAtQuorum = TxnId.max(this.appliedAtQuorum, that.appliedAtQuorum);
+            return selectOrCreate(any, hlcBound, appliedAtQuorum, this, that);
         }
 
         static DecidedRX nonNullOrMax(DecidedRX a, DecidedRX b)
@@ -111,13 +119,13 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
             return a.max(b);
         }
 
-        static DecidedRX selectOrCreate(TxnId any, TxnId hlcBound, DecidedRX a, DecidedRX b)
+        static DecidedRX selectOrCreate(TxnId any, TxnId hlcBound, TxnId appliedAtQuorum, DecidedRX a, DecidedRX b)
         {
-            if (any == a.any && hlcBound == a.hlcBound)
+            if (any == a.any && hlcBound == a.hlcBound && appliedAtQuorum == a.appliedAtQuorum)
                 return a;
-            if (any == b.any && hlcBound == b.hlcBound)
+            if (any == b.any && hlcBound == b.hlcBound && appliedAtQuorum == b.appliedAtQuorum)
                 return b;
-            return new DecidedRX(any, hlcBound);
+            return new DecidedRX(any, hlcBound, appliedAtQuorum);
         }
 
         @Override
@@ -164,9 +172,9 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         return result == null ? DecidedRX.NONE : result;
     }
 
-    DecidedRX max(Routables<?> keysOrRanges)
+    DecidedRX max(Routables<?> keysOrRanges, DecidedRX ifUnknown)
     {
-        DecidedRX result = foldlWithDefault(keysOrRanges, DecidedRX::nonNullOrMax, DecidedRX.MAX, null);
+        DecidedRX result = foldlWithDefault(keysOrRanges, DecidedRX::nonNullOrMax, ifUnknown, null);
         return result == null ? DecidedRX.NONE : result;
     }
 
@@ -174,7 +182,7 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
     {
         Invariants.require(txnId.isSyncPoint());
         // first check max, as if this is later we don't know that we can safely filter
-        DecidedRX max = max(keysOrRanges);
+        DecidedRX max = max(keysOrRanges, DecidedRX.MAX);
         if (max.any.compareTo(txnId) < 0)
             return min(keysOrRanges);
         return DecidedRX.NONE;
@@ -195,7 +203,7 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
             // first check max, as if this is later we don't know that we can safely filter
             Range range = (Range) keyOrRange;
             Ranges ranges = Ranges.of(range);
-            DecidedRX maxDecidedId = max(ranges);
+            DecidedRX maxDecidedId = max(ranges, DecidedRX.MAX);
             if (maxDecidedId.any.compareTo(txnId) < 0)
                 return min(ranges);
         }
@@ -213,12 +221,32 @@ public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
         return getOrDefault(key, DecidedRX.NONE);
     }
 
-    public MaxDecidedRX update(Unseekables<?> keysOrRanges, TxnId syncId)
+    public MaxDecidedRX withDecided(Unseekables<?> keysOrRanges, TxnId syncId)
     {
-        DecidedRX update = new DecidedRX(syncId, syncId.is(HLC_BOUND) ? syncId : TxnId.NONE);
         if (keysOrRanges.isEmpty())
             return this;
+        DecidedRX update = new DecidedRX(syncId, syncId.is(HLC_BOUND) ? syncId : TxnId.NONE, TxnId.NONE);
         return merge(this, create(keysOrRanges, update, Builder::new), DecidedRX::max, Builder::new);
+    }
+
+    public MaxDecidedRX withAppliedAtQuorum(Unseekables<?> keysOrRanges, TxnId syncId)
+    {
+        if (keysOrRanges.isEmpty())
+            return this;
+        DecidedRX update = new DecidedRX(TxnId.NONE, TxnId.NONE, syncId);
+        return merge(this, create(keysOrRanges, update, Builder::new), DecidedRX::max, Builder::new);
+    }
+
+    private static @Nullable DecidedRX appliedAtQuorum(@Nullable RedundantBefore.Bounds bounds)
+    {
+        if (bounds == null)
+            return null;
+        TxnId appliedAtQuorum = bounds.maxBound(QUORUM_APPLIED);
+        // for a transaction after we ceased to own the range RedundantBefore reports WAS_OWNED, which implies
+        // QUORUM_APPLIED only once the range is retired (WAS_OWNED_RETIRED)
+        if (bounds.endEpoch < Long.MAX_VALUE && appliedAtQuorum.epoch() >= bounds.endEpoch)
+            appliedAtQuorum = bounds.isRetired() ? TxnId.MAX : TxnId.maxForEpoch(bounds.endEpoch - 1);
+        return appliedAtQuorum.equals(TxnId.NONE) ? null : new DecidedRX(TxnId.NONE, TxnId.NONE, appliedAtQuorum);
     }
 
     static class Builder extends AbstractBoundariesBuilder<RoutingKey, DecidedRX, MaxDecidedRX>

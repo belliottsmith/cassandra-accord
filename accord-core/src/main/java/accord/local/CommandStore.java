@@ -546,7 +546,7 @@ public abstract class CommandStore implements AbstractAsyncExecutor, ExclusiveAs
 
     final void markExclusiveSyncPointDecided(SafeCommandStore safeStore, TxnId txnId, Ranges ranges)
     {
-        unsafeSetMaxDecidedRX(maxDecidedRX.update(ranges, txnId));
+        unsafeSetMaxDecidedRX(maxDecidedRX.withDecided(ranges, txnId));
     }
 
     protected void markExclusiveSyncPointLocallyApplied(SafeCommandStore safeStore, TxnId txnId, TxnId txnIdWithFlags, RangeRoute route, Ranges ranges, SaveStatus prevStatus)
