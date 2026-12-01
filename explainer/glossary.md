@@ -340,7 +340,7 @@ the round key.
 ## anchors | Anchors (starts relative to levels)
 - kind: gene
 - match: `levels anchor`, `levels anchor recovery`, `levels anchor fallback`
-- params: recoveryAnchorWeights, coordinatorAnchorWeights, anchorAllChance, anchorUnrelatedChance, anchorOtherChance, faultAnchorWeights, otherAnchorWeights
+- params: recoveryAnchorWeights, coordinatorAnchorWeights, anchorAllChance, anchorUnrelatedChance, anchorOtherChance, faultAnchorWeights, otherAnchorWeights, anchorOtherCoordChance, otherCoordAnchorWeights
 - code: RoundEngine#anchorOf, RoundEngine#recoveryReady
 - design: R §4.4, §15, §16
 - see: direct-starts, suspect, fetches
@@ -348,6 +348,10 @@ the round key.
 A flow starts once a named round of another has reached a level (e.g. a recovery at `X/PA#0:del:SUSPECT_FAST`, a
 second coordinator at `T0/PA#0:del:ONE`), in every shard or some shard. An anchor never reached falls back (early
 when it can never be, else at quiescence), counted with why.
+A recovery's anchor may be on another transaction's recovery rounds (`anchorOtherChance`) or, at
+`anchorOtherCoordChance` (off by default), on another transaction Y's coordinator rounds (Y sharing a key with X; Y/PA
+sent, delivered ONE or QUORUM, replies QUORUM, Y/AC delivered ONE by `otherCoordAnchorWeights`): X's recovery while Y
+is mid-flight; void (the own draw) without such a Y.
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
 
@@ -399,7 +403,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, coordCrashMax, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -412,12 +416,14 @@ Which flows get crash genes (`crashModel`, generation only): LEGACY, each origin
 `coordinatorCrashChance`, drawn again for a transaction that interleaved recoveries give a recovery (about 0.675 per
 transaction), and a recovery followed by another planned at `firstRecoveryCrashChance` (at the defaults about 7.4
 crashed flows per run at the control configs, 6.4 of them original coordinators). RUN (per transaction, the user's
-decision of 2026-12-01, off by default; meta-randomised): each run draws the original coordinators' crash chance
-uniform in [0, `coordCrashMax`] (capped at `crashChanceCap`; each transaction's coordinator crashes at it, drawn once),
-the first recoveries' chance between `recCrashMin` and `crashChanceCap` with each doubling `recCrashPerDoubling` times
-as likely as the previous (1: log-uniform), and a decay uniform in [0, min(0.9, 2 `recoveryCrashDecay`)]: a
-transaction's k-th planned recovery (any, the last included) crashes at the first's chance times decay^(k-1). (Until
-2026-12-01 RUN drew per-run targets divided over the transaction count.)
+decisions of 2026-12-01, off by default; meta-randomised): each run draws the original coordinators' crash chance and
+the first recoveries' by `crashLaw`: TRIANGULAR (default) triangular over [0, `coordCrashMax` 0.9] with mode
+`coordCrashMode` 0.25, and over [0, `recCrashMax` 0.3] with mode `recCrashMode` 0.02 (a high maximum, modest rates
+most often); DOUBLING (21ef6526's, then with coordCrashMax 0.6) uniform over [0, `coordCrashMax`] (capped at
+`crashChanceCap`) and, for recoveries, between `recCrashMin` and `crashChanceCap` with each doubling
+`recCrashPerDoubling` times as likely as the previous. Each transaction's coordinator crashes at its chance (drawn
+once); its k-th planned recovery (any, the last included) at the first's chance times decay^(k-1), the decay uniform in
+[0, min(0.9, 2 `recoveryCrashDecay`)]. (Until 2026-12-01 RUN drew per-run targets divided over the transaction count.)
 Unplanned flows never draw crashes.
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.

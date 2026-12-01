@@ -209,7 +209,9 @@ public class FeatureCoverage
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
         feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
-        feature("crash-run", " -schedule-params crashModel=RUN,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),
+        feature("anchor-other-coord", " -schedule-params anchorOtherCoordChance=0.5", 40, "anchorOtherCoordChance", "otherCoordAnchorWeights"),
+        feature("crash-run-triangular", " -schedule-params crashModel=RUN,coordCrashMode=0.6,recCrashMax=0.9,recCrashMode=0.6,secondRecoveryChance=1", 100, "crashLaw=TRIANGULAR", "coordCrashMode", "recCrashMax", "recCrashMode"),
+        feature("crash-run", " -schedule-params crashModel=RUN,crashLaw=DOUBLING,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "crashLaw=DOUBLING", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
@@ -276,6 +278,11 @@ public class FeatureCoverage
         GENERATOR.put("placeWeights", "draws recoveries' placement roles");
         GENERATOR.put("crashModel=LEGACY", "plans crashes at fixed chances (coordinators drawn again for interleaved recoveries)");
         GENERATOR.put("crashModel=RUN", "plans crashes at per-transaction chances drawn per run");
+        GENERATOR.put("crashLaw=TRIANGULAR", "draws the run's crash chances by triangular laws");
+        GENERATOR.put("crashLaw=DOUBLING", "draws the run's crash chances uniformly (coordinators) and per doubling (recoveries)");
+        GENERATOR.put("coordCrashMode", "draws the run's coordinator crash chance (its mode)");
+        GENERATOR.put("recCrashMax", "draws the run's first recoveries' crash chance (its maximum)");
+        GENERATOR.put("recCrashMode", "draws the run's first recoveries' crash chance (its mode)");
         GENERATOR.put("coordCrashMax", "draws the run's coordinator crash chance (uniform up to it)");
         GENERATOR.put("recCrashMin", "draws the run's first recoveries' crash chance (its lower bound)");
         GENERATOR.put("recCrashPerDoubling", "draws the run's first recoveries' crash chance (likelihood per doubling)");
