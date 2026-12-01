@@ -4,6 +4,19 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (21:15 task, refined 21:25: topology; rf 3/5/6/7/9 and electorates; checkpoint R48; IN PROGRESS).**
+  Bench `bench/A-r48/` (`measure.sh`, `measure2.sh`: RarePanel arms by rf, `-runlog`; `brk.py`, `mix.py`: breakdowns
+  and mixture predictions; `screen.sh`). Arm params G = S4bO +seqFate=TOTAL,idle=JUMP,crashModel=RUN,G6
+  (gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1),recSameNodeChance=0.1 (the generation-6 candidate); -ops 1-2,
+  -keys 1 (multi-key control: 2), @control, counterfactuals off.
+  - **Screen marks, fixed before running** (`screen.sh`: cur = `-rf 5,5,5,7 -electorates 0.7` (excess 1/1/1) vs prop
+    = `-rf 3,5x6,6,7x8,9x4 -electorates 0.5`, electorateExcessWeights=1/1/2; 600 s per arm, same seeds). Predictions
+    from the rf mixture of (1) with electorates as measured: CPU per run 1.17x; per run C-rec-8c 0.93, rec Q NEITHER
+    1.05, minimal overlap 0.83, C-stbl-c-bc 1.07, RA F5 1.04, RA F6 1.00.
+    S1: CPU per run prop/cur in [1.10, 1.30]. S2: every control run passes in both arms (rf 3 and 6 included).
+    S3: the per-run ratios of those six rows within +-0.12 of the predictions (else the electorate change has an
+    effect of its own, reported as such). S4: no panel row per CPU-h below 0.65x cur with 95% intervals apart.
+
 - **2026-12-01 (16:40 task: later recoveries at the previous recoverer's node; design note for planned tail actions;
   checkpoint R47).** Bench `bench/A-r47/` (`screen.sh`: Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1
   and 2, -ops 1-2, then RarePanel @control 900 s per arm; one JVM at a time; classes /tmp/A-r47).
