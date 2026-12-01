@@ -1650,6 +1650,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **13:20, queue 51:** TJC controls clean at keys 1 and 2; quick and hard next.
 
+- **13:35, the user agrees the plan (TOTAL as the sole fate model), the order (C-rec-8c via planned recoveries from
+  partial knowledge, G6 in every run, then the re-baselining; fate biasing after), and crashes: a high maximum is fine
+  under meta-randomisation, but the law biased towards a modest rate, tapering at both ends.** A resumed with these.
+  Queue 51 TJC quick 16/16.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
