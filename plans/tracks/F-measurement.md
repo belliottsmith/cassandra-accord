@@ -1688,6 +1688,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   tail-like actions" (slow-reply timeouts at slots, crashed-coordinator timeouts at slots, recovery/fetch starts at
   slots), to build if queue 52 shows the jump costs detections.
 
+- **(evening) the user:** recSameNodeChance low but non-zero (recovery from a different witness is generally
+  preferred; detecting C-rec-8c eventually with enough CPU is enough; not to trigger it often): e.g. 0.1, meta-drawn
+  over [0, 0.2]. (C-rec-8c is Track C's coverage case "a recovery's wait inconclusive, retried at a new ballot",
+  implementation only; a coverage rate, not a detection.) **Queue 53** (after 52): powered @unseen, 16 trials x 600s per
+  config at seed 91, arms P and S4bO at 883c767a (group scores only); the candidate arm to follow.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
