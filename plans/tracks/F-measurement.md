@@ -1682,6 +1682,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   31/32 (P 30, S4bO 30). @unseen falls across the sequence arms (3 -> 1 -> 0 of 24; group score; small numbers). Queue
   52 (TJ, TJT hard) starting.
 
+- **17:51, R47 merged (track-A `8f497097`; features `d8fbb97564a6d256`)**: `recSameNodeChance` (a later planned
+  recovery at the previous recoverer's node): C-rec-8c under S4bO + TOTAL + JUMP 2.37e-3 -> 2.90e-3 (0.5) / 3.41e-3 (1,
+  = S4bO's), other panel rows 0.98-1.01x, guards pass; proposed for the generation-6 defaults. Design note "Planned
+  tail-like actions" (slow-reply timeouts at slots, crashed-coordinator timeouts at slots, recovery/fetch starts at
+  slots), to build if queue 52 shows the jump costs detections.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
