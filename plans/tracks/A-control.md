@@ -4,6 +4,73 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (13:35 task: the crash law; C-rec-8c from planned recoveries; G6 in every run; the re-baselining plan; checkpoint R45).**
+  Bench `bench/A-r45/` (`screen.sh`, `r45.py`, `panel.sh`; Inventory + QuorumAudit control 1,500 runs warm-up 300, keys
+  1 and 2, `-ops 1-2`, one JVM at a time while queue 51 runs; classes /tmp/A-r45).
+  - **Built:** `crashLaw` TRIANGULAR (default under crashModel=RUN; coordCrashMax 0.9,
+    coordCrashMode 0.25, recCrashMax 0.3, recCrashMode 0.02) | DOUBLING (21ef6526's); `anchorOtherCoordChance` (0, off)
+    with `otherCoordAnchorWeights` over Y/PA sent, Y/PA delivered ONE, QUORUM, Y/PA replies QUORUM, Y/AC delivered ONE:
+    a recovery of X anchored on another transaction Y's coordinator rounds (Y sharing a key; void, falling to the own
+    draw, if none). Why: C-rec-8c is a recovery that reached a quorum but decided nothing and retried (Recover: later
+    transactions that might have committed without witnessing X are awaited, and the outcome Unknown retries; or a
+    Redundant reply retries), so it needs X's recovery while a conflicting Y is undecided. Under idle=JUMP the tail's
+    recoveries start after every segment fired (Y decided); planned recoveries anchored on Y mid-flight are the planned
+    form. G6 in every run needs no code: `gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1` (every dropped request's
+    timeout at its drawn 1-16 events).
+  - **Marks, fixed before running** (arms on S4bO: B +seqFate=TOTAL,idle=JUMP; BA B +anchorOtherCoordChance=0.3; BG B
+    +G6 in every run; BAG both; BK B +crashModel=RUN (triangular); BKd B +crashModel=RUN,crashLaw=DOUBLING,
+    coordCrashMax=0.6 (= queue 51's TJC law)):
+    - A1 (BA, BAG): RarePanel C-rec-8c per run >= 1.3x B with non-overlapping 95% intervals, and >= 0.9x r40's S4bO
+      (3.41e-3).
+    - A2 (BA): other-coordinator anchors reached >= 50% of those drawn; tail Home runs and tail recoveries <= 1.1x B.
+    - G1 (BG, BAG): tail AWAITING_REPLY timeouts <= 0.7x B; scheduled timeouts fired >= 2x B; tail Home runs and tail
+      recoveries <= 1.0x B.
+    - K (BK): crashed flows per run in [0.5, 1.2] at k1 and k2; REC crashes <= 0.25 per run; runs without a crash 30-60%.
+    - Guards (every arm vs B): every control run passes; runs/s >= -10%; decisions <= +10%; both orders >= -3 points;
+      rec Q NEITHER >= 0.9x; RarePanel (B, BA, BG, BAG at 900 s each): none of rec Q NEITHER, minimal overlap, WP not
+      reported, C-stbl-c, RA F2, F5, F6 below 0.9x B with non-overlapping intervals.
+  - **R45 results, Inventory + QuorumAudit** (`r45.py B BA BG BAG BK BKd`, per run k1 | k2; every control run passed in
+    every arm; runs/s are confounded by queue 51's four JVMs on the same 5 cores, B itself 356 | 291 vs R44's 451 | 414):
+    | | B | BA | BG | BAG | BK | BKd |
+    |---|---|---|---|---|---|---|
+    | tail Home runs | 0.777 / 0.743 | 0.757 / 0.736 | 0.705 / 0.636 | 0.699 / 0.652 | 0.885 / 0.900 | 0.910 / 0.900 |
+    | tail-started recoveries | 0.355 / 0.348 | 0.350 / 0.347 | 0.329 / 0.279 | 0.328 / 0.286 | 0.382 / 0.364 | 0.380 / 0.367 |
+    | tail decisions | 4.52 / 4.48 | 4.40 / 4.34 | 3.82 / 3.75 | 3.74 / 3.71 | 4.31 / 4.40 | 4.17 / 4.12 |
+    | tail AWAITING_REPLY timeouts | 0.439 / 0.420 | 0.414 / 0.387 | 0.161 / 0.162 | 0.151 / 0.160 | 0.588 / 0.620 | 0.592 / 0.605 |
+    | timeouts registered / fired as scheduled | 0.96 / 0.54 | 0.95 / 0.54 | 3.73 / 2.09 | 3.67 / 2.07 | 0.91 / 0.48 | 0.95 / 0.50 |
+    | decisions | 97.2 / 106.7 | 95.2 / 104.6 | 97.3 / 106.0 | 95.5 / 104.4 | 99.9 / 109.8 | 98.9 / 108.7 |
+    | both orders % | 54.3 / 57.4 | 53.9 / 56.8 | 54.3 / 57.4 | 53.9 / 56.8 | 57.2 / 56.0 | 58.1 / 56.3 |
+    | rec Q NEITHER | 0.119 / 0.139 | 0.115 / 0.126 | 0.119 / 0.130 | 0.114 / 0.119 | 0.123 / 0.137 | 0.121 / 0.142 |
+    | crashed flows (COORD / REC) | 1.11 (0.93/0.18) | = | = | = | 0.73 (0.58/0.15) | 0.55 (0.46/0.10) |
+    | runs with 0 / 1 crashes % | 30 / 38 | = | = | = | 47 / 36 | 57 / 32 |
+    Other-coordinator anchors (BA): drawn 0.34 per run, void 0.09-0.11 (no Y sharing a key: 1-transaction runs draw
+    none), reached 0.30 (88%), early fallbacks 0.02. **A2 passes; G1 passes** (tail AWAITING_REPLY 0.37 | 0.39x,
+    scheduled timeouts 3.9x, tail Home runs 0.91 | 0.86x, tail recoveries 0.93 | 0.80x); **K passes** (0.73 crashes
+    per run, REC 0.15, 47% of runs without a crash; triangular vs DOUBLING-0.6: +33% crashes, both orders alike).
+    Guards: decisions within (-2 to +3%); both orders BA/BAG -0.4 | -0.6 points; rec Q NEITHER BA 0.97 | 0.91x, BG
+    1.00 | 0.94x, **BAG 0.96 | 0.86x (k2 fails 0.9x narrowly)**; runs/s not judged (contention).
+  - **R45 RarePanel** (`panel.sh`, @control 900 s run CPU per arm, one JVM; `pcmp-run.txt`; per run vs B; * = 95%
+    intervals apart): **C-rec-8c: BA 0.99x, BG 0.95x, BAG 0.93x (B 2.37e-3; r40's S4bO 3.41e-3 = 1.44x B*): A1 fails,
+    the other-coordinator anchors do not bring it back.** Guards: rec Q NEITHER BA 0.95x*, BAG 0.94x*; minimal overlap
+    BA 0.92x*, BAG 0.90x* (at the mark); straddles BA 0.89x*, BAG 0.88x*; inv Q NEITHER BA 1.12x*; WP, C-stbl-c, RA
+    F2, F5, F6 0.97-1.05x (all pass). BG: every row 0.95-1.01x.
+  - **Reading (C-rec-8c).** The hypothesis "X's recovery while a conflicting Y is undecided" is wrong or insufficient:
+    BA starts 0.30 recoveries per run on Y mid-flight and the rate does not move. C-rec-8c is counted when the same
+    node sends a new BeginRecovery at a higher ballot after an attempt with a quorum that decided nothing; besides
+    Recover's own retries (awaited Unknown, Redundant) that includes a failed attempt (e.g. timed out) re-run at the same
+    node by its progress log. T (2.77x) and S4bO (1.44x) had tail timeouts of awaits and Home runs while segments were
+    held, i.e. recovery rounds timed out on replies that were only slow. **Next candidate (not built): planned timeouts
+    of held replies** (G6 extended: a round's awaited replies time out at its drawn 1-16 events if still held, whatever
+    the fate; the protocol's timeouts are on slowness, not only on loss), with the attribution counted first (C-rec-8c
+    by the earlier attempt's end: Recover's retry, timeout, preempted; by the new attempt's origin: planned, Home run).
+  - **Checkpoint R45.** Commit: see git log (crashLaw TRIANGULAR / DOUBLING, anchorOtherCoordChance with its weights,
+    glossary, coverage; all off by default except crashLaw, which acts only under crashModel=RUN; Scenario, schedule,
+    known-schedule Fingerprints identical, **features 3c17b165463ceb06**; the seven tests pass; BurnTest -s 1
+    956/0/41/2/1). Generation-6 plan: Design. **Proposals for the user:** adopt crashLaw TRIANGULAR and G6 in every run
+    (both passed); do not adopt anchorOtherCoordChance (null on C-rec-8c, small losses on rec Q NEITHER); C-rec-8c's
+    0.7x under JUMP stays open (next: attribution, then held-reply timeouts). **Requests:** none (the generation-6 plan's
+    step 4 search becomes one at the re-baselining).
+
 - **2026-12-01 (09:00 task, refined 12:10: crashes per transaction; total fate's cost and the tail after the schedule; Home runs; checkpoint R44).** Commit: see git log (`crashModel=RUN` per transaction, `idle=JUMP`, Home-run counts; all off by default; Scenario, schedule, known-schedule Fingerprints identical, **features 8d38fb53e326d98b**; the seven tests pass; BurnTest -s 1 956/0/41/2/1). Plan: Design, "TOTAL as the sole fate model". **No requests.** Next (after the user's agreement): the C-rec-8c shortfall under JUMP (planned recoveries from partial knowledge), G6 in every run, then generation 7. Bench
   `bench/A-r44/` (`screen.sh`, `r44.py`; Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and 2, `-ops
   1-2`; classes copied to /tmp/A-r44; S4bO43 = R43's S4bO files, S4bO = re-run with this code's new counts).
@@ -1900,7 +1967,7 @@ only once no scheduled slot remains, and its actions are the protocol's own live
 progress log runs, local timeouts). R44b shows that the cost R43 measured was idle time spent in the tail, and that
 with the jump TOTAL costs nothing over RULES (TJ ~ J ~ better than S4bO on tail actions and decisions).
 
-**Generation 7 defaults (proposed; one re-baselining, as generation 6's):** late=SEQUENCE, seqFate=TOTAL, idle=JUMP,
+**New-generation defaults (proposed; one re-baselining; the generation is 6, as R35's generation-6 plan was never applied):** late=SEQUENCE, seqFate=TOTAL, idle=JUMP,
 seqClock=EVENTS, crashModel=RUN (coordCrashMax 0.6 or 0.8), homeRuns=TAIL (GENES retired), the S4bO set otherwise.
 Texts of generation <= 6 replay at the last commit before it (as generation 5's RETIRED message).
 
@@ -1939,7 +2006,7 @@ and meta-randomisable (Meta can draw each parameter per run):
 Each is an option, screened at -ops 1-2 by RarePanel rates and QuorumAudit, marks fixed in advance; the best become
 defaults in one later re-baselining.
 
-**Crashes (built: crashModel=RUN per transaction).** Default in generation 7 with coordCrashMax 0.6 (0.55 crashes per
+**Crashes (built: crashModel=RUN per transaction).** Default in the new generation with coordCrashMax 0.6 (0.55 crashes per
 run at -ops 1-2) or 0.8 (0.68), recoveries ~0.1 per run; Meta draws coordCrashMax, recCrashMin, recCrashPerDoubling,
 recoveryCrashDecay.
 
@@ -1950,8 +2017,68 @@ tail's Home runs stay as the protocol's backstop; half of them finish transactio
 which the jump and G6 timeouts in every run reduce without new recoveries.
 
 **Order of work after agreement:** (a) G6 in every run and `DELIVER_UNLESS_SUPERSEDED` / seqOlderFirst-retired arms
-(screen, -ops 1-2); (b) the generation 7 re-baselining (defaults, retirements, KnownDetections, Fingerprints); (c) the
+(screen, -ops 1-2); (b) the generation 6 re-baselining (defaults, retirements, KnownDetections, Fingerprints); (c) the
 fate biases 1-4, one screen each.
+
+### Generation 6: the single re-baselining, plan (prepared 2026-12-01 R45; to apply after queue 51's results and the user's go)
+
+Supersedes R35's generation-6 plan (never applied). Agreed with the user on 2026-12-01 13:35: TOTAL as the sole fate
+model (Design above), crashes per transaction with the triangular law, G6 in every run, the C-rec-8c recovery first.
+
+**0. Before the re-baselining (small screens, -ops 1-2, marks fixed in advance):**
+- R45 (this session): crash law, other-coordinator recovery anchors (C-rec-8c), G6 in every run. Adopt what passes.
+- `DELIVER_UNLESS_SUPERSEDED`, the re-expression of restSupersededDrop: a fate value drawn at the round's open with
+  the fate weights (DELIVER / DROP / FAIL / DELIVER_UNLESS_SUPERSEDED), evaluated at the rest's slot (drop if the
+  flow's latest round is a later one); arms: that, plain fates (restSupersededDrop 0), today's 0.6. seqOlderFirst 0
+  in all (it is retired as a release).
+- lateHorizonPerFlow re-measured at -ops 1-2 (round events per planned flow at the new defaults).
+
+**1. Defaults (`Schedule.Options`; `GENERATION = 6`):** S4bO's set (placeCoord LOW, fateWeights 0.45/0.3/0.25,
+neitherHeadChances 0.2/0.5, neitherQuorum, seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25) plus late
+SEQUENCE (the only model), TOTAL fates (the only rule), idle JUMP, crashModel RUN with crashLaw TRIANGULAR (0.9 /
+0.25, 0.3 / 0.02), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
+C-rec-8c), restSupersededDrop as the fate value of step 0 (or 0). Every other default unchanged.
+
+**2. Retirements (code removed; the option names, text lines and tokens rejected with `RETIRED6`: "retired in Track
+A's generation-6 re-baselining; replay at directed-burntest <last generation-5 commit>"):**
+- `late` (ROUND and the option): the ROUND late-part path, catch-up (`modeWeights`, `kindActivity`, `catchUp*`,
+  `levelsCatchUpOwn`, the mode/catch-up text tokens), composition (`insideLevelWeights`; its P-first effect is a
+  segment placed before an event's cut, `placeBeforeChance`), superseded remainders (LINGER/DROP/DELIVER in catch-up);
+- `seqFate` (RULES: the anchor rule D, the waiter and callback releases of held messages; `waiter` SHORT/CALLBACK as
+  far as they release sequence-held messages), the earliest-due firing at quiescence (replaced by the jump);
+- `idle` (TAIL), `seqClock` (TAIL: the tail's decisions as slot ticks);
+- `homeRuns` GENES and `homeRunChance`, `homeRunSpread`, `homeRunMax`, `homeProtocolShare`, `homePlaceWeights`;
+- `seqOlderFirst`; `restSupersededDrop` (as a chance; see step 0); `crashModel` LEGACY (with `coordinatorCrashChance`'s
+  re-draw in interleaveRecoveries) and `crashLaw` DOUBLING;
+- the measurement counts of retired paths. Generation-5 texts and `-schedule-defaults 5` reproducers are rejected with
+  the message (one generation, as decided 2026-11-27); bench/minimal reproducers and KnownDetections' generation-5
+  entries replay at that commit.
+
+**3. Kept:** the drain after the work; suspectDeliver; reply sequences (deferred replies; extended later to the
+requests' shape); G6 timeouts (every run); anchors and their fallbacks (after the jump); the liveness tail (after the
+schedule); MAYBE_RECOVER among the entry points (its weight later drawn by Meta).
+
+**4. KnownDetections (22 schedule entries at generation 5):** a request to the coordinator: FaultBench directed
+search at the generation-6 commit for every fault with a generation-5 schedule entry (2 x 300 s each, as `discard-k2`,
+~4 CPU-h), then Reproducers `-nearby` and replay without the fault (control must pass with the same genome); the hits
+become the generation-6 entries; faults not re-found within the budget are listed as such (a finding, not hidden).
+The Scenario entries are untouched.
+
+**5. Fingerprints and tests:** Scenario must stay `3b97ed3b913d544d`; schedule, known-schedule and features get new
+baselines (recorded in the commit message and handed to the coordinator for PLAN.md); FeatureCoverage's claims
+re-picked (the schedule-defaults item claims the new defaults; retired values' items removed); glossary entries of
+the retired mechanisms removed or marked retired, `sequence`, `fates`, `tail`, `crashes` rewritten; ExplainerSync,
+OperatorEffect, DirectedHarness, KnownDetections, DirectedBurnTest (three times), FeatureCoverage,
+ParallelBenchHeldOutTest, BurnTest -s 1 (956/0/41/2/1).
+
+**6. Held-out material:** U re-establishes the UNSEEN reproducers and fingerprint (`heldout/unseen/fingerprint.sh`)
+and E the heldout2 ones (`heldout2/fingerprint.sh`) at the generation-6 commit, each in its own track (A does not
+read either); the merge is gated on their two held-out lines and ParallelBenchHeldOutTest as before.
+
+**7. Measurement after the merge (the coordinator's queue):** controls (all 8, both modes, 2 x 120 s,
+`-liveness-detects true`), then quick and hard FaultBench directed (as queue 50/51) against S4bO (43/72 hard) and
+queue 51's TJC, and `@unseen` / `@heldout2` as groups; RarePanel at the new defaults as the reference for the
+fate-biasing options (per-run fate laws, role-conditioned fates, anchored slots, recovery-aware drops), which follow.
 
 ### Late messages per message, and recovery placement (the user's decisions 1-4, 2026-11-29)
 

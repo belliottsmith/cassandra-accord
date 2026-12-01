@@ -169,18 +169,27 @@ public class Schedule
      * recovery coordinators' rates separate, recoveries' decaying). LEGACY: each original coordinator crashes with
      * {@link Options#coordinatorCrashChance}, drawn again by {@link #interleaveRecoveries} for a transaction it gives a
      * recovery (so about 0.675 per transaction), and a recovery followed by another planned crashes with {@link
-     * Options#firstRecoveryCrashChance}. RUN (per transaction, the user's decision of 2026-12-01; meta-randomised): each
-     * run draws the original coordinators' crash chance c uniform in [0, min({@link Options#crashChanceCap}, {@link
-     * Options#coordCrashMax})], each transaction's coordinator crashing with c (drawn once: interleaved recoveries do
-     * not draw again); the first recoveries' chance r log-distributed in [{@link Options#recCrashMin}, {@link
-     * Options#crashChanceCap}], the likelihood of each doubling of r {@link Options#recCrashPerDoubling} times the
-     * previous (1: log-uniform; smaller: high chances rarer), and a decay d uniform in [0, min(0.9, 2 {@link
-     * Options#recoveryCrashDecay})]: a transaction's k-th planned recovery (the last included) crashes with r d^(k-1).
-     * Unplanned flows draw no crashes in either; a recovery {@link #interleaveRecoveries} adds crashes as a first
-     * recovery. Generation only (crash genes are explicit in the text form). (Before 2026-12-01, RUN drew per-run
-     * targets, coordCrashesPerRun and recoveryCrashesPerRun, divided over the transaction count.)
+     * Options#firstRecoveryCrashChance}. RUN (per transaction, the user's decisions of 2026-12-01; meta-randomised):
+     * each run draws the original coordinators' crash chance c and the first recoveries' chance r by its {@link
+     * CrashLaw}; each transaction's coordinator crashes with c (drawn once: interleaved recoveries do not draw again),
+     * and its k-th planned recovery (the last included) with r d^(k-1), the decay d uniform in [0, min(0.9, 2 {@link
+     * Options#recoveryCrashDecay})]. Unplanned flows draw no crashes in either; a recovery {@link
+     * #interleaveRecoveries} adds crashes as a first recovery. Generation only (crash genes are explicit in the text
+     * form). (Before 2026-12-01, RUN drew per-run targets, coordCrashesPerRun and recoveryCrashesPerRun, divided over
+     * the transaction count; at 21ef6526 its law was today's DOUBLING with coordCrashMax 0.6.)
      */
     public enum CrashModel { LEGACY, RUN }
+
+    /**
+     * Under {@link CrashModel#RUN}, the laws of a run's crash chances (the user's decision of 2026-12-01, 13:35: a high
+     * maximum, but runs biased towards a modest rate, visiting both low and high rates less often). TRIANGULAR: the
+     * original coordinators' chance triangular over [0, {@link Options#coordCrashMax}] with its mode at {@link
+     * Options#coordCrashMode}; the first recoveries' triangular over [0, {@link Options#recCrashMax}] with its mode at
+     * {@link Options#recCrashMode} (rarer). DOUBLING (21ef6526's): the coordinators' uniform over [0, min(cap,
+     * coordCrashMax)], the recoveries' by {@link Options#recCrashMin} and {@link Options#recCrashPerDoubling} up to
+     * {@link Options#crashChanceCap}. The decay per successive recovery is the same in both.
+     */
+    public enum CrashLaw { TRIANGULAR, DOUBLING }
 
     /**
      * Who runs Home progress log entries (R-tail.md P2, the user's decision of 2026-11-30). TAIL (legacy): only the
@@ -720,8 +729,16 @@ public class Schedule
         public float firstRecoveryCrashChance = 0.75f;
         /** see {@link CrashModel} (absent: LEGACY) */
         public CrashModel crashModel = CrashModel.LEGACY;
-        /** under {@link CrashModel#RUN}, the largest per-transaction crash chance of original coordinators a run draws (uniform from 0) */
-        public float coordCrashMax = 0.6f;
+        /** see {@link CrashLaw} */
+        public CrashLaw crashLaw = CrashLaw.TRIANGULAR;
+        /** under {@link CrashModel#RUN}, the largest per-transaction crash chance of original coordinators a run draws (from 0) */
+        public float coordCrashMax = 0.9f;
+        /** under {@link CrashLaw#TRIANGULAR}, the mode of the run's coordinator crash chance */
+        public float coordCrashMode = 0.25f;
+        /** under {@link CrashLaw#TRIANGULAR}, the largest crash chance of first recoveries a run draws (from 0) */
+        public float recCrashMax = 0.3f;
+        /** under {@link CrashLaw#TRIANGULAR}, the mode of the run's first-recovery crash chance */
+        public float recCrashMode = 0.02f;
         /** under {@link CrashModel#RUN}, the smallest crash chance of first recoveries a run draws */
         public float recCrashMin = 0.02f;
         /** under {@link CrashModel#RUN}, the relative likelihood of each doubling of the run's first-recovery crash chance (1: log-uniform) */
@@ -958,6 +975,16 @@ public class Schedule
         /** a recovery's anchor is on another transaction's recovery rounds (Y/AC+, Y/CM+; R-interleaving.md 15) at this chance (0: legacy, never) */
         public float anchorOtherChance = 0.1f;
         /**
+         * a recovery's anchor is on another transaction Y's coordinator rounds at this chance (0: off; the 2026-12-01
+         * plan's "planned recoveries from partial knowledge": X's recovery starts while a transaction sharing a key is
+         * mid-flight, e.g. pre-accepted but not committed), its point by {@link #otherCoordAnchorWeights}; Y among the
+         * other transactions sharing a key with X (void, falling to the own draw, if none); text {@code
+         * otherCoordAnchors <chance> <weights>}
+         */
+        public float anchorOtherCoordChance = 0.0f;
+        /** the weights of the anchors on another transaction's coordinator rounds ({@code RoundEngine.OTHER_COORD_ANCHORS}: Y/PA sent; Y/PA delivered ONE, QUORUM; Y/PA replies QUORUM; Y/AC delivered ONE) */
+        public float[] otherCoordAnchorWeights = { 1, 1, 1, 1, 1 };
+        /**
          * a recovery's BEGIN cut head roles on another transaction Y's state (R-interleaving.md 15, addition 2), drawn
          * among present roles beside ANY (the rest): ACCEPTED(Y, b>0) &amp; VOTED(X) &amp; !DECIDED(X), and DECIDED(Y) &amp;
          * !DECIDED(X) (null or zeros: legacy, no head)
@@ -1115,6 +1142,7 @@ public class Schedule
             for (String f : new String[] { "recoveryAnchorWeights", "faultAnchorWeights" }) m.put(f, RoundEngine.RECOVERY_ANCHORS);
             for (String f : new String[] { "coordinatorAnchorWeights", "coordinatorAnchorProfileWeights" }) m.put(f, RoundEngine.COORDINATOR_ANCHORS);
             m.put("otherAnchorWeights", RoundEngine.OTHER_ANCHORS);
+            m.put("otherCoordAnchorWeights", RoundEngine.OTHER_COORD_ANCHORS);
             m.put("fetchPhaseWeights", RoundEngine.FETCH_ANCHORS);
             return m;
         }
@@ -1216,6 +1244,10 @@ public class Schedule
             copy.homeProtocolShare = homeProtocolShare;
             copy.crashModel = crashModel;
             copy.coordCrashMax = coordCrashMax;
+            copy.crashLaw = crashLaw;
+            copy.coordCrashMode = coordCrashMode;
+            copy.recCrashMax = recCrashMax;
+            copy.recCrashMode = recCrashMode;
             copy.recCrashMin = recCrashMin;
             copy.recCrashPerDoubling = recCrashPerDoubling;
             copy.recoveryCrashDecay = recoveryCrashDecay;
@@ -1262,6 +1294,8 @@ public class Schedule
             copy.anchorAllChance = anchorAllChance;
             copy.anchorUnrelatedChance = anchorUnrelatedChance;
             copy.anchorOtherChance = anchorOtherChance;
+            copy.anchorOtherCoordChance = anchorOtherCoordChance;
+            copy.otherCoordAnchorWeights = otherCoordAnchorWeights.clone();
             copy.recoveryYHeadWeights = recoveryYHeadWeights == null ? null : recoveryYHeadWeights.clone();
             copy.cutHeadWeights = cutHeadWeights == null ? null : cutHeadWeights.clone();
             copy.catchUpHeadWeights = catchUpHeadWeights == null ? null : catchUpHeadWeights.clone();
@@ -1435,6 +1469,9 @@ public class Schedule
     /** under LEVELS, the review round's parameters (see {@link Options#anchorUnrelatedChance}; text {@code levelsRules ...}, absent the defaults) */
     public float anchorUnrelatedChance = 0.1f;
     public float anchorOtherChance = 0.1f;
+    /** see {@link Options#anchorOtherCoordChance} (0: off) and its weights (null when off) */
+    public float anchorOtherCoordChance;
+    public @javax.annotation.Nullable float[] otherCoordAnchorWeights;
     public float[] recoveryYHeadWeights = { 0.1f, 0.1f };
     /** (text {@code levelsHeads <cut weights> <catch-up weights>} when not the defaults; "-" for none) */
     public float[] cutHeadWeights = { 0.5f, 0.1f, 0.1f, 0.05f, 0.05f, 0.1f, 0.1f }, catchUpHeadWeights = { 0.6f, 0.2f, 0.2f };
@@ -1619,6 +1656,8 @@ public class Schedule
             schedule.levelsPerShardChance = options.perShardChance;
             schedule.anchorUnrelatedChance = options.anchorUnrelatedChance;
             schedule.anchorOtherChance = options.anchorOtherChance;
+            schedule.anchorOtherCoordChance = options.anchorOtherCoordChance;
+            schedule.otherCoordAnchorWeights = options.anchorOtherCoordChance > 0 ? options.otherCoordAnchorWeights.clone() : null;
             schedule.recoveryYHeadWeights = options.recoveryYHeadWeights == null ? new float[2] : options.recoveryYHeadWeights.clone();
             if (!gapOn(schedule, options, 1)) schedule.cutHeadWeights = options.cutHeadWeights == null ? null : options.cutHeadWeights.clone();
             schedule.catchUpHeadWeights = options.catchUpHeadWeights == null ? null : options.catchUpHeadWeights.clone();
@@ -1742,6 +1781,8 @@ public class Schedule
             schedule.levelsPerShardChance = options.perShardChance;
             schedule.anchorUnrelatedChance = options.anchorUnrelatedChance;
             schedule.anchorOtherChance = options.anchorOtherChance;
+            schedule.anchorOtherCoordChance = options.anchorOtherCoordChance;
+            schedule.otherCoordAnchorWeights = options.anchorOtherCoordChance > 0 ? options.otherCoordAnchorWeights.clone() : null;
             schedule.recoveryYHeadWeights = options.recoveryYHeadWeights == null ? new float[2] : options.recoveryYHeadWeights.clone();
             if (!gapOn(schedule, options, 1)) schedule.cutHeadWeights = options.cutHeadWeights == null ? null : options.cutHeadWeights.clone();
             schedule.catchUpHeadWeights = options.catchUpHeadWeights == null ? null : options.catchUpHeadWeights.clone();
@@ -1936,9 +1977,26 @@ public class Schedule
     static Options runCrashOptions(RandomSource random, Options options)
     {
         Options o = options.copy();
-        o.coordinatorCrashChance = Math.min(o.crashChanceCap, o.coordCrashMax) * random.nextFloat();
-        o.firstRecoveryCrashChance = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
+        if (o.crashLaw == CrashLaw.TRIANGULAR)
+        {
+            o.coordinatorCrashChance = triangular(random.nextFloat(), o.coordCrashMax, o.coordCrashMode);
+            o.firstRecoveryCrashChance = triangular(random.nextFloat(), o.recCrashMax, o.recCrashMode);
+        }
+        else
+        {
+            o.coordinatorCrashChance = Math.min(o.crashChanceCap, o.coordCrashMax) * random.nextFloat();
+            o.firstRecoveryCrashChance = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
+        }
         return o;
+    }
+
+    /** the inverse distribution function at {@code u} of the triangular law over [0, max] with its mode at {@code mode} (clamped into it) */
+    static float triangular(float u, float max, float mode)
+    {
+        if (max <= 0) return 0;
+        double c = Math.max(0, Math.min(max, mode)) / max;
+        double x = u < c ? Math.sqrt(u * c) : 1 - Math.sqrt((1 - u) * (1 - c));
+        return (float) Math.min(1, x * max);
     }
 
     /**
@@ -2125,6 +2183,7 @@ public class Schedule
             sb.append("anchors ").append(floats(recoveryAnchorWeights)).append(' ').append(floats(coordinatorAnchorWeights)).append(' ').append(anchorAllChance).append('\n');
             if (faultAnchorWeights != null) sb.append("faultAnchors ").append(floats(faultAnchorWeights)).append('\n');
             if (otherAnchorWeights != null) sb.append("otherAnchors ").append(floats(otherAnchorWeights)).append('\n');
+            if (anchorOtherCoordChance > 0) sb.append("otherCoordAnchors ").append(anchorOtherCoordChance).append(' ').append(floats(otherCoordAnchorWeights)).append('\n');
             if (fetchPhaseWeights != null) sb.append("fetchAnchors ").append(floats(fetchPhaseWeights)).append('\n');
             for (java.util.Map.Entry<String, String> e : anchorGenes.entrySet())
                 sb.append("anchor ").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
@@ -2448,6 +2507,7 @@ public class Schedule
                         break;
                     case "faultAnchors": schedule.faultAnchorWeights = parseFloats(tokens[1]); break;
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
+                    case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":
                         schedule.suspectGenes.put(tokens[1], tokens[2]);

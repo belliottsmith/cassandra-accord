@@ -667,6 +667,7 @@ public class RoundEngine extends ScheduleDirector
                 if (hit == null) continue;
                 Decision start = starts.directStart(simulation, flow);
                 if (start != null && anchorOf(flow).recovered) counts.merge("levels anchor recovery other " + (hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached"), 1, Integer::sum);
+                if (start != null && schedule.anchorOtherCoordChance > 0) { Anchor drawn = anchor(schedule, flow.genes); if (drawn.other && !drawn.recovered && anchorOf(flow).op != flow.genes.op) counts.merge("levels anchor recovery other coord " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum); }
                 if (start != null) { counts.merge(hit, 1, Integer::sum); if (lastReleased) counts.merge("levels anchor reached through a release", 1, Integer::sum); return start; }
             }
         }
@@ -2040,8 +2041,9 @@ public class RoundEngine extends ScheduleDirector
         {
             int[] own = context.keys(x);
             java.util.TreeSet<Integer> pool = new java.util.TreeSet<>();
+            // (on Y's recovery rounds: Y among those with a planned recovery; on Y's coordinator rounds: any other)
             for (Schedule.FlowGenes f : schedule.flows)
-                if (f.type == Schedule.FlowType.REC && f.op != x && f.op < context.txnCount() && (own == null || sharesKey(own, context.keys(f.op)))) pool.add(f.op);
+                if (f.type == (recovered ? Schedule.FlowType.REC : Schedule.FlowType.COORD) && f.op != x && f.op < context.txnCount() && (own == null || sharesKey(own, context.keys(f.op)))) pool.add(f.op);
             if (pool.isEmpty())
                 return null;
             List<Integer> ys = new ArrayList<>(pool);
@@ -2249,11 +2251,24 @@ public class RoundEngine extends ScheduleDirector
                 other.other = true;
                 return other;
             }
+            if (allowOther && schedule.anchorOtherCoordChance > 0 && unit(mixKey(u + 8)) < schedule.anchorOtherCoordChance)
+            {
+                // (on another transaction Y's coordinator rounds, sharing a key with X: X's recovery while Y is mid-flight)
+                AnchorPoint o = OTHER_COORD_ANCHORS.at(pick(schedule.otherCoordAnchorWeights, unit(mixKey(u + 9))));
+                Anchor other = new Anchor(-1, o.kind, o.side, o.level, all, -1, unit(mixKey(u + 10)), false);
+                other.other = true;
+                return other;
+            }
             a = RECOVERY_ANCHORS.at(pick(schedule.recoveryAnchorWeights, unit(mixKey(u + 2))));
         }
         return new Anchor(op, a.kind, a.side, a.level, all);
     }
 
+    /** the anchors on another transaction's coordinator rounds (the 2026-12-01 plan), in {@link Schedule.Options#otherCoordAnchorWeights}' order */
+    static final AnchorSet OTHER_COORD_ANCHORS = new AnchorSet("other-coord",
+        point(Levels.RoundKind.PRE_ACCEPT, 's', Levels.Level.NONE), point(Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.ONE),
+        point(Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.QUORUM), point(Levels.RoundKind.PRE_ACCEPT, 'r', Levels.Level.QUORUM),
+        point(Levels.RoundKind.ACCEPT, 'd', Levels.Level.ONE));
     /** the anchors on another transaction's recovery rounds (R-interleaving.md 15), in {@link Schedule.Options#otherAnchorWeights}' order */
     static final AnchorSet OTHER_ANCHORS = new AnchorSet("other",
         new AnchorPoint(Levels.RoundKind.ACCEPT, 'd', Levels.Level.ONE, true, false), new AnchorPoint(Levels.RoundKind.ACCEPT, 'd', Levels.Level.QUORUM_1, true, false),
@@ -2270,7 +2285,7 @@ public class RoundEngine extends ScheduleDirector
         if (drawn.other)
         {
             Anchor other = drawn.resolvedOther(context, schedule, flow.genes.op);
-            if (counts != null) counts.merge("levels anchor recovery other " + (other == null ? "void (no Y with a planned recovery)" : "drawn"), 1, Integer::sum);
+            if (counts != null) counts.merge("levels anchor recovery other " + (drawn.recovered ? "" : "coord ") + (other == null ? (drawn.recovered ? "void (no Y with a planned recovery)" : "void (no Y sharing a key)") : "drawn"), 1, Integer::sum);
             if (other != null) return other;
             return anchor(schedule, flow.genes, false).resolved(context, flow.genes.op, counts);
         }
