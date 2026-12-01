@@ -4,6 +4,117 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (09:00 task, refined 12:10: crashes per transaction; total fate's cost and the tail after the schedule; Home runs; checkpoint R44).** Commit: see git log (`crashModel=RUN` per transaction, `idle=JUMP`, Home-run counts; all off by default; Scenario, schedule, known-schedule Fingerprints identical, **features 8d38fb53e326d98b**; the seven tests pass; BurnTest -s 1 956/0/41/2/1). Plan: Design, "TOTAL as the sole fate model". **No requests.** Next (after the user's agreement): the C-rec-8c shortfall under JUMP (planned recoveries from partial knowledge), G6 in every run, then generation 7. Bench
+  `bench/A-r44/` (`screen.sh`, `r44.py`; Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and 2, `-ops
+  1-2`; classes copied to /tmp/A-r44; S4bO43 = R43's S4bO files, S4bO = re-run with this code's new counts).
+  - **Marks for (2), fixed before running** (arms on S4bO: T +seqClock=TAIL,seqFate=TOTAL (as R42/R43); TJ T
+    +seqIdle=JUMP; EJ +seqFate=TOTAL,seqIdle=JUMP (EVENTS clock); RJ +seqIdle=JUMP (RULES, side check)):
+    - H (the hypothesis, arm T): >= 50% of T's tail decisions are taken while a segment still holds messages, and
+      T's tail PROGRESS_LOG decisions with segments held >= 0.5x its excess of tail Home runs over S4bO.
+    - J1 (TJ, EJ): tail Home runs <= 1.1x S4bO and tail-started recoveries <= 1.1x S4bO (T: ~1.4-1.5x); tail decisions
+      with segments held 0 (by construction, a check); tail episodes <= 1.1x S4bO.
+    - Guards (TJ, EJ vs S4bO): every control run passes; decisions <= +10%; runs/s >= -10%; both orders >= -5 points;
+      rec Q NEITHER per run >= 0.9x; client lost not above S4bO's + 50%. RJ: reported only.
+    - RarePanel @control 1200 s, arm TJ (and EJ if J1 passes only there) against r40's S4bO and r42's T (behaviour
+      unchanged since): no rate among rec Q NEITHER, minimal overlap, WP not reported, C-stbl-c, RA F2, F5, F6,
+      C-rec-8c below 0.85x S4bO with non-overlapping 95% intervals.
+  - **R44a (segments-only jump, `seqIdle=JUMP`, superseded by `idle=JUMP`; files `*a-*`)**, per run k1 | k2:
+    H passes: in T, 5.82 | 5.61 of 6.99 | 6.87 tail decisions (83%) are taken while a segment still holds messages
+    (S4bO, RULES: 4.30 | 4.11 of 5.45 | 5.32, 79%), and T's tail PROGRESS_LOG decisions with segments held, 2.04 |
+    1.84, exceed its excess of tail Home runs over S4bO (0.45 | 0.44). TJ (= EJ: with the jump the clock hardly
+    matters): tail Home runs 0.79 | 0.73 (S4bO 0.955 | 0.870: 0.83 | 0.84x; T 1.40), tail-started recoveries 0.361 |
+    0.346 (0.83 | 0.82x; T 0.611), tail episodes 3.01 | 2.91 (0.88x), decisions 97.0 | 106.2 (-5 | -4%; T +9 | +7%),
+    runs/s +3%, both orders 54.3 | 57.3 vs 55.5 | 59.4 (-1.2 | -2.1 points; T's +3.5 | +3.0 gain is lost), rec Q
+    NEITHER 0.99 | 0.95x, anchor fallbacks at quiescence 0.15 vs 0.24 (T 0.73), drain firings 1.28 vs 4.16. RJ
+    (RULES + jump) alike: tail Home runs 0.79, recoveries 0.36. J1 and the guards pass.
+  - **The user's refinement (12:10): the tail acts only once the run's schedule is exhausted.** Built as `idle=JUMP`
+    (replacing `seqIdle`): the jump also goes to registered coordinator timeouts (G6) still awaited, both clocks
+    advancing by the jump (timeouts now on `timeClock()` = events + jumps; unchanged under TAIL). Marks for R44b (set
+    after R44a's results, for the general rule): arms S4bO, J (+idle=JUMP), T, TJ (T +idle=JUMP).
+    - J1' (J, TJ): tail decisions with segments held 0; tail Home runs <= 0.9x S4bO; tail-started recoveries <= 0.9x
+      S4bO; tail episodes <= 0.95x S4bO.
+    - Guards (J, TJ vs S4bO) as R44a's; RarePanel @control 1200 s arms J and TJ against r40's S4bO and r42's T, as
+      R44a's mark.
+    - (2) descriptive: tail Home runs and tail-started recoveries by what the replicas knew (`tail home known`: the
+      furthest status at a reachable node, this node's, whose client waits).
+  - **R44b results** (`r44.py S4bO J T TJ`, per run k1 | k2; every control run passed in every arm):
+    | | S4bO | J | T | TJ |
+    |---|---|---|---|---|
+    | tail Home runs | 0.955 / 0.870 | 0.787 / 0.755 | 1.400 / 1.308 | 0.777 / 0.743 |
+    | tail-started recoveries | 0.435 / 0.421 | 0.353 / 0.357 | 0.611 / 0.593 | 0.355 / 0.348 |
+    | tail episodes / decisions | 3.42 / 5.45 | 3.00 / 4.58 | 5.30 / 6.99 | 2.97 / 4.52 |
+    | tail decisions with segments held | 4.30 (79%) | 0 | 5.82 (83%) | 0 |
+    | idle jumps to a segment / to a timeout | - | 3.28 / 0.15 | - | 6.06 / 0.16 |
+    | decisions | 101.8 / 110.8 | 97.5 / 107.3 | 110.6 / 119.0 | 97.1 / 106.7 |
+    | runs/s | 435 / 384 | 420 / 400 | 410 / 378 | 451 / 414 |
+    | both orders % | 55.5 / 59.4 | 54.8 / 58.0 | 59.0 / 62.4 | 54.3 / 57.4 |
+    | rec Q NEITHER | 0.119 / 0.147 | 0.116 / 0.141 | 0.134 / 0.144 | 0.119 / 0.139 |
+    | anchor fallbacks at quiescence | 0.24 | 0.14 | 0.71 | 0.14 |
+    | segment firings at the drain | 4.16 / 4.41 | 1.35 / 1.45 | 5.07 / 5.19 | 1.28 / 1.37 |
+    | timeouts fired (G6, scheduled) | 0.27 / 0.24 | 0.53 / 0.50 | 0.29 / 0.24 | 0.54 / 0.49 |
+    **J1' passes in J and TJ** (Home runs 0.82 | 0.87x and 0.81 | 0.85x; tail recoveries 0.81 | 0.85x and 0.82 |
+    0.83x; episodes 0.88 | 0.90x and 0.87 | 0.89x); **guards pass** (decisions -4 | -3% and -5 | -4%; runs/s -3 | +4%
+    and +4 | +8%; both orders -0.7 | -1.4 and -1.2 | -2.0 points; rec Q NEITHER >= 0.95x; client lost 0.003 as
+    S4bO). Readings: (i) the coordinator's hypothesis holds, and **not only for TOTAL**: under RULES too 79% of tail
+    decisions are taken while a segment still holds messages; TOTAL only made it worse (no early releases). (ii)
+    With the jump, TOTAL costs nothing over RULES (TJ ~ J on every row; R44a's EJ = TJ: seqClock no longer matters).
+    (iii) T's both-orders gain (+3.5 points) was the tail's doing (tail actions interleaved with held segments); it
+    goes with the jump. (iv) The jump to timeouts doubles the G6 timeouts that fire as scheduled (0.27 -> 0.53),
+    taking them from the tail.
+  - **R44b RarePanel** (`panel.sh`, @control 1200 s run CPU per arm, two in parallel; `pcmp.py`; per run, vs r40's
+    S4bO; * = 95% intervals apart): J | TJ: rec Q NEITHER 0.96 | 0.96x*, minimal overlap 0.99 | 0.99x, WP not
+    reported 0.97 | 0.90x, C-stbl-c 0.93 | 0.92x*, RA F2 0.96 | 0.93x*, F5 0.91 | 0.88x*, F6 0.91 | 0.89x*, C-rec-9
+    0.98 | 0.92x, **C-rec-8c 0.72 | 0.71x* (fails the 0.85x mark)**. (T, r42: C-rec-8c 2.77x*, rec Q NEITHER 1.20x*,
+    minimal overlap 1.38x*.) Per CPU-h (across sessions, so load-confounded) J and TJ are 1.1-1.2x S4bO on most rows
+    and C-rec-8c 0.88 | 0.87x. **Reading:** C-rec-8c (and T's high recovery rates) come from tail recoveries racing
+    messages still held in segments, i.e. recoveries from partial knowledge that nobody planned. With the jump they
+    start only after the schedule is exhausted, so they see more. Under the principle that situation should come from
+    planned recoveries; candidates: recovery anchors "while X's later rounds are held" (a start anchored to a
+    segment's slot rather than its delivery), or a higher competingRecoveryChance under JUMP. Screen those before any
+    default.
+  - **(2) Tail Home runs by what the replicas knew** (`known.py`, S4bO k1; J alike, scaled ~0.82x): of 0.957 tail
+    Home runs per run, the furthest status at a reachable replica is undecided 0.49 (own client waiting 0.43),
+    **committed 0.33 (own 0.30), stable 0.10 (own 0.09)**, applied 0.02 and invalidated 0.02 (both only with another
+    client waiting). Of 0.434 tail-started recoveries: undecided 0.21, **committed 0.15, stable 0.07**, applied or
+    invalidated 0.002. So **half of the tail's Home runs and recoveries concern a transaction already decided at some
+    replica but applied at none**. Why the client is not told directly: the tail's notifyClient (ScenarioState) needs
+    a reachable replica with the transaction Applied with its result (or Invalidated), and that does cover every
+    applied/invalidated case (none occurs with the own client waiting). A Committed or Stable replica has no result:
+    the outcome needs execution, i.e. the reads at every shard and an Apply with the writes, which only a
+    coordinator (original or recovering) computes; so the client cannot be told without a coordinator acting, and the
+    Home run (MaybeRecover: CheckStatus, then Recover, which finds the decision and executes it) is the protocol's way
+    to finish it. These are completion actions, not losses. What could remove them without more recoveries: (a)
+    `idle=JUMP` (the coordinator's own Stable/Apply/Read segments fire before the tail acts: -18%); (b) planned
+    coordinator timeouts (G6) in every run, so a live coordinator whose messages were dropped retries on schedule
+    (Read/Apply retries are its own, not recoveries); (c) a scheduled recovery of the crashed coordinator's
+    transaction (already planned: 1-2 per crashed coordinator). Remaining tail recoveries are then the protocol's
+    liveness backstop, as intended.
+  - **(2) Entry points.** `entryWeights` already allow planned recoveries to start through MaybeRecover
+    (MAYBE_RECOVER, as HomeState.runHome calls it with the node's own progress token): 0.10 for a WITNESS start node,
+    0.05 for UNSEEN and NEITHER (12.5% of runs at S4bO -ops 1-2 have a direct MaybeRecover start; its outcomes are
+    counted `direct MaybeRecover done ProgressToken <status>`). So the user's alternative to homeRuns=GENES exists;
+    the plan (Design, below) retires homeRuns=GENES and meta-randomises the MAYBE_RECOVER weight instead.
+  - **(1) Crashes: `crashModel=RUN` per transaction (built; off by default).** Per run: c ~ U[0, `coordCrashMax`
+    0.6] per original coordinator; first recoveries' r between `recCrashMin` 0.02 and `crashChanceCap` 0.75, each
+    doubling `recCrashPerDoubling` 0.5 times as likely as the previous (truncated exponential in log2 r: mean 0.075,
+    median 0.039, P(r > 0.3) 4%); decay d ~ U[0, 0.8] per successive recovery; the old per-run targets
+    (coordCrashesPerRun, recoveryCrashesPerRun) are gone (they now fail to parse; `crashModel=RUN` before this commit
+    meant them). Screen (Inventory, per run k1 | k2; K6 the defaults, K8 coordCrashMax 0.8, K4 0.4, Kq1
+    recCrashPerDoubling 1 (log-uniform); S4bO43 = R43's):
+    | | S4bO43 | K6 | K8 | K4 | Kq1 |
+    |---|---|---|---|---|---|
+    | crash genes (fired at slot / dead / not fired) | 1.12 (0.52/0.59/0.01) | 0.56 (0.27/0.29/0.00) | 0.68 (0.34/0.34/0.00) | 0.40 | 0.71 |
+    | crashed COORD / REC | 0.93 / 0.18 | 0.46 / 0.10 | 0.57 / 0.11 | 0.30 / 0.10 | 0.45 / 0.26 |
+    | runs with 0 / 1 / 2 / 3+ crashes % | 30/38/24/8 | 57/32/9/1 | 50/36/13/2 | 68/26/6/1 | 51/32/13/4 |
+    | tail Home runs / tail recoveries | 0.96 / 0.44 | 1.18 / 0.49 | 1.15 / 0.48 | 1.23 / 0.52 | 1.25 / 0.50 |
+    | decisions / both orders % / rec Q NEITHER | 101.8 / 55.5 / 0.119 | 106.1 / 59.8 / 0.127 | 106.6 / 58.6 / 0.134 | 106.5 / 59.7 / 0.119 | 106.9 / 59.0 / 0.128 |
+    K6 gives 0.55 crashes per run (in the 0.5-1.2 aim, at its low end), K8 0.68; recoveries crash 0.10 per run (~8%
+    of planned recoveries; Kq1's log-uniform 0.26). Every control run passed. Fewer crashes do not lower the tail's
+    Home runs or recoveries (+20%: more live coordinators stalled on dropped messages, (2)'s committed-not-applied
+    cases). The default stays 0.6 (the coordinator's example); 0.8 is the alternative if the user wants the middle of
+    the range. Default workload (secondary check): not run (expected ~3 coordinator crashes per run at 10
+    transactions; per-transaction rates scale with the transaction count by design).
+
 - **2026-12-01 (08:00 task: the workload mismatch; checkpoint R43).** Bench `bench/A-ops/` (`screen.sh`: the R42
   arms at `-ops 1-2`, Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and 2; `r43.py`, `whyagg.py`,
   `why.py`); measurement commit `c8b7531d` (counts only, Fingerprints identical; ExplainerSync, DirectedHarness pass).
@@ -1778,6 +1889,69 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   be merged before R14's controls are clean. Open for the user: the screen's Q6/order-diversity loss (Open questions).
 
 ## Design
+
+### TOTAL as the sole fate model, the tail after the schedule, crashes and Home runs: plan (2026-12-01; for the user's agreement, nothing defaulted)
+
+**Principle.** Every message's fate and time are part of its round's plan, drawn (keyed) when the round opens: a cut
+at the event, 0-2 further cuts at slots, and the rest's fate (DELIVER / DROP / FAIL) at its own slot; a DROP's
+timeout at its drawn number of events. Nothing releases a planned message early because something waits for it;
+when nothing scheduled can proceed the clocks jump to the next scheduled slot (`idle=JUMP`); the liveness tail acts
+only once no scheduled slot remains, and its actions are the protocol's own liveness (timeouts, Home and Waiting
+progress log runs, local timeouts). R44b shows that the cost R43 measured was idle time spent in the tail, and that
+with the jump TOTAL costs nothing over RULES (TJ ~ J ~ better than S4bO on tail actions and decisions).
+
+**Generation 7 defaults (proposed; one re-baselining, as generation 6's):** late=SEQUENCE, seqFate=TOTAL, idle=JUMP,
+seqClock=EVENTS, crashModel=RUN (coordCrashMax 0.6 or 0.8), homeRuns=TAIL (GENES retired), the S4bO set otherwise.
+Texts of generation <= 6 replay at the last commit before it (as generation 5's RETIRED message).
+
+**ROUND's and RULES's mechanisms: retired, kept, or re-expressed.**
+| mechanism | now | plan |
+|---|---|---|
+| late=ROUND (one fate per round's late part, released in blocks) | default | **retired** (SEQUENCE's segments express its timing per round) |
+| catch-up levels (later events top up earlier rounds' reach) | ROUND only (mode NONE under SEQUENCE) | **retired**; its effect is a further-cut segment of the earlier round |
+| composition (P-first at a later round's cut members) | ROUND only | **re-expressed**: a segment firing at an event is placed before that event's cut (keyed `placeBeforeChance`), already the case; nothing else |
+| superseded remainders (ROUND's LINGER/DROP/DELIVER in catch-up) | ROUND only | **retired** (see restSupersededDrop) |
+| anchor rule D, waiter rule, callback rule (early releases) | RULES | **retired** (TOTAL); anchors stay as start conditions with their fallbacks, which under JUMP come only after the jump |
+| earliest due at quiescence, after the tail | both | **replaced** by idle=JUMP (before fallbacks and the tail) |
+| seqClock=TAIL (tail decisions as slot ticks) | option | **retired** (no effect once the tail runs only after the schedule; R44a EJ = TJ) |
+| drain at the work's end | both | **kept** (slots past the end: the plan's late arrivals) |
+| restSupersededDrop (a rest drops at its slot if its flow moved on) | S4bO 0.6 | **re-expressed as a fate value** drawn at the open, `DELIVER_UNLESS_SUPERSEDED` (a conditional fate, evaluated at the slot, keyed as now); screen against plain fates and against retiring it |
+| seqOlderFirst (earlier rounds' held requests to a later round's cut delivered first) | S4bO 0.75 | **retired as a release**; if the order matters (both orders), re-express as a slot rule: a segment may be drawn *anchored* to a later event of the same transaction (below) |
+| suspectDeliver (an elector's DROP/FAIL turned DELIVER when a suspect recovery is planned) | generation | **kept** (decided at generation, a fate bias) |
+| reply sequences (deferred replies' one rest segment) | SEQUENCE | **kept**, and given the same shape as requests' (a cut by reply level, 0-1 further cut, the rest's fate) |
+| G6 coordinator timeouts (DROP's timeout after drawn events) | some runs | **kept, in every run** (a dropped request's timeout is part of the plan; R44b: the jump fires them as scheduled) |
+| lateHorizonPerFlow (10, measured at 4-15 operations) | SEQUENCE | **re-measure at -ops 1-2**; under JUMP a too-long horizon only reorders (late slots fire after the rest), it no longer idles |
+
+**Biasing fates towards interesting ones (as placement does for recoveries).** All drawn at the round's open, keyed,
+and meta-randomisable (Meta can draw each parameter per run):
+1. *Per-run fate laws:* rest-fate weights from a Dirichlet around the current 0.45/0.3/0.25 (some runs lose much,
+   some nothing); segment count weights; slot law u, u^2 (early) or sqrt u (late).
+2. *Role-conditioned fates:* the rest's fate per recipient role, not per round: roles as placement's (X's and Y's
+   coordinators, common voters of X and Y, X's fast-path electors, NEITHER), so that e.g. Y's PreAccept reaches the
+   common voters late while X's Commit is dropped to them (the both-orders and minimal-knowledge situations the
+   RarePanel counts). Weights per (round kind x role), with a neutral default equal to today's.
+3. *Anchored slots:* a segment's slot drawn relative to another planned round's event (e.g. "just after Y's
+   PreAccept event", "just before X's recovery starts") instead of uniform over the horizon, at a keyed chance; this
+   is how cross-transaction orders become deliberate rather than accidental. A segment anchored to a round never
+   sent falls back to its uniform slot.
+4. *Recovery-aware drops:* with a planned recovery, X's Commit/Stable/Apply rests drop at a higher chance to its
+   would-be quorum (recovery from minimal knowledge), as suspectDeliver does for PreAccept.
+Each is an option, screened at -ops 1-2 by RarePanel rates and QuorumAudit, marks fixed in advance; the best become
+defaults in one later re-baselining.
+
+**Crashes (built: crashModel=RUN per transaction).** Default in generation 7 with coordCrashMax 0.6 (0.55 crashes per
+run at -ops 1-2) or 0.8 (0.68), recoveries ~0.1 per run; Meta draws coordCrashMax, recCrashMin, recCrashPerDoubling,
+recoveryCrashDecay.
+
+**Home runs.** Retire homeRuns=GENES (options homeRunChance, homeRunSpread, homeRunMax, homeProtocolShare) with the
+re-baselining. Planned recoveries keep the MAYBE_RECOVER entry (HomeState.runHome's path: MaybeRecover with the node's
+progress token); Meta draws its weight per run (e.g. U[0, 0.3] for a WITNESS start node, half that otherwise). The
+tail's Home runs stay as the protocol's backstop; half of them finish transactions decided but not applied (R44 (2)),
+which the jump and G6 timeouts in every run reduce without new recoveries.
+
+**Order of work after agreement:** (a) G6 in every run and `DELIVER_UNLESS_SUPERSEDED` / seqOlderFirst-retired arms
+(screen, -ops 1-2); (b) the generation 7 re-baselining (defaults, retirements, KnownDetections, Fingerprints); (c) the
+fate biases 1-4, one screen each.
 
 ### Late messages per message, and recovery placement (the user's decisions 1-4, 2026-11-29)
 

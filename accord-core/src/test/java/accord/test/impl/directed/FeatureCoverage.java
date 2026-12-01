@@ -173,7 +173,7 @@ public class FeatureCoverage
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
                  "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "idle=TAIL", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
@@ -209,10 +209,11 @@ public class FeatureCoverage
         feature("neither-heads", " -schedule-params neitherHeadChances=0.2/0.5", 40, "neitherHeadChances", "neitherQuorum=false"),
         feature("dead-crash-quiescent", " -schedule-params deadCrashAt=QUIESCENT", 40, "deadCrashAt=QUIESCENT"),
         feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
-        feature("crash-run", " -schedule-params crashModel=RUN,coordCrashesPerRun=3,recoveryCrashesPerRun=3,secondRecoveryChance=1", 100, "crashModel=RUN", "coordCrashesPerRun", "recoveryCrashesPerRun", "recoveryCrashDecay", "crashChanceCap"),
+        feature("crash-run", " -schedule-params crashModel=RUN,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
+        feature("idle-jump", " -schedule-params late=SEQUENCE,seqFate=TOTAL,idle=JUMP", 40, "idle=JUMP"),
         feature("seq-clock-tail", " -schedule-params late=SEQUENCE,seqClock=TAIL", 40, "seqClock=TAIL"),
         feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),
         feature("home-coord", " -schedule-params homeCoordChance=0.5", 200, "homeCoordChance"),
@@ -274,9 +275,10 @@ public class FeatureCoverage
         GENERATOR.put("progressLogChance", "draws whether the run schedules progress-log runs (their seed)");
         GENERATOR.put("placeWeights", "draws recoveries' placement roles");
         GENERATOR.put("crashModel=LEGACY", "plans crashes at fixed chances (coordinators drawn again for interleaved recoveries)");
-        GENERATOR.put("crashModel=RUN", "plans crashes at chances drawn per run");
-        GENERATOR.put("coordCrashesPerRun", "draws the run's coordinator crash chance");
-        GENERATOR.put("recoveryCrashesPerRun", "draws the run's first recoveries' crash chance");
+        GENERATOR.put("crashModel=RUN", "plans crashes at per-transaction chances drawn per run");
+        GENERATOR.put("coordCrashMax", "draws the run's coordinator crash chance (uniform up to it)");
+        GENERATOR.put("recCrashMin", "draws the run's first recoveries' crash chance (its lower bound)");
+        GENERATOR.put("recCrashPerDoubling", "draws the run's first recoveries' crash chance (likelihood per doubling)");
         GENERATOR.put("recoveryCrashDecay", "draws the run's decay of successive recoveries' crash chances");
         GENERATOR.put("crashChanceCap", "caps the run's crash chances");
         GENERATOR.put("crashNodeChance", "draws whether a crash takes its node down");

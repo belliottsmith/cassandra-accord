@@ -445,10 +445,66 @@ public class RoundEngine extends ScheduleDirector
     /** under seqClock=TAIL, the liveness tail's decisions (R-tail.md P3; else 0) */
     long tailTicks;
 
-    /** the clock of SEQUENCE's slots: the round events opened, and under seqClock=TAIL the tail's decisions too */
+    /** under idle=JUMP, the clocks' jumps to the earliest scheduled slot left (else 0): the slot clock's and the event clock's (timeouts) */
+    long idleTicks, idleEvents;
+
+    /** the clock of SEQUENCE's slots: the round events opened, under seqClock=TAIL the tail's decisions too, and under idle=JUMP its jumps */
     private long slotClock()
     {
-        return openedEvents + tailTicks;
+        return openedEvents + tailTicks + idleTicks;
+    }
+
+    /** the clock of registered coordinator timeouts (G6): the round events registered, and under idle=JUMP its jumps */
+    private long timeClock()
+    {
+        return eventCount + idleEvents;
+    }
+
+    /** @return the earliest due sequence that holds messages still pending (null if none) */
+    private @Nullable Seq earliestHolding()
+    {
+        for (Seq q : seqsByDue) if (heldPending(q)) return q;
+        return null;
+    }
+
+    /**
+     * under idle=JUMP, when nothing scheduled can proceed: the clocks jump to the earliest scheduled slot left, a
+     * segment holding messages or a registered timeout still awaited by a node not isolated (ties: the segment), by
+     * the same number of ticks; the segments then due fire, in slot order, at the window's head (counted {@code at idle
+     * jump}), and a due timeout fires at the next decision (step 1a')
+     * @return true if that enacted something, or made a timeout due
+     */
+    private boolean idleJump(Choices choices)
+    {
+        Seq first = sequences() ? earliestHolding() : null;
+        DueTimeout timeout = null;
+        for (DueTimeout t : timeoutsDue)
+        {
+            if (!choices.awaitingReplies.contains(t.awaiting) || isolated.containsKey(t.awaiting.node())) continue;
+            timeout = t;
+            break;
+        }
+        long toSegment = first == null ? Long.MAX_VALUE : Math.max(0, first.due - slotClock());
+        long toTimeout = timeout == null ? Long.MAX_VALUE : Math.max(0, timeout.due - timeClock());
+        if (first == null && timeout == null) return false;
+        long jump = Math.min(toSegment, toTimeout);
+        idleTicks += jump;
+        idleEvents += jump;
+        counts.merge("levels idle jumps " + (toSegment <= toTimeout ? "to a segment" : "to a timeout"), 1, Integer::sum);
+        counts.merge("levels idle jump ticks", (int) jump, Integer::sum);
+        List<Seq> due = new ArrayList<>();
+        for (Seq q : seqsByDue) { if (q.due > slotClock()) break; due.add(q); }
+        List<Action> actions = new ArrayList<>();
+        for (Seq q : due) actions.addAll(fire(q, "at idle jump"));
+        if (!actions.isEmpty())
+        {
+            List<Action> rest = new ArrayList<>(window);
+            window.clear();
+            window.addAll(actions);
+            window.addAll(rest);
+            return true;
+        }
+        return toTimeout <= toSegment;
     }
 
     /**
@@ -733,6 +789,10 @@ public class RoundEngine extends ScheduleDirector
             pendingSet.remove(release);
             return released(true, count(deliver(release, simulation.isWorkComplete() ? "levels drain" : "levels release unawaited", null)));
         }
+        // (under idle=JUMP, before any fallback or tail action: the clocks jump to the earliest scheduled slot left, a
+        //  segment holding messages or a registered timeout, which fires)
+        if (schedule.idle == Schedule.Idle.JUMP && !simulation.isWorkComplete() && idleJump(choices))
+            return redecide(simulation, choices);
         // (a flow whose anchor is never reached starts at quiescence, counted: heals first, then held coordinators in their
         //  order, then recoveries)
         if (faultsAndHeals(simulation, true))
@@ -773,6 +833,12 @@ public class RoundEngine extends ScheduleDirector
             long call = simulation.calls();
             if (lastTailDecision != call - 1) counts.merge("tail episodes", 1, Integer::sum);
             if (lastTailDecision != call) counts.merge("tail decisions", 1, Integer::sum);
+            // (measurement: tail decisions taken while a segment still holds messages, by the decision's category)
+            if (sequences() && lastTailDecision != call && earliestHolding() != null)
+            {
+                counts.merge("tail with segments held", 1, Integer::sum);
+                counts.merge("tail with segments held: " + tail.category, 1, Integer::sum);
+            }
             lastTailDecision = call;
         }
         if (tail == null && schedule.deadCrashAt == Schedule.DeadCrash.QUIESCENT && fireDeadCrashes(choices))
@@ -1361,7 +1427,7 @@ public class RoundEngine extends ScheduleDirector
         if (schedule.timeoutDelayWeights == null && genes.timeoutEvents == null) return;
         int n = genes.timeoutEvents != null ? genes.timeoutEvents : schedule.drawnTimeout(key);
         if (n <= 0 || message.awaiting() == null) return;
-        DueTimeout t = new DueTimeout(message.awaiting(), eventCount + n, orderKey(genes.ordSeed, message), round);
+        DueTimeout t = new DueTimeout(message.awaiting(), timeClock() + n, orderKey(genes.ordSeed, message), round);
         int at = timeoutsDue.size();
         while (at > 0 && (timeoutsDue.get(at - 1).due > t.due || (timeoutsDue.get(at - 1).due == t.due && timeoutsDue.get(at - 1).order > t.order))) --at;
         timeoutsDue.add(at, t);
@@ -1378,7 +1444,7 @@ public class RoundEngine extends ScheduleDirector
         for (java.util.Iterator<DueTimeout> it = timeoutsDue.iterator() ; it.hasNext() ; )
         {
             DueTimeout t = it.next();
-            if (t.due > eventCount) break;
+            if (t.due > timeClock()) break;
             if (!choices.awaitingReplies.contains(t.awaiting)) { it.remove(); counts.merge("levels timeout no-op", 1, Integer::sum); continue; }
             if (isolated.containsKey(t.awaiting.node())) continue;
             it.remove();
@@ -1410,7 +1476,7 @@ public class RoundEngine extends ScheduleDirector
             for (accord.test.impl.directed.DirectedNetwork.AwaitingReply a : choices.awaitingReplies)
             {
                 if (n <= 0 || !a.node().equals(reply.dst()) || a.messageId() != reply.requestId()) continue;
-                timeoutsDue.add(new DueTimeout(a, eventCount + n, orderKey(genes.ordSeed, reply), round));
+                timeoutsDue.add(new DueTimeout(a, timeClock() + n, orderKey(genes.ordSeed, reply), round));
                 timeoutsDue.sort((x, y) -> x.due != y.due ? Long.compare(x.due, y.due) : Long.compare(x.order, y.order));
                 break;
             }

@@ -159,6 +159,7 @@ final class Tail
      */
     @Nullable Decision tail(DirectedSimulation simulation, Choices choices, List<InFlight> unscheduled, List<InFlight> throttled)
     {
+        this.simulation = simulation;
         if (!unscheduled.isEmpty())
         {
             InFlight message = tailPick(unscheduled);
@@ -308,6 +309,9 @@ final class Tail
                     String why = homeWhy(op, run);
                     d.homeWhy.put(run.node() + ":" + op, why);
                     d.counts.merge("tail home why " + why, 1, Integer::sum);
+                    String known = homeKnown(op, run);
+                    d.homeKnown.put(run.node() + ":" + op, known);
+                    d.counts.merge("tail home known " + known, 1, Integer::sum);
                 }
                 d.counts.merge("tail home at " + (op < 0 ? "an unplanned transaction's node" : d.keySharingCoordinators(op).contains(run.node()) ? "a coordinator" : "another node"), 1, Integer::sum);
                 return Decision.of(run, Choice.Verb.RUN, "unstall");
@@ -338,6 +342,31 @@ final class Tail
         for (ScheduleDirector.SFlow f : d.flows)
             if (f.genes.op == op && f.genes.type == Schedule.FlowType.REC && f.start.done) recStarted = true;
         return (own ? "own client waiting" : "other client waiting") + ", " + coord + ", decision " + (!sent ? "none sent" : atNode ? "at node" : "sent, not at node") + ", " + (recStarted ? "rec started" : "no rec started");
+    }
+
+    /** the simulation of the latest {@link #tail} call (for measurement) */
+    private DirectedSimulation simulation;
+
+    /**
+     * (measurement) what the replicas know of a Home entry's transaction as the tail runs it: the furthest status at a
+     * reachable node (undecided, committed, stable, preapplied, applied, truncated, invalidated), this node's, and
+     * whose client is waiting
+     */
+    String homeKnown(int op, ProgressLogChoice run)
+    {
+        String[] names = { "undecided", "committed", "stable", "preapplied", "applied", "truncated", "invalidated" };
+        int[] best = { -1, -1 };
+        accord.test.impl.directed.LocalCommands.forEach(simulation.nodes().values(), run.txnId, (node, store, txnId, command) -> {
+            if (d.isolated.containsKey(node.id())) return;
+            accord.primitives.SaveStatus st = command.saveStatus();
+            int rank = st.is(accord.primitives.Status.Invalidated) ? 6 : st.is(accord.primitives.Status.Truncated) ? 5
+                     : st.hasBeen(accord.primitives.Status.Applied) ? 4 : st.hasBeen(accord.primitives.Status.PreApplied) ? 3
+                     : st.hasBeen(accord.primitives.Status.Stable) ? 2 : st.hasBeen(accord.primitives.Status.Committed) ? 1 : 0;
+            best[0] = Math.max(best[0], rank);
+            if (node.id().equals(run.node())) best[1] = Math.max(best[1], rank);
+        });
+        String own = op < 0 ? "unplanned" : !d.context.isComplete(op) ? "own client waiting" : "other client waiting";
+        return (best[0] < 0 ? "none" : names[best[0]]) + " (here " + (best[1] < 0 ? "none" : names[best[1]]) + "), " + own;
     }
 
     /** a keyed coin (true with the given chance): of {@link Schedule#tailSeed}, the name and how often it has been tossed */
