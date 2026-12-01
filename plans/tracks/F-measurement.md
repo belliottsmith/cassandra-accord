@@ -1601,6 +1601,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   53937eb6, R35's protocol, -jobs 4. For the user: decision-round fates (55% of late parts lost), Home-run chain length,
   whether seqOlderFirst and restSupersededDrop belong under total fates.
 
+- **08:00, workload mismatch found (the user's question: how 4.7 failed coordinators with 1-2 transactions per run?):**
+  A's screens since at least R42 (bench/A-crash/screen.sh, OPTS without -ops) ran Inventory at the default workload,
+  4-15 operations per run (Genome: 4 + nextInt(12); A's "~9.9 transactions per run"), while all benchmarks run -ops 1-2.
+  The crash and tail counts (7.4 crash genes, 13 Home runs, 7.5 tail recoveries per run) are at that workload; R's tail
+  census probably too. A resumed: confirm, list affected screens, re-measure at -ops 1-2, answer from code what ends a
+  run and why the tail's Home runs recover; screens at -ops 1-2 from now on. Lesson: a screen must use the benchmarks'
+  workload (check OPTS against the queue's N).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
