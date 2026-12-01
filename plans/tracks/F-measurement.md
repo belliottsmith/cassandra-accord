@@ -1655,6 +1655,19 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   under meta-randomisation, but the law biased towards a modest rate, tapering at both ends.** A resumed with these.
   Queue 51 TJC quick 16/16.
 
+- **16:06, R45 merged (track-A `74bc1022`; features `3c17b165463ceb06`, others identical; eight tests pass)**:
+  crashLaw=TRIANGULAR (coordinators over [0, 0.9] mode 0.25, first recoveries [0, 0.3] mode 0.02): 0.73 crashed flows
+  per run (0.58 / 0.15), 47% of runs none; G6 in every run (gapShares=0.5/0.5/0.5/1, timeoutDelayWeights=0/1): tail
+  timeouts 0.37x, tail recoveries 0.80-0.93x, panel 0.95-1.01x: passes; anchorOtherCoordChance (recoveries anchored on
+  another transaction's coordinator rounds) leaves C-rec-8c unchanged (0.99x): fails; next hypothesis: C-rec-8c came
+  from recovery rounds timing out on slow (not dropped) replies. Re-baselining plan (generation 6) in A-control.md.
+- **16:10, queue 51 TJC hard (S4bO + TOTAL + JUMP + crashModel=RUN doubling 0.6, at 21ef6526): 35/72** vs S4bO 43/72;
+  mean P@600s 0.58 -> 0.49; medium-path-quorum 6 -> 3, committed-no-wait 4 -> 1, discard rate 0.41x (p 0.09),
+  privileged-skip-earlier-wait 8 -> 7, recover-accept-skip-wait 8 -> 7, fast-quorum-medium-path 1 -> 0,
+  **recover-await-committed 0 -> 1** (the first without RA2), privileged-coord-wp 8/8; runs/s 926 vs 1009. None
+  significant per config, but a consistent drop. **Queue 52** (after 51): hard ablations TJ (no crash change) and TJT
+  (TJ + the triangular crash law) to locate it. The re-baselining waits for them.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
