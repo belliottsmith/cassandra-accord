@@ -1589,6 +1589,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   run-agent.sh; A resumed at 07:40 (commits to 23aef034: crashModel=RUN, the crash breakdown 7.4 crashed flows per run,
   homeRuns=GENES, screen R42 started).
 
+- **07:40, R42 merged (`416748d6`, track-A `53937eb6`; features `ff84d9c8bae89f58`, others identical; eight tests pass)**:
+  options crashModel=RUN (per-run rates: ~2 original-coordinator crashes and ~0.4 recovery crashes expected, decaying per
+  successive recovery), homeRuns=GENES (scheduled Home runs with placement; homeProtocolShare for the tail's own),
+  seqFate=TOTAL (no anchor/waiter/callback early releases under SEQUENCE). Crash breakdown at controls: 7.4 crashed flows
+  per run (4.7 original coordinators at 0.5, 1.7 drawn again by interleaved recoveries, 1.0 first recoveries; none from
+  unplanned flows). Screen: crashes 7.4 -> 2.4 (17% of runs none), but tail recoveries 8.2 -> 8.6: they come from
+  decisions never reaching home replicas (S4bO's fates lose 55% of late parts); scheduled Home runs: tail recoveries
+  0.67x, Home runs 2.3x, runs/s -12%; TOTAL alone lowers C-stbl-c/F5/F6 to 0.74-0.80x and doubles the drain; combined
+  KHT passes all guards but runs/s (-13/-16%), panel >= 0.89x, C-rec-8c 2.8x. **Queue 50**: S4bOX (S4bO + the four) at
+  53937eb6, R35's protocol, -jobs 4. For the user: decision-round fates (55% of late parts lost), Home-run chain length,
+  whether seqOlderFirst and restSupersededDrop belong under total fates.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
