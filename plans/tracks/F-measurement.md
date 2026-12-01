@@ -1609,6 +1609,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   run and why the tail's Home runs recover; screens at -ops 1-2 from now on. Lesson: a screen must use the benchmarks'
   workload (check OPTS against the queue's N).
 
+- **08:19, queue 50:** S4bOX controls clean at keys 1 and 2; quick and hard next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
