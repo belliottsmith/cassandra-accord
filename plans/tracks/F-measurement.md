@@ -1577,6 +1577,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   segments 0.5x; passes) as options. Queue 49 repointed to fc8dcbca (same behaviour, faster). R41's detection arm not
   run: superseded by the user's total-fate and crash decisions. A fresh on those.
 
+- **12-01 00:02, queue 48 done (S4b at 75dc3e39):** controls clean; quick 15/16; hard 36/72; @unseen 1/24; @heldout2
+  29/32 (A35-P: 29, 3, 30).
+- **12-01 07:21, queue 49 done (S4bO at fc8dcbca = R39 behaviour + P4's speed-up): controls clean; quick 16/16; hard
+  43/72; @unseen 1/24; @heldout2 30/32.** vs A35-P: mean P@600s 0.38 -> 0.58; every hard config >= P:
+  recover-accept-skip-wait 4 -> 8 (5.7x, p 0.004), discard 4.2x (p 0.005), committed-no-wait 0 -> 4 (p 0.03),
+  medium-path-quorum 3 -> 6 (3.4x, p 0.09), privileged-skip-earlier-wait 6 -> 8 (2.8x, p 0.08), fast-quorum-medium-path
+  0 -> 1 (its first since F42). Runs per CPU-s 1009 vs 888 (P4's refactor, ~1.13x of the rate ratios). Hard series:
+  gen 5 27, P 29, SP 24, S3N2 35, S4b 36, S4bO 43. @unseen 1 vs 3 of 24 (group score; not significant), @heldout2 equal.
+- **00:20, A's session ended on "Request timed out"** (not in the retry patterns): added ("timed out") to
+  run-agent.sh; A resumed at 07:40 (commits to 23aef034: crashModel=RUN, the crash breakdown 7.4 crashed flows per run,
+  homeRuns=GENES, screen R42 started).
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
