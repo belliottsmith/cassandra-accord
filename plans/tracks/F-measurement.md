@@ -1712,6 +1712,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   + JUMP; re-centre the crash law nearer the old effective coordinator rate (~0.6 per transaction) keeping the tapered
   shape and rare recovery crashes (to the user). Queue 53 (powered @unseen) starting.
 
+- **21:35, the user agrees:** adopt TOTAL + JUMP; re-centre the crash law (coordinator mean ~0.6 per transaction,
+  tapered at both ends, recovery crashes rare), meta-randomised like the other parameters (a sensible mean with
+  tapering occurrence of higher and lower chances). For A at its next checkpoint (on topology now); then its arm joins
+  the @unseen comparison.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
