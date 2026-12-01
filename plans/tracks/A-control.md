@@ -4,6 +4,69 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (08:00 task: the workload mismatch; checkpoint R43).** Bench `bench/A-ops/` (`screen.sh`: the R42
+  arms at `-ops 1-2`, Inventory + QuorumAudit control 1,500 runs warm-up 300, keys 1 and 2; `r43.py`, `whyagg.py`,
+  `why.py`); measurement commit `c8b7531d` (counts only, Fingerprints identical; ExplainerSync, DirectedHarness pass).
+  - **(1) Confirmed.** Inventory and QuorumAudit without `-ops` draw 4 + nextInt(12) operations (Genome.random:
+  4-15, about 9.9 transactions per run); RarePanel defaults to `-keys 1 -ops 1-2` (Request 14's), as do the
+  benchmarks. **Screens at the default workload since R35:** R36 (`A-part/measure.sh`, `qa.sh`), A-seqprof, R37, R38,
+  R39 (`measure.sh`, `measure2.sh`), R40 (`A-part/r40/measure.sh`), R41 (`A-p4`: eq, speed, p3, prof, screen), R42
+  (`A-crash`: screen, screenb and the probes), and **R's tail census** (`bench/R-tail`: 300 runs, all with 2+
+  transactions, 6.3 coordinator crashes). At `-ops 1-2`: R35 (`A-late/measure.sh`), `A-rebase`, and every RarePanel
+  (R39-R42).
+  - **(2) At -ops 1-2** (per run, k1 | k2; P = placeCoord=LOW; X = S4bOX; 1.51 transactions per run, 51% with 2):
+    | | P | S4bO | K | H | T | X |
+    |---|---|---|---|---|---|---|
+    | crash genes (fired live / dead) | 1.12 (0.54/0.58) | 1.12 (0.52/0.59) | 1.33 (0.67/0.65) | 1.12 | 1.12 | 1.32 |
+    | crashed COORD / REC | 0.94 / 0.18 | 0.93 / 0.18 | 0.93 / 0.39 | same as S4bO | same | 0.93 / 0.39 |
+    | runs without a crash | 30% | 30% | 22% | 30% | 30% | 22% |
+    | tail episodes / decisions | 3.7 / 6.0 | 3.4 / 5.5 | 3.5 / 5.5 | 2.8 / 4.3 | 5.3 / 7.0 | 4.3 / 5.6 |
+    | tail Home runs | 1.07 / 1.05 | 0.96 / 0.87 | 0.98 / 1.00 | 0.44 / 0.44 (+2.14 sched) | 1.40 / 1.31 | 0.66 / 0.66 (+2.49) |
+    | tail-started recoveries | 0.49 / 0.46 | 0.43 / 0.42 | 0.43 / 0.41 | 0.18 / 0.20 (+0.61) | 0.61 / 0.59 | 0.27 / 0.25 (+0.72) |
+    | decisions | 110 / 119 | 102 / 111 | 105 / 114 | 115 / 127 | 111 / 119 | 127 / 136 |
+    Crash genes: coordinatorCrashChance 0.76, interleaved recoveries' second draw 0.18, first recoveries 0.18 per run
+    (S4bO). **Why each tail-started recovery happens** (S4bO k1; P alike): own client waiting 88% (another's 12%);
+    coordinator crashed 40%, live 60%; decision none sent 47%, **sent but not delivered to the Home node 0%**, delivered
+    to it 38%; a planned recovery had started 79%. Coarse: crashed + no decision 19%, crashed + decision sent 21%,
+    **live + no decision 28%** (a live coordinator stalled on dropped or held replies: the tail picks a Home run before
+    its timeouts), live + decision sent 32%. Other: fast decisions S4bO 0.129 | 0.223 vs P 0.116 | 0.207 (1.11 |
+    1.08x: **R40's fast-decision gap, 0.85x at the default workload, is absent**); X 1.00 | 0.81x; PA overtaken then
+    delivered P 0.83, S4bO 0.41 | 0.46, X 0.76 | 0.86 per run (R39's 2.7 at the default workload was S4bO > P).
+  - **(3) The code (for the user's question a).** A run's work is complete once every client has a reply
+    (`isWorkComplete`); the run ends when the director returns nothing and the clock cannot advance. Clients get
+    replies from their coordinator, or from the tail (`client told by replica`: a reachable replica has the txn
+    Applied or Invalidated; `client lost`). Home runs come **only from the liveness tail** (progressLogChance 0), and
+    only while the work is incomplete: `Tail.tail` returns before its `unstall` once the work is complete. A Home
+    entry is offered whenever a home-shard replica's DefaultProgressLog has a Home timer (any HomePhase that expects
+    progress: Undecided, AwaitReadyToExecute, ReadyToExecute); the tail runs one when nothing scheduled can proceed
+    and its keyed pick takes the 'home' category (uniform among timeouts, Waiting, Home, local timeouts). HomeState
+    stays Undecided until the replica learns the decision is **durably** stable (`durability().isDurablyStable()`,
+    carried by the coordinator's or a recoverer's later messages, e.g. InformDurable), not merely when a Commit or
+    Stable arrives: hence 38% of recoveries start at a node the decision did reach. `runHome` calls MaybeRecover with
+    its progress token: CheckStatus to a quorum; if the merged status shows progress past the token (or durable, or
+    a coordinator active) it reports the new token, else it recovers (RecoverWithRoute, or Invalidate if unknown).
+    So a Home run recovers the first time if a quorum knows nothing newer than this replica, and the next time
+    otherwise.
+  - **What changes from R36-R42.** (i) R42's crash finding: at -ops 1-2 the legacy model already gives 1.1 crashes
+    per run (0.62 of coordinators), and **crashModel=RUN raises crashes to 1.32** (its per-run expectation over 1-2
+    transactions caps near 0.62 per coordinator, and recovery crashes double to 0.39): its parameters were set for
+    the wrong workload. (ii) 'Tail recoveries are loss-driven (decisions not reaching home replicas)' is wrong at
+    -ops 1-2: none are 'sent, not at node'; 40% follow a crash, 28% a live but stalled coordinator, 32% a decision
+    that is not yet known durable. (iii) homeRuns=GENES now passes its tail marks (tail Home runs 0.46x, tail
+    recoveries 0.43 | 0.48x) but triples Home runs (2.6 vs 0.96) and recoveries from Home runs (0.79 vs 0.43).
+    (iv) seqFate=TOTAL raises tail Home runs 1.47x and tail recoveries 1.4x at -ops 1-2 (default: 1.0 | 0.92x).
+    (v) R40's fast-decision gap and R39's overtaking ranking do not hold at -ops 1-2. (vi) R41's P4 speed-up is
+    byte-identical behaviour regardless (its % was measured at the default workload); RarePanel results (R39-R42)
+    were already at -ops 1-2 and stand. Q6 at -ops 1-2 is 0.02 per run (1.36 at the default), so R36-R42's Q6
+    guards say little about the benchmarks.
+  - **Proposal (for the user's crash decision):** make RUN's rates per transaction, not per run: each run draws a
+    coordinator chance uniform in [0, 2c] and a first-recovery chance uniform in [0, 2r] with the decay as now; with
+    c 0.3, r 0.05 that is about 0.45 coordinator + 0.04 recovery crashes per run at -ops 1-2 (and ~3 at 10
+    transactions). Not built: the target should be the user's, given 1.1 crashes per run today. Queue 50's S4bOX
+    therefore measures *more* crashes than S4bO, not fewer.
+  - **Checkpoint R43 (2026-12-01).** Commit `c8b7531d` and notes. From now on screens run at -ops 1-2 (the default
+    workload only as a secondary check). No requests.
+
 - **2026-11-30 (22:05 task: the user's decisions on crashes, R-tail.md P2 and P5; in progress, checkpoint R42).**
   Bench `bench/A-crash/` (`screen.sh inv|panel`, classes copied to /tmp/A-r42; `/tmp/A-probe/Probe.java`: generator
   only, crash genes per run by source).
