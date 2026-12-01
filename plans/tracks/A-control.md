@@ -4,6 +4,50 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-01 (16:15 task: C-rec-8c's origin and slow-reply timeouts; what in TJC could cost medium-path-quorum and
+  committed-no-wait; checkpoint R46).** Bench `bench/A-r46/` (`act.sh`). Queue 51 (from the coordinator):
+  TJC hard 35/72 vs S4bO 43/72 (mean P@600s 0.58 -> 0.49; medium-path-quorum 6 -> 3, committed-no-wait 4 -> 1, ...);
+  queue 52 ablates TJ and TJT.
+  - **Built (counts and a tool only):** `ActivationRates` (per fault config and arm, over the same genomes: shares of
+    runs that activate the config's faults, fail, and fail after activating; a diagnosis, never steering) and the
+    director count `rec retry same node <earlier origin> -> <later origin>, same|new flow, awaited|no await, timed
+    out|no timeout` (a node's BeginRecovery followed by its own at a higher ballot, the earlier heard by a majority and
+    deciding nothing at its ballot: C-rec-8c's shape, from the director's rounds).
+  - **Readings planned (descriptive, no pass marks):** per config, S4bO vs J isolates the jump under RULES, S4bO vs T
+    TOTAL without the jump, T vs TJ the jump under TOTAL, TJ vs TJC the doubling crash law (fewer crashes), TJ vs TJT
+    the triangular one; a mechanism is implicated when the activation share falls along it by more than its 95%
+    interval (1,500 runs per arm: about +-0.02 at 0.2).
+  - **(b) Activation shares** (`act.txt`; 1,500 runs per config and arm, same genomes; S4bO | J | T | TJ | TJC | TJT):
+    medium-path-quorum 0.172 | 0.168 | 0.137 | 0.169 | 0.167 | 0.171; committed-no-wait 0.029 | 0.029 | 0.017 | 0.025
+    | 0.025 | 0.025; discard-preaccept-deps 0.134 | 0.128 | 0.116 | 0.127 | 0.134 | 0.127; privileged-skip-earlier-wait
+    0.155 | 0.149 | 0.192 | 0.148 | 0.136 | 0.145; recover-accept-skip-wait 0.017 | 0.017 | 0.021 | 0.018 | 0.011 |
+    0.013; fast-quorum-medium-path 0.338 | 0.325 | 0.299 | 0.326 | 0.339 | 0.333; recover-await-committed 0.011 |
+    0.011 | 0.009 | 0.013 | 0.011 | 0.011. No run failed (detections are ~1e-5 per run: not measurable here). Runs/s
+    TJC 1.2x S4bO (571 vs 470 on medium-path-quorum). **Reading:** TJC reaches the faults' switches as often as S4bO
+    (medium-path-quorum 0.97x, committed-no-wait 0.86x, within or near the intervals); none of the mechanisms
+    (jump, TOTAL with the jump, the crash laws) lowers activation beyond noise, except T without the jump (lower on
+    most) and the crash laws on recover-accept-skip-wait (0.65x, 17 vs 26 runs: suggestive). So TJC's 35/72 vs 43/72,
+    if real, comes **after activation**: what follows the switch (the harm's propagation), not reaching it. The
+    mechanism that changed after activation is the tail's timing: S4bO takes 79% of its tail decisions while
+    segments still hold messages (1.16 Home runs, 0.55 awaited-reply timeouts, 1.32 crashed-coordinator timeouts per
+    run), i.e. recoveries and timeouts racing late messages; under the jump these wait until the schedule is
+    exhausted. RarePanel agrees (TJ per run: C-rec-8c 0.71x, RA F5 0.88x, F6 0.89x, C-stbl-c 0.92x; R44b). The crash law
+    (TJ vs TJC) reads as second order at activation; queue 52's TJ vs TJT vs TJC separates it on detections.
+  - **(a) C-rec-8c's shape by origin** (`retry-*.txt`, Inventory 3,000 runs, keys 1; per run): a node's BeginRecovery
+    followed by its own at a higher ballot, the earlier heard by a majority and deciding nothing: S4bO 0.0060, T 0.0096,
+    TJ 0.0060. In S4bO and TJ nearly all are **a planned recovery followed by another planned recovery placed at the
+    same node** (0.006; new flow, no await, no timeout); T's excess is tail Home runs re-recovering at the node of an
+    earlier planned recovery (0.0053, of which 0.002 after a timeout). Only 18-29 events per arm: weak power, and this
+    count does not reproduce RarePanel's S4bO-TJ gap (it is one config of RarePanel's eight, without conformance's
+    exact 'decided'). **Reading:** the retry at the same node is mostly placement (a second recovery at the first's
+    node), and partly the progress log re-running a recovery at its node; timeouts of slow replies explain at most a
+    third. **Proposal (not built):** a placement role for later recoveries, SAME (the previous recovery's node, as a
+    progress log retries), at a weight, rather than slow-reply timeouts first; then held-reply timeouts if C-rec-8c
+    is still short.
+  - **Checkpoint R46.** Commit: see git log (ActivationRates; the retry counts; Fingerprints identical, features
+    3c17b165463ceb06 unchanged; ExplainerSync, DirectedHarness pass). No requests. Next: the SAME placement role
+    (screen with RarePanel C-rec-8c and the R45 guards), then the held-reply timeouts; re-baselining after queue 52.
+
 - **2026-12-01 (13:35 task: the crash law; C-rec-8c from planned recoveries; G6 in every run; the re-baselining plan; checkpoint R45).**
   Bench `bench/A-r45/` (`screen.sh`, `r45.py`, `panel.sh`; Inventory + QuorumAudit control 1,500 runs warm-up 300, keys
   1 and 2, `-ops 1-2`, one JVM at a time while queue 51 runs; classes /tmp/A-r45).
