@@ -1741,6 +1741,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   TJ, a weighted transaction-count option, the re-centred crash law, a proposal to generalise Meta to per-parameter
   tapered laws, and the updated generation-6 plan.
 
+- **11:53, R49 merged (track-A `a6a9ad14`; features `db29d07e6f632a10`, others identical; eight tests pass)**:
+  coordCrashMin and `-ops-weights`. Workload (TJ, fixed 1-12 transactions, keys 1 and 2): single-transaction runs add
+  nothing to the panel; most rates per CPU-hour rise steeply 2 -> 3-4 and turn down between 4 and 6; best fixed count 4;
+  pair faults activate best at 2-3, multi-transaction faults at 4-8. Proposal **W = -ops 1-6 -ops-weights 1/1/2/4/2/1**
+  (mean 3.7): vs 1-4, CPU per run 1.6x, panel per CPU-hour 1.19x, hard activations per CPU-hour 1.06x (recover-accept-
+  skip-wait 0.72x, intervals overlap); vs 1-2 ~3x panel per CPU-hour. Crash law re-centred (coordinators 0.3/0.6/0.9,
+  first recoveries 0/0.015/0.27): 0.90 + 0.14 crashes per run at 1-2 (LEGACY 0.93); at W recovery crashes 0.36 per run.
+  Meta per-parameter laws designed (Design). **Queue 54**: hard, TJK at W and 1-4 (parallel), then 1-2.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
