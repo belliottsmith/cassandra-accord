@@ -4,6 +4,13 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **In progress 2026-12-02 19:05: the coordinator's 18:30 task, validating RarePanel/ActivationRates as a proxy for
+  hard-set detection** (Results, "Proxy validation"). Work in `bench/BC-proxy/` (scripts `run-panel.sh`, `run-act.sh`,
+  analysis `proxystats.py`, `free.py`; arms in `arms.txt`; per-arm detections `detections.tsv`). Running: RarePanel
+  @control, 12 arms x 250k matched seeds, `-runlog` (per-run rows, for per-config subsets), ~75 min; ActivationRates
+  on the 9 hard configs x 12 arms x 1500 genomes. TJC at HEAD = TJT + `crashLaw=DOUBLING,coordCrashMax=0.6`
+  (Schedule.java's note on 21ef6526; approximate: RUN then drew per-run targets). **Next:** when both finish, run the
+  pre-specified rows (Results) through `proxystats.analyse`, write the per-fault verdicts, commit, report.
 - **Checkpoint 2026-11-30 (evening): the coordinator's 15:30 task (from Track U) done** (Results, "RarePanel and
   Open question 3's funnel"; Decision 17). **RarePanel** (`673a9570`; Fingerprints identical; KnownDetections,
   DirectedHarness, DirectedBurn, ParallelBenchHeldOut pass) is the reusable panel tool. Run on generation 5, P,
@@ -741,6 +748,30 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
   and electors that pre-accepted us first report us). Evidence, not proof: 67 instances, and not all at the
   boundary count. Open question 3 stays open at low priority; next step, if wanted, is counting the exact boundary
   (it needs RD2's per-shard electorate counts) to see how many of the 67 the paper would have invalidated.
+
+### Proxy validation: do RarePanel rows and activation rates predict hard-set detections? (2026-12-02, `bench/BC-proxy`)
+
+**Data.** 12 hard-set arms at seed 81 (TUNED only; UNSEEN and HELDOUT2 not used): A34 (g5), P, SP, S3N2, S4b, S4bO,
+TJ, TJT, TJC, W12 (K60m crash law, -ops 1-2), W14 (-ops 1-4), W (-ops 1-6 weights 1/1/2/4/2/1); 9 configs x 8 trials
+x 600s each. Per arm and config: d detections over R runs of exposure (trials stop at detection). **Model:** per-run
+censored exponential (= Poisson in runs, so the benchmarks' machine load, e.g. SP's 621 runs/s, drops out; a
+proportional proxy per run is then also proportional per CPU-hour). M0 constant rate; Mb rate = k x^b with the
+proxy x per run profiled from its counts (joint likelihood); Sat free rates. Reported per fault: heterogeneity
+(M0 vs Sat: do the arms differ at all?), LR(Mb vs M0) with b's 95% profile interval, the deviance of b = 1 (is
+proportionality consistent?), Spearman rho. Two arm sets: all 12, and the 10 at -ops 1-2 (where the schedule
+parameters are chosen; the workload arms inflate everything per run).
+
+**Pre-specified route rows** (fixed before the panel results, from the fault descriptions and C-coverage's case
+definitions; panel rows counted on the matching control: privileged single-key faults on `medium-path-quorum-fixed`
++ `privileged-epochs-fixed`, safe() faults on `control` + `control-epochs`; and on all @control):
+- recover-await-committed: RA F5, F6, F7, F8; C-stbl-c-bc (the boundary RA2 guards).
+- recover-accept-skip-wait: C-stbl-c (a wait resolved to propose t0); C-rec-9.
+- privileged-skip-earlier-wait: C-rec-9; C-stbl-c.
+- committed-no-wait: C-stbl-c-b; C-stbl-c.
+- privileged-coord-wp: WP not reported after later vote; Q3 situation.
+- medium-path-quorum: rec Q NEITHER, minimal overlap with X's decision quorum; rec Q NEITHER; straddles.
+- discard-preaccept-deps: rec Q NEITHER, inv Q NEITHER (weak a priori).
+- fast-quorum-medium-path, propose-no-mark-unstable: none a priori (activations only).
 
 ### RarePanel and Open question 3's funnel (`bench/BC-panel2`, at `673a9570`, 2026-11-30 16:20-19:10)
 
