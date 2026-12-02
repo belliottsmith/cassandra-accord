@@ -11,6 +11,9 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
   on the 9 hard configs x 12 arms x 1500 genomes. TJC at HEAD = TJT + `crashLaw=DOUBLING,coordCrashMax=0.6`
   (Schedule.java's note on 21ef6526; approximate: RUN then drew per-run targets). **Next:** when both finish, run the
   pre-specified rows (Results) through `proxystats.analyse`, write the per-fault verdicts, commit, report.
+  Steps 1-2 done (Results); step 3 running: `run-panel2.sh` (`-route-rows true`, a RarePanel option adding 13
+  Track C case rows; 4 matched controls x 12 arms x 200k seeds, `panel2-runlog.txt`, ~65 min from 20:27); then
+  aggregate it as `panel.py` does (indices 19-31 = ROUTE_ROWS) and test those rows the same way.
 - **Checkpoint 2026-11-30 (evening): the coordinator's 15:30 task (from Track U) done** (Results, "RarePanel and
   Open question 3's funnel"; Decision 17). **RarePanel** (`673a9570`; Fingerprints identical; KnownDetections,
   DirectedHarness, DirectedBurn, ParallelBenchHeldOut pass) is the reusable panel tool. Run on generation 5, P,
@@ -772,6 +775,40 @@ definitions; panel rows counted on the matching control: privileged single-key f
 - medium-path-quorum: rec Q NEITHER, minimal overlap with X's decision quorum; rec Q NEITHER; straddles.
 - discard-preaccept-deps: rec Q NEITHER, inv Q NEITHER (weak a priori).
 - fast-quorum-medium-path, propose-no-mark-unstable: none a priori (activations only).
+
+**Results, steps 1-2** (RarePanel `panel.out`/`panel-agg.json`: @control, 12 arms x 250k matched seeds, 3.0M runs,
+all passed, ~1.3 CPU-h; ActivationRates `act.out`: 9 hard configs x 12 arms x 1500 genomes; tables `verdict.out`,
+`wratio.out`, `pooled.out`). b is the elasticity of detections in the proxy (1 = proportional); its grid is
+[-2, 4], so 4.05 or -2.05 means "at the bound" (the proxy is nearly flat across the arms while detections move).
+- **Which faults' detection rates differ across arms at all** (heterogeneity, M0 vs Sat): all 12 arms:
+  discard-preaccept-deps p 3e-6, medium-path-quorum 4e-4, recover-accept-skip-wait 0.003, privileged-skip-earlier-wait
+  0.07; the 10 -ops 1-2 arms: only discard (0.01), medium-path-quorum (0.04), recover-accept-skip-wait (0.01).
+  committed-no-wait (21 detections), privileged-coord-wp (87, near-saturated 5-8/8, het p 0.57), recover-await-committed
+  (6), fast-quorum-medium-path (6), propose-no-mark-unstable (1): **no proxy can be validated or refuted on them**
+  among the schedule arms (undecidable), whatever the row.
+- **Activation rates (trial counts per run, and ActivationRates' activated share)**: flat across the -ops 1-2 arms
+  (within +-15% for every fault, e.g. discard 0.124-0.136 activated, while its detections per run vary 4.9-23.7 per
+  10^6 runs). They track the workload only. Among schedule arms they predict **only recover-accept-skip-wait** (b at
+  the bound, LR p 3e-5, rho 0.42-0.79: right direction, its spread 1.0-1.8x against detections' 1.1-6.4 per 10^6).
+- **Panel rows, pre-specified**: `rec Q NEITHER` (and its min-overlap/straddles sub-rows) **predicts
+  medium-path-quorum** (all: b 1.14 [0.70, 1.55], 61% of the heterogeneity explained; ops12: b 1.55 [0.40, 3.0], 37%)
+  **and discard-preaccept-deps** (all: b 0.99 [0.70, 1.30], 64%; ops12: b 0.76 [0.15, 1.40], 24%; proportional
+  consistent in both; discard's row was "weak a priori"). C-stbl-c and C-rec-9 do **not** predict
+  recover-accept-skip-wait (ops12: C-rec-9 b < 0, the wrong direction; C-stbl-c flat). C-stbl-c fits
+  privileged-skip-earlier-wait over all 12 arms (b 0.71 [0.25, 1.10], 31%) but that rests on the workload arms.
+  WP-not-reported and Q3 rise 4-16x per run with the workload while privileged-coord-wp's detections do not
+  (b 0.3 [0.05, 0.55]; b = 1 rejected, p 1e-5): **not predicted** across workloads. RA F5-F7 and C-stbl-c-bc for
+  recover-await-committed: b ~1 [-0.3, 2.0], consistent but undecidable (6 detections). F8: too sparse (<=4 runs per
+  -ops 1-2 arm).
+- **Pooled over the 7 faults with detections, the workload arms**: observed/predicted per CPU-hour (W14 and W
+  against W12, same queue 54): panel rows **0.52 [0.33, 0.82]** and **0.46 [0.28, 0.74]** (LR 7.6, 9.7: the rows
+  over-state the gain of longer runs about 2x); activations 0.70 / 0.71 (n.s.); observed ratio itself 0.89 / 0.85
+  (no detectable change). For privileged-coord-wp, -skip-earlier-wait and recover-accept-skip-wait the rows predict
+  W 1.4-4.7x W12 per CPU-hour; observed 0.37-0.62 (each n.s., all three below 1).
+- **Pooled, the schedule arms against A34 (per run)**: observed P 1.01, SP 1.14, S3N2 2.27, S4b 2.29, S4bO 2.89, TJ
+  2.20, TJT 1.70, TJC 1.95, W12 2.27 (95% intervals about x/1.7); observed/predicted by the rows 0.84-1.75 (S4bO's
+  1.75 [1.07, 2.92]): the rows predict the direction and about half to two thirds of the gain; by activations
+  0.84-2.53, i.e. activations predict none of it.
 
 ### RarePanel and Open question 3's funnel (`bench/BC-panel2`, at `673a9570`, 2026-11-30 16:20-19:10)
 

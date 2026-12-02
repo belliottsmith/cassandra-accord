@@ -60,7 +60,8 @@ import accord.topology.Shard;
  * topology arms; then the arms share seeds, not genomes). {@code -runlog file} writes one line per run: arm,
  * configuration, seed, run CPU nanoseconds, the run's shards (per distinct shard of its transactions: rf, electorate
  * size, its excess over the smallest allowed electorate, the original coordinators among its replicas), and the
- * nonzero rows as {@code index:count} (counts as {@link #matched}), for breakdowns by topology.
+ * nonzero rows as {@code index:count} (counts as {@link #matched}), for breakdowns by topology. {@code -route-rows true}
+ * appends {@link #ROUTE_ROWS} (Track C cases on the hard faults' routes).
  */
 public final class RarePanel
 {
@@ -72,7 +73,7 @@ public final class RarePanel
     static final String Q3 = "wp-unreported-coordinator-outside-q-t0-proposed", Q3_HARM = "wp-unreported-then-fast-commit-without-dep";
 
     /** the panel's rows: label, then how a run's count is found (observation name, or a part-count matcher) */
-    static final String[][] ROWS = {
+    static String[][] ROWS = {
         { "Q3 situation", "obs:" + Q3 },
         { "Q3 harm (fast commit without dep)", "obs:" + Q3_HARM },
         { "Q3 T fast votes without X >= qf", "q3:fast-eligible" },
@@ -92,6 +93,26 @@ public final class RarePanel
         { "C-rec-8c", "obs:case:C-rec-8c" },
         { "C-rec-9", "obs:case:C-rec-9" },
         { "C-rr-4a", "obs:case:C-rr-4a" },
+    };
+
+    /**
+     * -route-rows true appends these (B-rules.md "Proxy validation", step 3): Track C cases on the routes of the hard
+     * TUNED faults, as candidate route-step rows, appended so that the indices of {@link #ROWS} in -runlog are unchanged
+     */
+    static final String[][] ROUTE_ROWS = {
+        { "C-rec-8a (waited, Accept(t0))", "obs:case:C-rec-8a" },
+        { "C-rec-8b (waited, invalidate)", "obs:case:C-rec-8b" },
+        { "C-rec-8-invalidated", "obs:case:C-rec-8-invalidated" },
+        { "C-stbl-c-b", "obs:case:C-stbl-c-b" },
+        { "C-rr-7", "obs:case:C-rr-7" },
+        { "C-rec-4", "obs:case:C-rec-4" },
+        { "C-rec-6a", "obs:case:C-rec-6a" },
+        { "C-rec-6b", "obs:case:C-rec-6b" },
+        { "C-rec-7", "obs:case:C-rec-7" },
+        { "C-np-2 (medium path)", "obs:case:C-np-2" },
+        { "C-np-3 (slow path)", "obs:case:C-np-3" },
+        { "C-qi-1", "obs:case:C-qi-1" },
+        { "C-qi-4", "obs:case:C-qi-4" },
     };
 
     static final class Arm
@@ -135,6 +156,14 @@ public final class RarePanel
                 case "-details": details = args[i + 1]; break;
                 case "-runlog": runLogFile = args[i + 1]; break;
                 case "-counterfactuals": counterfactuals = Boolean.parseBoolean(args[i + 1]); break;
+                case "-route-rows":
+                    if (Boolean.parseBoolean(args[i + 1]))
+                    {
+                        String[][] rows = java.util.Arrays.copyOf(ROWS, ROWS.length + ROUTE_ROWS.length);
+                        System.arraycopy(ROUTE_ROWS, 0, rows, ROWS.length, ROUTE_ROWS.length);
+                        ROWS = rows;
+                    }
+                    break;
                 default: sharedArgs.put(args[i], args[i + 1]);
             }
         }
