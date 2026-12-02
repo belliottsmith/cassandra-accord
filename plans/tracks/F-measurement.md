@@ -1755,6 +1755,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (0/0.015/0.27, ~0.36). Rule: the arm with the higher mean P@600s on the hard set, tie -> the per-recovery law (simpler,
   scales with recoveries); the per-run law's parameters go to Meta either way.
 
+- **16:08, queue 54 part 1 (TJK = TJ + re-centred crash law, hard, seed 81):** W 38/72, 1-4 39/72 (mean P@600s 0.52
+  both) vs TJ at 1-2 with old crashes 41/72 (0.57), S4bO 43 (0.58). Runs per CPU-s 268 (W) / 471 (1-4) / 998 (TJ 1-2).
+  Per config: committed-no-wait W 1 vs 3, privileged-coord-wp 6-7 vs 7, recover-await-committed 1 vs 0,
+  fast-quorum-medium-path W 2. The proxies (activations 1.06x, panel 1.19x per CPU-hour) did not turn into
+  detections; confounded with the crash law until TJK at 1-2 (part 2) lands.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
