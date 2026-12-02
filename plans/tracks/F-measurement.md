@@ -1769,6 +1769,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   trial for the same reason; the question goes to a proxy screen (RarePanel, ActivationRates, structure of LEGACY vs
   RUN crashes) instead, and the final candidate gets a powered hard comparison after the re-baselining.
 
+- **18:30, the user: first make sure the rare-situation panel predicts enough of the faults.** BC fresh: run
+  RarePanel and ActivationRates for every arm with hard-set detections (A34 ... A49, 12 arms), test per TUNED hard fault
+  whether the rows on its route predict its detection rate across arms (UNSEEN and HELDOUT2 kept out of the
+  validation), add route-step rows where missing. A resumed: crash structure LEGACY vs RUN (counts), and the recovery
+  crash-law screen prepared, not run.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
