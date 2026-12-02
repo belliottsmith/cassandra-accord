@@ -1812,6 +1812,9 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   faults, and TJ/S5/M on medium-path-quorum and committed-no-wait. Rule (A's, fixed now): prefer M unless it is below
   the better of TJ and S5 on any fault at p < 0.05, and it must be above the worse on at least one.
 
+- **23:45, queue 56 TJK (seed 83, 24 each):** medium-path-quorum 16/24 (TJ 14), committed-no-wait 6/24 (TJ 9): the
+  seed-81 deficit on medium-path-quorum does not recur; committed-no-wait 9 vs 6 (not significant). S5 next.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
