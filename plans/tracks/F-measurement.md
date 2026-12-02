@@ -1803,6 +1803,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   behavioural variation that explores different behaviours. Agreed: failing-run rates on matched genomes become the main
   decision metric; the hard sets the periodic overall check; the panel a diagnostic.
 
+- **22:20, R51 merged (track-A `cc00ae9e`; features `d40cca4b04d9eb60`, others identical; tests pass incl. the new
+  LawsTest, added to the after-change tests)**: per-parameter laws (`laws=name:lo/mode/hi|lo/hi|v` for floats,
+  `name:share` for booleans; drawn every run before use; recorded in the schedule text); `handoffCrashChance`. Arm M
+  (on TJ): coordinator crash 0.2/0.55/0.9, ordinary recovery crashes 0/0.015/0.27, handoffs 0.5/0.75/1, successor-only
+  in half the runs, crossCrash in half, recSameNodeChance 0/0.1/0.2: takeovers 0.071 (TJ 0.113, TJK 0.018), racing
+  0.091 (0.038, 0.158), both coordinators crashed 0.424. **Queue 58** (after 57): failing-run rates for M on the four
+  faults, and TJ/S5/M on medium-path-quorum and committed-no-wait. Rule (A's, fixed now): prefer M unless it is below
+  the better of TJ and S5 on any fault at p < 0.05, and it must be above the worse on at least one.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
