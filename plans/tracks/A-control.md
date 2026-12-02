@@ -2445,7 +2445,7 @@ decision): coordinators 0.3/0.6/0.9 (coordCrashMin/Mode/Max; mean 0.60 per trans
 0/0.015/0.27 (recCrashMax/Mode; ~0.14 recovery crashes per run at -ops 1-2), the decay as now** (queue 52 showed the
 earlier 0/0.25/0.9 law's fewer crashes cost detections: TJT 38, TJC 35); later moved into Meta's per-parameter laws
 (Design, "Meta-randomisation by per-parameter laws"); **R50: the structure (recCrashSuccessorOnly, possibly
-crossCrash) pending queue 55's detection arm, see Status R50**, gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
+crossCrash) pending the detection arm requested in Status R50**, gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
 C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (a triangular 0/0.1/0.2 once the per-parameter laws are in; the user's decision, 2026-12-01 21:15:
 low but non-zero, recoveries from a different witness generally preferred; a per-run draw kept in the schedule's
 text; R47 measured 0.5 and 1), electorateExcessWeights 1/1/2 (R48), restSupersededDrop as the fate value of step 0
