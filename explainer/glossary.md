@@ -405,7 +405,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, coordCrashMin, crossCrash, recCrashSuccessorOnly, recCrashLow, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, coordCrashMin, crossCrash, recCrashSuccessorOnly, handoffCrashChance, recCrashLow, laws, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -428,7 +428,12 @@ once); its k-th planned recovery (any, the last included) at the first's chance 
 [0, min(0.9, 2 `recoveryCrashDecay`)]. Two structural options of RUN (Track A R50, off by default) reproduce LEGACY's
 shape: `crossCrash` (interleaved recoveries crash a live coordinator at the run's chance first, LEGACY's second draw)
 and `recCrashSuccessorOnly` (only a recovery followed by another planned one crashes, so a recovery's crash is a
-handoff to a planned successor); `recCrashLow` is the recoveries' triangular lower bound (0). (Until 2026-12-01 RUN drew per-run targets divided over the transaction count.)
+handoff to a planned successor); `recCrashLow` is the recoveries' triangular lower bound (0). `handoffCrashChance` (negative: the first recoveries' chance) is a handoff's own crash
+chance under `recCrashSuccessorOnly`. **Per-parameter laws** (`laws`, Track A R51, off by default; class `Laws`):
+`name:spec+name:spec...` draws, in every run and before its other draws, each named float parameter from its law
+(`lo/mode/hi` triangular, tapering to zero at both ends; `lo/hi` flat; `v` fixed) and each named boolean (a
+structural option) as a per-run coin with its share; the drawn values are the schedule's `laws` line (texts replay
+without the laws; mutations use them); a crash chance with a law is not redrawn by `crashLaw`. (Until 2026-12-01 RUN drew per-run targets divided over the transaction count.)
 Unplanned flows never draw crashes.
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.
