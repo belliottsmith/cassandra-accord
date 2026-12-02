@@ -1750,6 +1750,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   first recoveries 0/0.015/0.27): 0.90 + 0.14 crashes per run at 1-2 (LEGACY 0.93); at W recovery crashes 0.36 per run.
   Meta per-parameter laws designed (Design). **Queue 54**: hard, TJK at W and 1-4 (parallel), then 1-2.
 
+- **12:10, the user has no strong intuition on the recovery crash rate: decide by evidence.** **Queue 55** (after 54):
+  hard set at W with the lower first-recovery law (0/0.005/0.12, ~0.15 recovery crashes per run) vs queue 54's W arm
+  (0/0.015/0.27, ~0.36). Rule: the arm with the higher mean P@600s on the hard set, tie -> the per-recovery law (simpler,
+  scales with recoveries); the per-run law's parameters go to Meta either way.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
