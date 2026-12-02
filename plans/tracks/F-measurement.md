@@ -1785,6 +1785,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   without crossCrash. **Queue 56**: medium-path-quorum and committed-no-wait, 24 x 600s each, seed 83, arms TJ, TJK, S5
   (a powered test of the deficit, instead of another full hard set). reclaw screen waits for BC's validation.
 
+- **21:16, queue 56 TJ (seed 83, 24 each):** medium-path-quorum 14/24, committed-no-wait 9/24. TJK and S5 next.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
