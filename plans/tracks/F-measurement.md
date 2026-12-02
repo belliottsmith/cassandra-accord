@@ -1775,6 +1775,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   validation), add route-step rows where missing. A resumed: crash structure LEGACY vs RUN (counts), and the recovery
   crash-law screen prepared, not run.
 
+- **19:09, R50 merged (track-A `12bae3ab`; features `ffa7e5a55b86f23e`, others identical; tests pass)**: `CrashStructure`
+  (planned crash structure, generation only): LEGACY and RUN crash equally often (0.94 vs 0.91 per run) and at the same
+  points, but **RUN lacks LEGACY's recovery handoffs**: per transaction in 2-transaction runs (TJ | TJT | TJK): takeover
+  (crashed coordinator, its first recovery crashes, a planned second takes over) 0.113 | 0.013 | 0.018; recovery crashes
+  with no successor 0 | 0.101 | 0.086; two live recoveries racing 0.038 | 0.100 | 0.158; both coordinators crashed
+  0.455 | 0.181 | 0.375 (LEGACY's interleave step draws a second coordinator crash). Options recCrashSuccessorOnly,
+  crossCrash, recCrashLow (off); S5 reproduces LEGACY's structure with per-run laws; S6 keeps ~0.6 per transaction
+  without crossCrash. **Queue 56**: medium-path-quorum and committed-no-wait, 24 x 600s each, seed 83, arms TJ, TJK, S5
+  (a powered test of the deficit, instead of another full hard set). reclaw screen waits for BC's validation.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
