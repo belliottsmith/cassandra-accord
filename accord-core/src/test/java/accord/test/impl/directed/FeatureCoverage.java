@@ -211,8 +211,9 @@ public class FeatureCoverage
         feature("waiter-callback", " -schedule-params waiter=CALLBACK", 40, "waiter=CALLBACK"),
         feature("rec-same-node", " -schedule-params recSameNodeChance=1,secondRecoveryChance=1", 100, "recSameNodeChance"),
         feature("anchor-other-coord", " -schedule-params anchorOtherCoordChance=0.5", 40, "anchorOtherCoordChance", "otherCoordAnchorWeights"),
-        feature("crash-run-triangular", " -schedule-params crashModel=RUN,coordCrashMode=0.6,recCrashMax=0.9,recCrashMode=0.6,secondRecoveryChance=1", 100, "crashLaw=TRIANGULAR", "coordCrashMode", "recCrashMax", "recCrashMode"),
+        feature("crash-run-triangular", " -schedule-params crashModel=RUN,coordCrashMin=0.3,coordCrashMode=0.6,recCrashMax=0.9,recCrashMode=0.6,secondRecoveryChance=1", 100, "crashLaw=TRIANGULAR", "coordCrashMode", "coordCrashMin", "recCrashMax", "recCrashMode"),
         feature("crash-run", " -schedule-params crashModel=RUN,crashLaw=DOUBLING,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "crashLaw=DOUBLING", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),
+        feature("ops-weights", " -ops 1-3 -ops-weights 1/2/1", 40, "S.opsWeights"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
@@ -282,6 +283,7 @@ public class FeatureCoverage
         GENERATOR.put("crashLaw=TRIANGULAR", "draws the run's crash chances by triangular laws");
         GENERATOR.put("crashLaw=DOUBLING", "draws the run's crash chances uniformly (coordinators) and per doubling (recoveries)");
         GENERATOR.put("coordCrashMode", "draws the run's coordinator crash chance (its mode)");
+        GENERATOR.put("coordCrashMin", "draws the run's coordinator crash chance (its lower bound)");
         GENERATOR.put("recCrashMax", "draws the run's first recoveries' crash chance (its maximum)");
         GENERATOR.put("recCrashMode", "draws the run's first recoveries' crash chance (its mode)");
         GENERATOR.put("coordCrashMax", "draws the run's coordinator crash chance (uniform up to it)");

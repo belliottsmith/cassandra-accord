@@ -405,7 +405,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, coordCrashMin, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -419,8 +419,8 @@ Which flows get crash genes (`crashModel`, generation only): LEGACY, each origin
 transaction), and a recovery followed by another planned at `firstRecoveryCrashChance` (at the defaults about 7.4
 crashed flows per run at the control configs, 6.4 of them original coordinators). RUN (per transaction, the user's
 decisions of 2026-12-01, off by default; meta-randomised): each run draws the original coordinators' crash chance and
-the first recoveries' by `crashLaw`: TRIANGULAR (default) triangular over [0, `coordCrashMax` 0.9] with mode
-`coordCrashMode` 0.25, and over [0, `recCrashMax` 0.3] with mode `recCrashMode` 0.02 (a high maximum, modest rates
+the first recoveries' by `crashLaw`: TRIANGULAR (default) triangular over [`coordCrashMin` 0, `coordCrashMax` 0.9]
+with mode `coordCrashMode` 0.25, and over [0, `recCrashMax` 0.3] with mode `recCrashMode` 0.02 (a high maximum, modest rates
 most often); DOUBLING (21ef6526's, then with coordCrashMax 0.6) uniform over [0, `coordCrashMax`] (capped at
 `crashChanceCap`) and, for recoveries, between `recCrashMin` and `crashChanceCap` with each doubling
 `recCrashPerDoubling` times as likely as the previous. Each transaction's coordinator crashes at its chance (drawn

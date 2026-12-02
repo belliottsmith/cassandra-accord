@@ -183,8 +183,8 @@ public class Schedule
     /**
      * Under {@link CrashModel#RUN}, the laws of a run's crash chances (the user's decision of 2026-12-01, 13:35: a high
      * maximum, but runs biased towards a modest rate, visiting both low and high rates less often). TRIANGULAR: the
-     * original coordinators' chance triangular over [0, {@link Options#coordCrashMax}] with its mode at {@link
-     * Options#coordCrashMode}; the first recoveries' triangular over [0, {@link Options#recCrashMax}] with its mode at
+     * original coordinators' chance triangular over [{@link Options#coordCrashMin}, {@link Options#coordCrashMax}] with
+     * its mode at {@link Options#coordCrashMode}; the first recoveries' triangular over [0, {@link Options#recCrashMax}] with its mode at
      * {@link Options#recCrashMode} (rarer). DOUBLING (21ef6526's): the coordinators' uniform over [0, min(cap,
      * coordCrashMax)], the recoveries' by {@link Options#recCrashMin} and {@link Options#recCrashPerDoubling} up to
      * {@link Options#crashChanceCap}. The decay per successive recovery is the same in both.
@@ -735,6 +735,8 @@ public class Schedule
         public float coordCrashMax = 0.9f;
         /** under {@link CrashLaw#TRIANGULAR}, the mode of the run's coordinator crash chance */
         public float coordCrashMode = 0.25f;
+        /** under {@link CrashLaw#TRIANGULAR}, the smallest per-transaction crash chance of original coordinators a run draws (R49; 0: legacy) */
+        public float coordCrashMin = 0f;
         /** under {@link CrashLaw#TRIANGULAR}, the largest crash chance of first recoveries a run draws (from 0) */
         public float recCrashMax = 0.3f;
         /** under {@link CrashLaw#TRIANGULAR}, the mode of the run's first-recovery crash chance */
@@ -1252,6 +1254,7 @@ public class Schedule
             copy.coordCrashMax = coordCrashMax;
             copy.crashLaw = crashLaw;
             copy.coordCrashMode = coordCrashMode;
+            copy.coordCrashMin = coordCrashMin;
             copy.recCrashMax = recCrashMax;
             copy.recCrashMode = recCrashMode;
             copy.recCrashMin = recCrashMin;
@@ -1990,7 +1993,7 @@ public class Schedule
         Options o = options.copy();
         if (o.crashLaw == CrashLaw.TRIANGULAR)
         {
-            o.coordinatorCrashChance = triangular(random.nextFloat(), o.coordCrashMax, o.coordCrashMode);
+            o.coordinatorCrashChance = triangular(random.nextFloat(), o.coordCrashMin, o.coordCrashMax, o.coordCrashMode);
             o.firstRecoveryCrashChance = triangular(random.nextFloat(), o.recCrashMax, o.recCrashMode);
         }
         else
@@ -1999,6 +2002,14 @@ public class Schedule
             o.firstRecoveryCrashChance = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
         }
         return o;
+    }
+
+    /** the inverse distribution function at {@code u} of the triangular law over [min, max] with its mode at {@code mode} (clamped into it) */
+    static float triangular(float u, float min, float max, float mode)
+    {
+        if (min <= 0) return triangular(u, max, mode);
+        if (max <= min) return Math.max(0, Math.min(1, max));
+        return (float) Math.min(1, min + triangular(u, max - min, mode - min));
     }
 
     /** the inverse distribution function at {@code u} of the triangular law over [0, max] with its mode at {@code mode} (clamped into it) */

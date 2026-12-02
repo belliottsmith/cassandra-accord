@@ -39,6 +39,12 @@ public class ScenarioOptions
     public int keys = -1;
     /** if positive, the range of the number of transactions; otherwise random */
     public int minOps = -1, maxOps = -1;
+    /**
+     * if non-null (with a range of transactions), the relative weights of the transaction counts minOps..maxOps (one
+     * per count, text {@code -ops-weights w/w/...}; Track A R49: a workload biased towards the counts that give the most
+     * per CPU-hour); otherwise the count is uniform over the range
+     */
+    public @Nullable float[] opsWeights;
     /** if non-null, the replication factors to pick between (repeats weight the choice) */
     public @Nullable int[] rfs;
     /** the probability per shard that its fast path electorate is shrunk to a random subset of its replicas */
@@ -215,6 +221,14 @@ public class ScenarioOptions
                 maxOps = Integer.parseInt(range[range.length - 1]);
                 break;
             }
+            case "-ops-weights":
+            {
+                String[] split = value.split("/");
+                opsWeights = new float[split.length];
+                for (int i = 0 ; i < split.length ; ++i)
+                    opsWeights[i] = Float.parseFloat(split[i]);
+                break;
+            }
             case "-rf": rfs = Arrays.stream(value.split(",")).mapToInt(Integer::parseInt).toArray(); break;
             case "-electorates": electorateChance = Float.parseFloat(value); break;
             case "-votes": voteChance = Float.parseFloat(value); break;
@@ -327,6 +341,32 @@ public class ScenarioOptions
         return this;
     }
 
+    private static String slashed(float[] values)
+    {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0 ; i < values.length ; ++i)
+            sb.append(i == 0 ? "" : "/").append(values[i]);
+        return sb.toString();
+    }
+
+    /** the number of transactions of a fresh genome, drawn from {@code random} (uniform over the range unless {@link #opsWeights}) */
+    int drawOperations(accord.utils.RandomSource random)
+    {
+        if (maxOps <= 0) return 4 + random.nextInt(12);
+        if (opsWeights == null) return minOps + random.nextInt(1 + maxOps - minOps);
+        if (opsWeights.length != 1 + maxOps - minOps)
+            throw new IllegalArgumentException("-ops-weights needs " + (1 + maxOps - minOps) + " weights for -ops " + minOps + '-' + maxOps);
+        double total = 0;
+        for (float w : opsWeights) total += w;
+        double u = random.nextDouble() * total;
+        for (int i = 0 ; i < opsWeights.length ; ++i)
+        {
+            u -= opsWeights[i];
+            if (u < 0) return minOps + i;
+        }
+        return maxOps;
+    }
+
     private static String csv(float[] values)
     {
         StringBuilder sb = new StringBuilder();
@@ -371,6 +411,7 @@ public class ScenarioOptions
         StringBuilder sb = new StringBuilder();
         if (keys > 0) sb.append(" -keys ").append(keys);
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
+        if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
         if (rfs != null) sb.append(" -rf ").append(Arrays.stream(rfs).mapToObj(Integer::toString).collect(Collectors.joining(",")));
         if (electorateChance > 0) sb.append(" -electorates ").append(electorateChance);
         if (voteChance > 0) sb.append(" -votes ").append(voteChance);
@@ -424,7 +465,7 @@ public class ScenarioOptions
     public String toString()
     {
         return (keys > 0 ? "keys=" + keys : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
-               + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
+               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }
 }

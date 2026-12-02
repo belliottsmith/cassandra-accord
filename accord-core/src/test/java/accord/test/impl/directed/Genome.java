@@ -330,7 +330,7 @@ public class Genome
         genome.baseSeed = mixSeed(random.nextLong());
         genome.directorSeed = mixSeed(random.nextLong());
         genome.keyCount = options.keys > 0 ? options.keys : 2 + random.nextInt(4);
-        int operations = options.maxOps > 0 ? options.minOps + random.nextInt(1 + options.maxOps - options.minOps) : 4 + random.nextInt(12);
+        int operations = options.drawOperations(random);
 
         float stopChance = 0.2f + random.nextFloat() * 0.4f;
         float controlChance = random.nextFloat();
