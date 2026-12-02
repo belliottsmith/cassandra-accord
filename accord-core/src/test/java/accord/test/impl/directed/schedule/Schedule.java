@@ -724,6 +724,20 @@ public class Schedule
         public float coordinatorCrashChance = 0.5f;
         /** with a crashed coordinator, the chance of a second recovery (the first of which crashes, with {@link #firstRecoveryCrashChance}) */
         public float secondRecoveryChance = 0.3f;
+        /**
+         * under {@link CrashModel#RUN} (Track A R50; false: legacy): interleaved recoveries crash a live coordinator at
+         * the run's coordinator chance before adding its recovery, as LEGACY's second draw does (raising crashes per
+         * transaction in runs of two or more transactions from c to c + (1 - c)(1 - competing) c)
+         */
+        public boolean crossCrash = false;
+        /**
+         * under {@link CrashModel#RUN} (Track A R50; false: legacy): only a recovery followed by another planned one may
+         * crash (at the run's first-recovery chance, decayed), as under LEGACY, so that a recovery's crash is a handoff
+         * to a planned successor and a second recovery is mostly a successor rather than a concurrent competitor
+         */
+        public boolean recCrashSuccessorOnly = false;
+        /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
+        public float recCrashLow = 0f;
         /** without a crashed coordinator, the chance of a recovery (competing with the coordinator) */
         public float competingRecoveryChance = 0.3f;
         public float firstRecoveryCrashChance = 0.75f;
@@ -1260,6 +1274,9 @@ public class Schedule
             copy.recCrashMin = recCrashMin;
             copy.recCrashPerDoubling = recCrashPerDoubling;
             copy.recoveryCrashDecay = recoveryCrashDecay;
+            copy.crossCrash = crossCrash;
+            copy.recCrashSuccessorOnly = recCrashSuccessorOnly;
+            copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
             copy.placeAwayFromCoords = placeAwayFromCoords;
             copy.homeCoordChance = homeCoordChance;
@@ -1920,11 +1937,11 @@ public class Schedule
             FlowGenes rec = flowOf(schedule, op, FlowType.REC, 1);
             if (rec == null)
             {
-                if (options.crashModel == CrashModel.LEGACY && coord.crashAfter < 0 && random.decide(options.coordinatorCrashChance))
+                if ((options.crashModel == CrashModel.LEGACY || options.crossCrash) && coord.crashAfter < 0 && random.decide(options.coordinatorCrashChance))
                 { crash(random, coord); coord.crashSource = "cross"; }
                 rec = flow(op, FlowType.REC, 1);
                 // (CrashModel.RUN: as any transaction's first recovery)
-                if (options.crashModel == CrashModel.RUN && random.decide(options.firstRecoveryCrashChance))
+                if (options.crashModel == CrashModel.RUN && !options.recCrashSuccessorOnly && random.decide(options.firstRecoveryCrashChance))
                 { crash(random, rec); rec.crashSource = "cross"; }
                 // (after the transaction's other flows, before its Waiting fetch, as the generator orders them)
                 int at = schedule.flows.indexOf(coord) + 1;
@@ -1958,7 +1975,7 @@ public class Schedule
         for (int index = 1 ; index <= recoveries ; ++index)
         {
             FlowGenes rec = flow(op, FlowType.REC, index);
-            if (options.crashModel == CrashModel.RUN ? random.decide(options.firstRecoveryCrashChance * (float) Math.pow(decay, index - 1))
+            if (options.crashModel == CrashModel.RUN ? (!options.recCrashSuccessorOnly || index < recoveries) && random.decide(options.firstRecoveryCrashChance * (float) Math.pow(decay, index - 1))
                                                      : index < recoveries && random.decide(options.firstRecoveryCrashChance))
             { crash(random, rec); rec.crashSource = "rec"; }
             flows.add(rec);
@@ -1994,7 +2011,7 @@ public class Schedule
         if (o.crashLaw == CrashLaw.TRIANGULAR)
         {
             o.coordinatorCrashChance = triangular(random.nextFloat(), o.coordCrashMin, o.coordCrashMax, o.coordCrashMode);
-            o.firstRecoveryCrashChance = triangular(random.nextFloat(), o.recCrashMax, o.recCrashMode);
+            o.firstRecoveryCrashChance = triangular(random.nextFloat(), o.recCrashLow, o.recCrashMax, o.recCrashMode);
         }
         else
         {

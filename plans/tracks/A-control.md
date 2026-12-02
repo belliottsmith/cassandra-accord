@@ -4,6 +4,77 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-02 (18:30 task: crash structure LEGACY vs RUN beyond the mean rate; the recovery-crash-law screen prepared;
+  checkpoint R50).** Queue 54 (from the coordinator): TJK (re-centred law) hard W 38/72, 1-4 39, 1-2 38 vs TJ
+  (LEGACY) 41, TJT 38: the workload makes no detectable difference; both RUN laws sit ~3 below LEGACY
+  (medium-path-quorum 7 -> 4, committed-no-wait 3 -> 0-2; recover-await-committed 0 -> 1-2), below the 8-trial set's
+  resolution; parameters are not to be chosen by RarePanel/ActivationRates until Track BC validates them. Bench
+  `bench/A-r50/` (`cs.sh` -> `cs-o12.txt`, `cs-W.txt`: the new `CrashStructure` tool, generation only, 100,000 runs
+  per arm, same seeds; `inv.sh` -> `inv-*-control-k1.txt`: Inventory control 3,000 runs, fired crashes; `cmp.py`).
+  Arms on TJ: TJ (LEGACY), TJT (RUN 0/0.25/0.9, rec 0/0.02/0.3), TJK (RUN 0.3/0.6/0.9, rec 0/0.015/0.27).
+  - **(1) Same in all three (not the explanation):** when a crash falls (the crash slot is uniform over the flow's
+    slots in both models; Inventory's per-crash distribution of slot, last round sent and replies heard scales with
+    the crash count: e.g. per run "last sent PRE_ACCEPT, heard quorum" TJ 0.160, TJK 0.160; "PA out, partly
+    delivered" 0.474 vs 0.462), crashes fired vs not fired (~99% fire), recoveries planned per transaction (1.15 |
+    1.12 | 1.18 at 2-transaction runs), Waiting fetches, decisions per run (96.6 | 98.1 | 97.8).
+  - **(1) Different: three structural features LEGACY has and RUN lacks** (per transaction in 2-transaction runs,
+    TJ | TJT | TJK; `cs-o12.txt`):
+    | | TJ | TJT | TJK |
+    |---|---|---|---|
+    | takeover: crashed coordinator, its first recovery crashes, a planned second recovery takes over | **0.113** | 0.013 | 0.018 |
+    | recovery crashes of the last planned recovery (no planned successor; only the tail's progress log) | **0** | 0.101 | 0.086 |
+    | crashed coordinator with two live concurrent recoveries | **0.038** | 0.100 | 0.158 |
+    | competing recovery with a live coordinator | 0.324 | 0.618 | 0.400 |
+    | competing recovery that crashes | **0** | 0.067 | 0.039 |
+    | coordinator crashed (of which by the interleave's second draw) | 0.676 (0.176) | 0.382 (0) | 0.600 (0) |
+    | runs with both coordinators crashed | **0.455** | 0.181 | 0.375 |
+    | runs with 3+ crash genes | 0.139 | 0.048 | 0.081 |
+    Why: LEGACY crashes only a recovery followed by another planned one (`index < recoveries`, chance 0.75), so every
+    recovery crash is a **handoff** to a planned successor, and a second recovery is mostly a successor (75%), not a
+    concurrent competitor; RUN crashes any recovery at the run's rare chance, the last included (85% of its recovery
+    crashes leave no planned successor) and so leaves most second recoveries racing the first (Inventory: recoveries
+    failed Preempted 0.058 TJ, 0.091 TJT, 0.138 TJK per run). And LEGACY's interleave draws the coordinator's crash a
+    second time before adding a recovery (0.176 per transaction more crashed coordinators, concentrated in
+    2-transaction runs: both coordinators crashed 0.455 vs 0.375 even at RUN's higher mean 0.6). The re-centred mean
+    restored the crash count (0.91 vs 0.94 per run), not these: the recovery-of-a-crashed-recovery situation is 6-9x
+    rarer under RUN. This is the structural candidate for queue 52/54's gap (a second recovery that finds a first
+    recovery's partial work: proposals or commits at some replicas, a higher ballot promised); it is consistent with
+    recover-await-committed improving under RUN (fewer handoffs, more single or concurrent recoveries), but none of
+    this is measured on detections.
+  - **Built (`64137115`, off by default; Scenario, schedule, known-schedule Fingerprints identical, features
+    ffa7e5a55b86f23e; the seven tests pass, DirectedBurnTest twice; BurnTest -s 1 956/0/41/2/1):** `CrashStructure`
+    (measurement); under RUN `recCrashSuccessorOnly` (only a recovery followed by another planned one crashes, as
+    LEGACY), `crossCrash` (the interleave crashes a live coordinator at the run's chance first, as LEGACY),
+    `recCrashLow` (the recoveries' triangular lower bound). (A takeover variant, appending a successor to a crashed
+    last recovery, was built, measured and dropped: it gave takeovers of competing recoveries too, 0.064 with a
+    crashed coordinator vs LEGACY's 0.113, and the successor-only rule reproduces LEGACY directly.)
+  - **Reproductions** (`cs-o12.txt`, `inv-*`): **S5** = RUN coordinators 0.2/0.5/0.8 + `crossCrash` + successor-only
+    recovery crashes 0.5/0.75/1 (mean 0.75, LEGACY's): every row within 0.015 of LEGACY (takeover 0.114, last-recovery
+    crashes 0, concurrent 0.038, competing 0.337, coordinator crashed 0.663 (cross 0.165), both crashed 0.454, 3+ genes
+    0.144; fired per run COORD 0.92 / REC 0.17, runs without a crash 30%; Preempted 0.062), with per-run variation of
+    both chances (LEGACY's fixed 0.5 / 0.75). **S6** = the user's coordinators 0.3/0.6/0.9 without crossCrash +
+    successor-only 0.5/0.75/1: takeover 0.136, concurrent 0.046, both crashed 0.373, recovery crashes 0.21 per run.
+  - **Proposal (for the user; not defaulted, no detections yet):** keep RUN (per-run laws, meta-randomisable) but
+    with LEGACY's structure: `recCrashSuccessorOnly` with recoveries 0.5/0.75/1, and either S5 (crossCrash,
+    coordinators 0.2/0.5/0.8: LEGACY's rates and shape exactly) or S6 (the user's ~0.6 per transaction, without the
+    interleave's correlated crashes). "Recovery crashes rare" then means rare *unplanned-successor* crashes (none) and
+    ~0.17-0.21 handoffs per run at -ops 1-2. A detection arm is the test: hard set, S5 vs TJ (LEGACY) at -ops 1-2
+    (Requests).
+  - **(2) Prepared, not run:** `reclaw.sh` (RarePanel @control, ActivationRates hard, Inventory; arms R27 = recoveries
+    0/0.015/0.27, R12 = 0/0.005/0.12, S6, S5, all with TJ; keys 1 and 2, `-ops 1-2` or `WL=`; ~25 CPU-min per keys;
+    classes /tmp/A-r50 = `64137115`). Predicted recovery crashes per run (CrashStructure): -ops 1-2 R27 0.135, R12
+    0.06, S6 0.20; at W R27 0.38, R12 0.17, S6 0.51. **Marks to be fixed when BC names the trusted rows**, in this
+    form: per trusted row, per CPU-h ratio vs R27 with 95% intervals; a law/structure is preferred if no trusted row
+    falls below 0.9x with intervals apart and the trusted rows' geometric mean is >= 1.0x; every control run passes.
+  - **Requests (to the coordinator), at `64137115`:** hard set directed, 8 x 600 s, loop-seed 81, `-ops 1-2`, arm
+    S5 = queue 52's TJ params + `,crashModel=RUN,coordCrashMin=0.2,coordCrashMode=0.5,coordCrashMax=0.8,crossCrash=true,
+    recCrashSuccessorOnly=true,recCrashLow=0.5,recCrashMode=0.75,recCrashMax=1` (~12 CPU-h; against TJ 41/72); if it
+    matches TJ, S6 (`coordCrashMin=0.3,coordCrashMode=0.6,coordCrashMax=0.9` without crossCrash) as the user's-rate
+    variant. More trials of TJ vs TJK on medium-path-quorum and committed-no-wait alone (e.g. 32 x 600 s each, ~11
+    CPU-h per arm) would resolve the 7 -> 4 and 3 -> 0-2 differences better than another full hard set.
+  - **Checkpoint R50.** Next: the reclaw screen once BC's validation names the rows; then the generation-6 crash item
+    (law and structure) after the detection arm.
+
 - **2026-12-02 (06:00 task: the workload's transaction count, the crash law re-centred, Meta by per-parameter laws;
   checkpoint R49).** Bench `bench/A-r49/` (`measure.sh`: RarePanel @control, arms n1..n12 = TJ with `-ops n-n`,
   interleaved per seed (RarePanel's `-seconds` is the total, so 22,212 runs per arm at keys 1, 18,144 at keys 2);
@@ -2373,7 +2444,8 @@ SEQUENCE (the only model), TOTAL fates (the only rule) and idle JUMP (**adopted 
 decision): coordinators 0.3/0.6/0.9 (coordCrashMin/Mode/Max; mean 0.60 per transaction), first recoveries
 0/0.015/0.27 (recCrashMax/Mode; ~0.14 recovery crashes per run at -ops 1-2), the decay as now** (queue 52 showed the
 earlier 0/0.25/0.9 law's fewer crashes cost detections: TJT 38, TJC 35); later moved into Meta's per-parameter laws
-(Design, "Meta-randomisation by per-parameter laws"), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
+(Design, "Meta-randomisation by per-parameter laws"); **R50: the structure (recCrashSuccessorOnly, possibly
+crossCrash) pending the detection arm requested in Status R50**, gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
 C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (a triangular 0/0.1/0.2 once the per-parameter laws are in; the user's decision, 2026-12-01 21:15:
 low but non-zero, recoveries from a different witness generally preferred; a per-run draw kept in the schedule's
 text; R47 measured 0.5 and 1), electorateExcessWeights 1/1/2 (R48), restSupersededDrop as the fate value of step 0
