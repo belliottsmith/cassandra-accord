@@ -1787,6 +1787,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **21:16, queue 56 TJ (seed 83, 24 each):** medium-path-quorum 14/24, committed-no-wait 9/24. TJK and S5 next.
 
+- **21:37, BC merged (`b1941cad`; RarePanel -route-rows; gates identical)**: proxy validation over 12 arms (TUNED only):
+  `rec Q NEITHER` predicts discard-preaccept-deps and medium-path-quorum (pre-specified; 61-64% of arm differences),
+  the direction for recover-accept-skip-wait (found afterwards) and weakly privileged-skip-earlier-wait; together 302 of
+  423 hard detections; privileged-coord-wp not predicted across workloads; 4 faults undecidable. Cautions: activation
+  rates flat (+-15%) across schedule arms; **the panel overstates longer workloads ~2x per CPU-hour** (do not choose
+  -ops by it); within the SEQUENCE family only discard differs detectably, so the panel's within-family differences are
+  extrapolations. Route rows (13 Track C cases): none better. **Queue 57**: BC's Request 15 extended: failing runs per
+  run (not stopping at the first) on matched genomes, arms S4bO, TJ, TJC (approx.), W12 (=TJK), S5, faults discard,
+  recover-accept-skip-wait, privileged-skip-earlier-wait, privileged-coord-wp, 5M runs each (job pool, 2 runners, 2
+  more after queue 56).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
