@@ -215,6 +215,8 @@ public class FeatureCoverage
         feature("crash-run", " -schedule-params crashModel=RUN,crashLaw=DOUBLING,coordCrashMax=0.75,recCrashMin=0.3,recCrashPerDoubling=1,secondRecoveryChance=1", 100, "crashModel=RUN", "crashLaw=DOUBLING", "coordCrashMax", "recCrashMin", "recCrashPerDoubling", "recoveryCrashDecay", "crashChanceCap"),
         feature("ops-weights", " -ops 1-3 -ops-weights 1/2/1", 40, "S.opsWeights"),
         feature("crash-run-successor", " -schedule-params crashModel=RUN,crossCrash=true,recCrashSuccessorOnly=true,recCrashLow=0.5,recCrashMode=0.75,recCrashMax=1,secondRecoveryChance=1", 100, "crossCrash=true", "recCrashSuccessorOnly=true", "recCrashLow"),
+        feature("run-laws", " -schedule-params crashModel=RUN,secondRecoveryChance=1,laws=coordinatorCrashChance:0.2/0.55/0.9+firstRecoveryCrashChance:0/0.015/0.27+handoffCrashChance:0.5/0.75/1+recCrashSuccessorOnly:0.5+crossCrash:0.5+recSameNodeChance:0/0.1/0.2", 100, "laws"),
+        feature("crash-handoff", " -schedule-params crashModel=RUN,recCrashSuccessorOnly=true,handoffCrashChance=0.8,secondRecoveryChance=1", 100, "handoffCrashChance"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
@@ -288,6 +290,8 @@ public class FeatureCoverage
         GENERATOR.put("crossCrash=false", "adds interleaved recoveries as competing recoveries under RUN");
         GENERATOR.put("recCrashSuccessorOnly=true", "crashes only recoveries followed by another planned one under RUN");
         GENERATOR.put("recCrashSuccessorOnly=false", "crashes any planned recovery under RUN");
+        GENERATOR.put("laws", "draws the run's parameters by their per-parameter laws (Laws)");
+        GENERATOR.put("handoffCrashChance", "draws handoff recoveries' crashes at their own chance under recCrashSuccessorOnly");
         GENERATOR.put("recCrashLow", "draws the run's first recoveries' crash chance (its lower bound)");
         GENERATOR.put("coordCrashMin", "draws the run's coordinator crash chance (its lower bound)");
         GENERATOR.put("recCrashMax", "draws the run's first recoveries' crash chance (its maximum)");
@@ -527,6 +531,7 @@ public class FeatureCoverage
             Object[] in = (Object[]) value;
             return in.length > 1 ? Arrays.copyOf(in, in.length - 1) : in;
         }
+        if (type == accord.test.impl.directed.schedule.Laws.class) return null; // (no laws: nothing drawn)
         if (Set.class.isAssignableFrom(type) && field.getName().equals("metaExclude"))
         {
             java.util.EnumSet<accord.test.impl.directed.schedule.Meta.Feature> out = java.util.EnumSet.allOf(accord.test.impl.directed.schedule.Meta.Feature.class);

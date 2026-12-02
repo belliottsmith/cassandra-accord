@@ -4,6 +4,52 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-02 (21:55 task: the generalised Meta, per-parameter laws, with the crash laws, the crash structure and
+  recSameNodeChance as first users; checkpoint R51).** The coordinator's decisions: the decision metric is now failing
+  runs per run on matched genomes (ActivationRates' failed column, millions of runs); RarePanel is a diagnostic only
+  (BC's proxy validation); the user: vary the recovery/crash structure by meta-randomisation rather than choose an
+  extreme. Bench `bench/A-r51/` (`cs.sh`: CrashStructure 100,000 runs per arm and Inventory control 1,500;
+  `m.params`: the laws arm).
+  - **Built (`cfcd16d1`; off by default; Scenario, schedule, known-schedule Fingerprints identical, features
+    d40cca4b04d9eb60; KnownDetections, DirectedHarness, DirectedBurnTest (twice), FeatureCoverage, ExplainerSync,
+    OperatorEffect, LevelsTest and the new LawsTest pass; BurnTest -s 1 956/0/41/2/1):**
+    - `Laws` and the schedule parameter `laws=name:spec+name:spec...`: per run, before every other draw that uses
+      them (after the old Meta's selection, if any), one keyed uniform per law, in order: a float parameter from
+      `lo/mode/hi` (triangular, tapering to zero at both ends), `lo/hi` (flat) or `v` (fixed); a boolean parameter
+      (a structural option) true with its share `p`. Any float or boolean field of `Schedule.Options` may have a law
+      (validated at parse). The drawn values are the schedule's `laws` text line (texts replay without the laws;
+      `Schedule.options(base)` applies them, so mutations and the configuration use the run's values); a crash chance
+      with a law is not redrawn by `crashLaw` (RUN's own draws still consume their uniforms, so the other chance is
+      drawn as without laws).
+    - `handoffCrashChance` (negative default: the first recoveries' chance): under `recCrashSuccessorOnly`, a
+      handoff's own crash chance, so that one run's law can give handoffs a high chance (LEGACY's 0.75) while the
+      any-recovery structure keeps a rare one.
+    - FeatureCoverage items `run-laws`, `crash-handoff`; glossary (crashes entry).
+  - **The laws arm M** (`m.params`): TJ + `crashModel=RUN,laws=coordinatorCrashChance:0.2/0.55/0.9+
+    firstRecoveryCrashChance:0/0.015/0.27+handoffCrashChance:0.5/0.75/1+recCrashSuccessorOnly:0.5+crossCrash:0.5+
+    recSameNodeChance:0/0.1/0.2`: half the runs hand off (LEGACY's structure), half race (RUN's), half correlate the
+    coordinators' crashes, coordinators' chance mean 0.55 per run. Structure per transaction in 2-transaction runs
+    (`cs-o12.txt`; TJ | TJK | S5 | M): takeovers 0.113 | 0.018 | 0.114 | **0.071**; crashes of a last recovery 0 |
+    0.086 | 0 | 0.044; concurrent live recoveries 0.038 | 0.158 | 0.038 | 0.091; coordinators crashed 0.676 | 0.600 |
+    0.663 | 0.630; both crashed 0.455 | 0.375 | 0.454 | 0.424; 3+ crash genes 0.139 | 0.081 | 0.144 | 0.122.
+    Inventory (control, every run passed): crashes per run COORD 0.93 | - | 0.90 | 0.91, REC 0.18 | - | 0.17 | 0.16;
+    runs without a crash 30 | - | 32 | 29%; recoveries failed Preempted 0.060 | - | 0.058 | 0.103; decisions 97.1 |
+    - | 97.0 | 98.5. (Runs/s not judged: the queues use every core.)
+  - **Not yet law-drawn (next users, one screen each by failing-run rates):** secondRecoveryChance,
+    competingRecoveryChance, waitingChance, localTimeoutChance, the decay (`recoveryCrashDecay` is a mean already
+    drawn per run), fate weights (float arrays: a later spec form), electorate chance (a scenario option, outside
+    `Schedule.Options`). The old Meta (selection models, `metaChance`) is unchanged and composes: its selection
+    runs first, then the laws.
+  - **Requests (to the coordinator), at `cfcd16d1`:** failing-run rates as queue 57 (ActivationRates, `-keys 1 -ops
+    1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`, seeds 0x5EED0000 + k x 1,000,000, k = 0..4, 1M runs
+    each), arm `M=<queue 57's TJ params>,$(cat bench/A-r51/m.params)`: (i) on queue 57's four faults (matched genomes
+    with queue 57's TJ and S5: their schedules are unchanged at this commit, Fingerprints identical), ~11 CPU-h; (ii)
+    on medium-path-quorum and committed-no-wait, arms TJ, S5, M (queue 56's faults as failing-run rates), ~17 CPU-h.
+    Readings: M vs TJ and S5 per fault (Fisher on matched counts); M is preferred if it is not below the better of
+    TJ/S5 on any fault with p < 0.05 and above the worse on at least one.
+  - **Checkpoint R51.** Next: per the requests' results, the laws' shares and means (e.g. the handoff share) and the
+    next users; the generation-6 plan's crash item then names M's laws (or the winner) as the default.
+
 - **2026-12-02 (18:30 task: crash structure LEGACY vs RUN beyond the mean rate; the recovery-crash-law screen prepared;
   checkpoint R50).** Queue 54 (from the coordinator): TJK (re-centred law) hard W 38/72, 1-4 39, 1-2 38 vs TJ
   (LEGACY) 41, TJT 38: the workload makes no detectable difference; both RUN laws sit ~3 below LEGACY
@@ -2291,7 +2337,7 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
-### Meta-randomisation by per-parameter laws: proposal (2026-12-02 R49; the user's (c); only coordCrashMin built)
+### Meta-randomisation by per-parameter laws: proposal (2026-12-02 R49; the user's (c); BUILT R51 as `Laws`, see Status R51)
 
 **Today.** Two separate per-run draws: (i) `Meta` (at `metaChance`, 0 by default): a selection model (DEFAULTS /
 COINS / SUBSET / GROUPS) switches 11 features on or off; an on feature's chance is U[0.25, 1] (FEW, CORE), 1 (RUN),
@@ -2444,8 +2490,8 @@ SEQUENCE (the only model), TOTAL fates (the only rule) and idle JUMP (**adopted 
 decision): coordinators 0.3/0.6/0.9 (coordCrashMin/Mode/Max; mean 0.60 per transaction), first recoveries
 0/0.015/0.27 (recCrashMax/Mode; ~0.14 recovery crashes per run at -ops 1-2), the decay as now** (queue 52 showed the
 earlier 0/0.25/0.9 law's fewer crashes cost detections: TJT 38, TJC 35); later moved into Meta's per-parameter laws
-(Design, "Meta-randomisation by per-parameter laws"); **R50: the structure (recCrashSuccessorOnly, possibly
-crossCrash) pending the detection arm requested in Status R50**, gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
+(Design, "Meta-randomisation by per-parameter laws"); **R50-R51: the structure (recCrashSuccessorOnly,
+crossCrash) as per-run shares by `laws` (arm M, Status R51), pending failing-run rates**, gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
 C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (a triangular 0/0.1/0.2 once the per-parameter laws are in; the user's decision, 2026-12-01 21:15:
 low but non-zero, recoveries from a different witness generally preferred; a per-run draw kept in the schedule's
 text; R47 measured 0.5 and 1), electorateExcessWeights 1/1/2 (R48), restSupersededDrop as the fate value of step 0

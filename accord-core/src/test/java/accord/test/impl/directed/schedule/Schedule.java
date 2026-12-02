@@ -736,6 +736,14 @@ public class Schedule
          * to a planned successor and a second recovery is mostly a successor rather than a concurrent competitor
          */
         public boolean recCrashSuccessorOnly = false;
+        /**
+         * under {@link #recCrashSuccessorOnly} (Track A R51; negative, the default: {@link #firstRecoveryCrashChance}): the
+         * crash chance of a recovery followed by another planned one (a handoff), so that per-run laws can give handoffs a
+         * high chance and the any-recovery structure a rare one
+         */
+        public float handoffCrashChance = -1f;
+        /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
+        public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
         public float recCrashLow = 0f;
         /** without a crashed coordinator, the chance of a recovery (competing with the coordinator) */
@@ -1217,6 +1225,7 @@ public class Schedule
                     else if (type == boolean.class) field.setBoolean(this, Boolean.parseBoolean(value));
                     else if (type == float[].class) field.set(this, value.equals("null") ? null : value.contains(":") ? namedWeights(name, value, (float[]) field.get(this)) : parseFloats(value.replace('/', ',')));
                     else if (type.isEnum()) field.set(this, enumValue(type, value));
+                    else if (type == Laws.class) field.set(this, value.equals("null") ? null : Laws.parse(value));
                     else throw new IllegalArgumentException("cannot set " + name + " of type " + type.getSimpleName());
                 }
                 catch (NoSuchFieldException | IllegalAccessException e)
@@ -1276,6 +1285,8 @@ public class Schedule
             copy.recoveryCrashDecay = recoveryCrashDecay;
             copy.crossCrash = crossCrash;
             copy.recCrashSuccessorOnly = recCrashSuccessorOnly;
+            copy.handoffCrashChance = handoffCrashChance;
+            copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
             copy.placeAwayFromCoords = placeAwayFromCoords;
@@ -1370,10 +1381,14 @@ public class Schedule
     /** if non-null, the parameters the schedule was drawn with (see {@link Meta}), which its mutations also use */
     public @javax.annotation.Nullable Meta meta;
 
-    /** @return the options the schedule was drawn with: its {@link #meta}'s, if any, else {@code base} */
+    /** (text {@code laws}) if non-null, the values the run drew by its {@link Options#laws} ({@code name=value,...}), which its mutations also use */
+    public @javax.annotation.Nullable String lawsDrawn;
+
+    /** @return the options the schedule was drawn with: its {@link #meta}'s, if any, else {@code base}, with its {@link #lawsDrawn} */
     public Options options(Options base)
     {
-        return meta == null ? base : meta.options;
+        Options options = meta == null ? base : meta.options;
+        return lawsDrawn == null ? options : options.copy().set(lawsDrawn);
     }
 
 
@@ -1586,6 +1601,12 @@ public class Schedule
         {
             schedule.meta = Meta.random(random, options);
             options = schedule.meta.options;
+        }
+        if (options.laws != null)
+        {
+            // the run's parameters drawn by their laws (Laws), before every other draw that uses them
+            options = options.copy();
+            schedule.lawsDrawn = options.laws.draw(random, options);
         }
         float decay = 1f;
         if (options.crashModel == CrashModel.RUN)
@@ -1975,7 +1996,7 @@ public class Schedule
         for (int index = 1 ; index <= recoveries ; ++index)
         {
             FlowGenes rec = flow(op, FlowType.REC, index);
-            if (options.crashModel == CrashModel.RUN ? (!options.recCrashSuccessorOnly || index < recoveries) && random.decide(options.firstRecoveryCrashChance * (float) Math.pow(decay, index - 1))
+            if (options.crashModel == CrashModel.RUN ? (!options.recCrashSuccessorOnly || index < recoveries) && random.decide(recoveryCrashChance(options) * (float) Math.pow(decay, index - 1))
                                                      : index < recoveries && random.decide(options.firstRecoveryCrashChance))
             { crash(random, rec); rec.crashSource = "rec"; }
             flows.add(rec);
@@ -2004,20 +2025,30 @@ public class Schedule
         schedule.homePlaceWeights = weights;
     }
 
+    /** under {@link CrashModel#RUN}, the first recovery's crash chance: {@link Options#handoffCrashChance} for handoffs, if set */
+    static float recoveryCrashChance(Options options)
+    {
+        return options.recCrashSuccessorOnly && options.handoffCrashChance >= 0 ? options.handoffCrashChance : options.firstRecoveryCrashChance;
+    }
+
     /** under {@link CrashModel#RUN}, a copy of the options with a run's crash chances drawn (see {@link CrashModel}) */
     static Options runCrashOptions(RandomSource random, Options options)
     {
         Options o = options.copy();
+        float coord, rec;
         if (o.crashLaw == CrashLaw.TRIANGULAR)
         {
-            o.coordinatorCrashChance = triangular(random.nextFloat(), o.coordCrashMin, o.coordCrashMax, o.coordCrashMode);
-            o.firstRecoveryCrashChance = triangular(random.nextFloat(), o.recCrashLow, o.recCrashMax, o.recCrashMode);
+            coord = triangular(random.nextFloat(), o.coordCrashMin, o.coordCrashMax, o.coordCrashMode);
+            rec = triangular(random.nextFloat(), o.recCrashLow, o.recCrashMax, o.recCrashMode);
         }
         else
         {
-            o.coordinatorCrashChance = Math.min(o.crashChanceCap, o.coordCrashMax) * random.nextFloat();
-            o.firstRecoveryCrashChance = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
+            coord = Math.min(o.crashChanceCap, o.coordCrashMax) * random.nextFloat();
+            rec = logDoublings(random.nextFloat(), o.recCrashMin, o.crashChanceCap, o.recCrashPerDoubling);
         }
+        // (Laws: a field with a law keeps the run's drawn value)
+        if (o.laws == null || !o.laws.has("coordinatorCrashChance")) o.coordinatorCrashChance = coord;
+        if (o.laws == null || !o.laws.has("firstRecoveryCrashChance")) o.firstRecoveryCrashChance = rec;
         return o;
     }
 
@@ -2238,6 +2269,8 @@ public class Schedule
             sb.append("sources SORTER ").append(sourcesSeed).append(' ').append(floats(fetchSourceWeights)).append(' ').append(floats(readSourceWeights)).append(' ').append(floats(awaitSourceWeights)).append('\n');
         if (meta != null)
             sb.append(meta.toText()).append('\n');
+        if (lawsDrawn != null)
+            sb.append("laws ").append(lawsDrawn).append('\n');
         for (FlowGenes flow : flows)
         {
             sb.append("flow ").append(flow.label());
@@ -2354,6 +2387,9 @@ public class Schedule
                     }
                     case "fault":
                         schedule.faults.add(parseFault(tokens));
+                        break;
+                    case "laws":
+                        schedule.lawsDrawn = tokens[1];
                         break;
                     case "meta":
                         schedule.meta = Meta.parse(tokens);
