@@ -1731,6 +1731,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 
 - **12-02 01:48, queue 53:** P @unseen 9/96 (16 per config, seed 91; group score). S4bO next.
 
+- **05:52, queue 53 done (powered @unseen, 16 per config, seed 91, group scores):** P 9/96, S4bO 6/96 (Fisher p ~0.6).
+  With queue 44-49's 4-per-config runs: P 12/120, S4bO 7/120 (p ~0.35). No significant loss on @unseen; a watch item.
+  Machine idle; A waits for the user's workload/topology decision.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
