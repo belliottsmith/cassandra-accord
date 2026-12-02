@@ -1729,6 +1729,8 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   UNSEEN one already in PLAN.md. Meta's draws are fixed to [0.25, 1] and off by default: recSameNodeChance drawn per run
   directly. To the user: workload (-ops) and topology weights.
 
+- **12-02 01:48, queue 53:** P @unseen 9/96 (16 per config, seed 91; group score). S4bO next.
+
 ## Next
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
