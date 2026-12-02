@@ -38,6 +38,16 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-02: measurement method.** 8-trial hard sets (72 trials per arm) cannot resolve the differences
+between current generator arms (43 vs 35 of 72: p ~0.24). **Main decision metric now: failing runs per run (not
+stopping at the first) on matched genomes** (`ActivationRates`' failed column, millions of runs per arm and fault);
+hard sets (and powered @unseen, group scores) are the periodic overall check; `RarePanel` is a diagnostic only (BC's
+validation: it predicts 4 of 9 hard faults across model families, overstates longer workloads ~2x, and cannot rank arms
+within the SEQUENCE family). Screens run at the benchmarks' workload (`-ops 1-2`), never the default 4-15. The
+generation-6 plan (A-control.md, Design): SEQUENCE with TOTAL fates and `idle=JUMP` (the tail only after the schedule),
+the meta-randomised crash law and crash/recovery structure, recSameNodeChance ~0.1, electorates 1/1/2, Meta generalised
+to per-parameter tapered laws; workload and topology as tuning notes.
+
 **Update 2026-11-29: history cleaned on the current base; the rebase onto the fixes branch deferred** (the user is
 still reviewing the fixes patchset; rebase once this work is complete; a first pass onto `e85a201a` is kept on branch
 `directed-burntest-rebased` with its conflict resolutions recorded). `directed-burntest` is now the 8 old fix commits on

@@ -1798,6 +1798,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   recover-accept-skip-wait, privileged-skip-earlier-wait, privileged-coord-wp, 5M runs each (job pool, 2 runners, 2
   more after queue 56).
 
+- **21:50, the user:** vary the recovery/crash structure by meta-randomisation rather than pick an extreme (handoffs
+  vs racing recoveries, successor-only recovery crashes, correlated coordinator crashes: per-run shares), as a
+  behavioural variation that explores different behaviours. Agreed: failing-run rates on matched genomes become the main
+  decision metric; the hard sets the periodic overall check; the panel a diagnostic.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
