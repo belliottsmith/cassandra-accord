@@ -405,7 +405,7 @@ per node, its offset keyed by `mix(levelsSeed, node id)`. Off by default (null).
 ## crashes | Crash points and crash reply levels
 - kind: gene
 - match: `levels crash`, `crash `, `crashed`, `coordinations ended`
-- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, coordCrashMin, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
+- params: crashReplyWeights, crashEndsCoordination, crashNodeChance, deadCrashAt, crashModel, crashLaw, coordCrashMax, coordCrashMode, coordCrashMin, crossCrash, recCrashSuccessorOnly, recCrashLow, recCrashMax, recCrashMode, recCrashMin, recCrashPerDoubling, recoveryCrashDecay, crashChanceCap
 - code: RoundEngine#fireArmedCrashes, RoundEngine#fireDeadCrashes
 - design: A "Crash reply levels", "Medium paths and dead crashes"
 - see: flow, node-faults
@@ -425,7 +425,10 @@ most often); DOUBLING (21ef6526's, then with coordCrashMax 0.6) uniform over [0,
 `crashChanceCap`) and, for recoveries, between `recCrashMin` and `crashChanceCap` with each doubling
 `recCrashPerDoubling` times as likely as the previous. Each transaction's coordinator crashes at its chance (drawn
 once); its k-th planned recovery (any, the last included) at the first's chance times decay^(k-1), the decay uniform in
-[0, min(0.9, 2 `recoveryCrashDecay`)]. (Until 2026-12-01 RUN drew per-run targets divided over the transaction count.)
+[0, min(0.9, 2 `recoveryCrashDecay`)]. Two structural options of RUN (Track A R50, off by default) reproduce LEGACY's
+shape: `crossCrash` (interleaved recoveries crash a live coordinator at the run's chance first, LEGACY's second draw)
+and `recCrashSuccessorOnly` (only a recovery followed by another planned one crashes, so a recovery's crash is a
+handoff to a planned successor); `recCrashLow` is the recoveries' triangular lower bound (0). (Until 2026-12-01 RUN drew per-run targets divided over the transaction count.)
 Unplanned flows never draw crashes.
 **Randomised:** crash and slot from `coordinatorCrashChance` and the flow's genes; the reply level from
 `crashReplyWeights`, keyed by the flow's label.
