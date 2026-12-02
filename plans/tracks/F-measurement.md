@@ -1761,6 +1761,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   fast-quorum-medium-path W 2. The proxies (activations 1.06x, panel 1.19x per CPU-hour) did not turn into
   detections; confounded with the crash law until TJK at 1-2 (part 2) lands.
 
+- **18:16, queue 54 done:** TJK (re-centred crash law) hard: W 38/72, 1-4 39/72, **1-2 38/72 (mean P@600s 0.51)** vs
+  TJ (LEGACY crashes, 1-2) 41/72 (0.57) and TJT (triangular 0.25) 38/72 (0.52). So workload makes no detectable
+  difference under TJK (W = 1-4 = 1-2), and both new crash laws sit ~3 detections below LEGACY (medium-path-quorum 7 ->
+  4, committed-no-wait 3 -> 0-2; recover-await-committed 0 -> 1-2). **These differences (3-5 of 72) are below what an
+  8-trial hard set resolves** (43 vs 35: Fisher p ~0.24). Queue 55 (recovery crash law at W) stopped before its first
+  trial for the same reason; the question goes to a proxy screen (RarePanel, ActivationRates, structure of LEGACY vs
+  RUN crashes) instead, and the final candidate gets a powered hard comparison after the re-baselining.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
