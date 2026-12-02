@@ -4,6 +4,25 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-02 (22:15): the coordinator's 18:30 task done: RarePanel/ActivationRates validated against
+  the hard sets** (Results, "Proxy validation"; `bench/BC-proxy`; ~2.6 CPU-hours, one core, a second for 10 min).
+  **Verdicts (9 hard TUNED faults, 12 arms):** predicted: **discard-preaccept-deps** and **medium-path-quorum** by
+  `rec Q NEITHER` (pre-specified; b ~1, 60% of the arms' heterogeneity over all arms, 25-40% over the -ops 1-2 arms),
+  **recover-accept-skip-wait** by its activation rate (pre-specified; direction only) and by `rec Q NEITHER`
+  (exploratory, b 1.8 [0.95, 2.7], 77%); weakly **privileged-skip-earlier-wait** (`rec Q NEITHER` exploratory, C-stbl-c
+  over all arms; its arms differ only at p 0.07). **Not predicted: privileged-coord-wp** across workloads (its rows
+  rise 4-16x per run with -ops, its detections do not; b 0.3, b = 1 rejected p 1e-5). **Undecidable** (the arms'
+  detection rates do not differ detectably): committed-no-wait, recover-await-committed, fast-quorum-medium-path,
+  propose-no-mark-unstable, and privileged-coord-wp among schedule arms. **Three cautions for Track A:** (1) activation
+  rates are flat (+-15%) across schedule arms and predict none of their gains, except recover-accept-skip-wait's
+  direction; (2) pooled over 7 faults the panel rows **over-state the workload arms' gain per CPU-hour ~2x** (W14, W vs
+  W12: observed/predicted 0.52 [0.33, 0.82], 0.46 [0.28, 0.74]; observed ratio 0.89 / 0.85, no detectable change);
+  (3) **within the SEQUENCE family** (S3N2...W12, where today's choices are), only discard's detections differ
+  (p 0.02); nothing is validated there, and the panel's differences between those arms are extrapolations. Step 3:
+  `RarePanel -route-rows true` (13 Track C case rows; `14848fe3`); none beats `rec Q NEITHER`; C-rec-8b is the only
+  route row with signal (rare). Fingerprints identical to PLAN.md's (Scenario `3b97ed3b913d544d`, schedule
+  `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`, features `db29d07e6f632a10`). Request 15 (power within
+  SEQUENCE) below. **Next:** as the coordinator directs.
 - **Checkpoint 2026-11-30 (evening): the coordinator's 15:30 task (from Track U) done** (Results, "RarePanel and
   Open question 3's funnel"; Decision 17). **RarePanel** (`673a9570`; Fingerprints identical; KnownDetections,
   DirectedHarness, DirectedBurn, ParallelBenchHeldOut pass) is the reusable panel tool. Run on generation 5, P,
@@ -742,6 +761,86 @@ Scenario 10.9M, `-keys 2` Scenario 9.7M):
   boundary count. Open question 3 stays open at low priority; next step, if wanted, is counting the exact boundary
   (it needs RD2's per-shard electorate counts) to see how many of the 67 the paper would have invalidated.
 
+### Proxy validation: do RarePanel rows and activation rates predict hard-set detections? (2026-12-02, `bench/BC-proxy`)
+
+**Data.** 12 hard-set arms at seed 81 (TUNED only; UNSEEN and HELDOUT2 not used): A34 (g5), P, SP, S3N2, S4b, S4bO,
+TJ, TJT, TJC, W12 (K60m crash law, -ops 1-2), W14 (-ops 1-4), W (-ops 1-6 weights 1/1/2/4/2/1); 9 configs x 8 trials
+x 600s each. Per arm and config: d detections over R runs of exposure (trials stop at detection). **Model:** per-run
+censored exponential (= Poisson in runs, so the benchmarks' machine load, e.g. SP's 621 runs/s, drops out; a
+proportional proxy per run is then also proportional per CPU-hour). M0 constant rate; Mb rate = k x^b with the
+proxy x per run profiled from its counts (joint likelihood); Sat free rates. Reported per fault: heterogeneity
+(M0 vs Sat: do the arms differ at all?), LR(Mb vs M0) with b's 95% profile interval, the deviance of b = 1 (is
+proportionality consistent?), Spearman rho. Two arm sets: all 12, and the 10 at -ops 1-2 (where the schedule
+parameters are chosen; the workload arms inflate everything per run).
+
+**Pre-specified route rows** (fixed before the panel results, from the fault descriptions and C-coverage's case
+definitions; panel rows counted on the matching control: privileged single-key faults on `medium-path-quorum-fixed`
++ `privileged-epochs-fixed`, safe() faults on `control` + `control-epochs`; and on all @control):
+- recover-await-committed: RA F5, F6, F7, F8; C-stbl-c-bc (the boundary RA2 guards).
+- recover-accept-skip-wait: C-stbl-c (a wait resolved to propose t0); C-rec-9.
+- privileged-skip-earlier-wait: C-rec-9; C-stbl-c.
+- committed-no-wait: C-stbl-c-b; C-stbl-c.
+- privileged-coord-wp: WP not reported after later vote; Q3 situation.
+- medium-path-quorum: rec Q NEITHER, minimal overlap with X's decision quorum; rec Q NEITHER; straddles.
+- discard-preaccept-deps: rec Q NEITHER, inv Q NEITHER (weak a priori).
+- fast-quorum-medium-path, propose-no-mark-unstable: none a priori (activations only).
+
+**Results, steps 1-2** (RarePanel `panel.out`/`panel-agg.json`: @control, 12 arms x 250k matched seeds, 3.0M runs,
+all passed, ~1.3 CPU-h; ActivationRates `act.out`: 9 hard configs x 12 arms x 1500 genomes; tables `verdict.out`,
+`wratio.out`, `pooled.out`). b is the elasticity of detections in the proxy (1 = proportional); its grid is
+[-2, 4], so 4.05 or -2.05 means "at the bound" (the proxy is nearly flat across the arms while detections move).
+- **Which faults' detection rates differ across arms at all** (heterogeneity, M0 vs Sat): all 12 arms:
+  discard-preaccept-deps p 3e-6, medium-path-quorum 4e-4, recover-accept-skip-wait 0.003, privileged-skip-earlier-wait
+  0.07; the 10 -ops 1-2 arms: only discard (0.01), medium-path-quorum (0.04), recover-accept-skip-wait (0.01).
+  committed-no-wait (21 detections), privileged-coord-wp (87, near-saturated 5-8/8, het p 0.57), recover-await-committed
+  (6), fast-quorum-medium-path (6), propose-no-mark-unstable (1): **no proxy can be validated or refuted on them**
+  among the schedule arms (undecidable), whatever the row.
+- **Activation rates (trial counts per run, and ActivationRates' activated share)**: flat across the -ops 1-2 arms
+  (within +-15% for every fault, e.g. discard 0.124-0.136 activated, while its detections per run vary 4.9-23.7 per
+  10^6 runs). They track the workload only. Among schedule arms they predict **only recover-accept-skip-wait** (b at
+  the bound, LR p 3e-5, rho 0.42-0.79: right direction, its spread 1.0-1.8x against detections' 1.1-6.4 per 10^6).
+- **Panel rows, pre-specified**: `rec Q NEITHER` (and its min-overlap/straddles sub-rows) **predicts
+  medium-path-quorum** (all: b 1.14 [0.70, 1.55], 61% of the heterogeneity explained; ops12: b 1.55 [0.40, 3.0], 37%)
+  **and discard-preaccept-deps** (all: b 0.99 [0.70, 1.30], 64%; ops12: b 0.76 [0.15, 1.40], 24%; proportional
+  consistent in both; discard's row was "weak a priori"). C-stbl-c and C-rec-9 do **not** predict
+  recover-accept-skip-wait (ops12: C-rec-9 b < 0, the wrong direction; C-stbl-c flat). C-stbl-c fits
+  privileged-skip-earlier-wait over all 12 arms (b 0.71 [0.25, 1.10], 31%) but that rests on the workload arms.
+  WP-not-reported and Q3 rise 4-16x per run with the workload while privileged-coord-wp's detections do not
+  (b 0.3 [0.05, 0.55]; b = 1 rejected, p 1e-5): **not predicted** across workloads. RA F5-F7 and C-stbl-c-bc for
+  recover-await-committed: b ~1 [-0.3, 2.0], consistent but undecidable (6 detections). F8: too sparse (<=4 runs per
+  -ops 1-2 arm).
+- **Pooled over the 7 faults with detections, the workload arms**: observed/predicted per CPU-hour (W14 and W
+  against W12, same queue 54): panel rows **0.52 [0.33, 0.82]** and **0.46 [0.28, 0.74]** (LR 7.6, 9.7: the rows
+  over-state the gain of longer runs about 2x); activations 0.70 / 0.71 (n.s.); observed ratio itself 0.89 / 0.85
+  (no detectable change). For privileged-coord-wp, -skip-earlier-wait and recover-accept-skip-wait the rows predict
+  W 1.4-4.7x W12 per CPU-hour; observed 0.37-0.62 (each n.s., all three below 1).
+- **Pooled, the schedule arms against A34 (per run)**: observed P 1.01, SP 1.14, S3N2 2.27, S4b 2.29, S4bO 2.89, TJ
+  2.20, TJT 1.70, TJC 1.95, W12 2.27 (95% intervals about x/1.7); observed/predicted by the rows 0.84-1.75 (S4bO's
+  1.75 [1.07, 2.92]): the rows predict the direction and about half to two thirds of the gain; by activations
+  0.84-2.53, i.e. activations predict none of it.
+- **Step 3, route rows** (`RarePanel -route-rows true`, `14848fe3`: C-rec-8a/8b/8-invalidated, C-stbl-c-b, C-rr-7,
+  C-rec-4/6a/6b/7, C-np-2/3, C-qi-1/4; `run-panel2.sh`, 4 matched controls x 12 arms x 200k seeds, 2.4M runs, all
+  passed, ~1.1 CPU-h; `route.out`). Pre-specified per fault (route.py `PRE2`). None predicts better than `rec Q
+  NEITHER` for the decidable faults. recover-accept-skip-wait: C-rec-8a weak (all: b 0.93 [0.35, 1.40], 31%), **C-rec-8b**
+  (waited, invalidated by a superseding awaited transaction: the case the fault skips) right direction among the
+  -ops 1-2 arms (b at the bound, LR p 2e-4, 43%) but rare (3-8e-5 per run); C-rec-8-invalidated the wrong
+  direction. privileged-skip-earlier-wait: C-rec-8a (all: b 0.90, 47%); C-rr-7 not. privileged-coord-wp: C-rec-4
+  (privileged coordinator in Q) flat in detections (b ~0) though it varies 4x; C-rec-6a/6b undecidable.
+  medium-path-quorum: C-np-2, C-qi-1 not. discard: C-qi-4 (all: b 1.70, 45%), C-np-3 not. Others undecidable.
+- **Exploratory: `rec Q NEITHER` against every fault** (one row, 9 tests; per-run, matched controls): -ops 1-2 arms:
+  recover-accept-skip-wait b 1.76 [0.95, 2.70] LR p 9e-6, 77%, rho 0.92; privileged-skip-earlier-wait b 1.07 [0.35,
+  1.85] p 0.004, 71%, rho 0.94; medium-path-quorum, discard as above; privileged-coord-wp b 0.26 [-0.4, 0.95] n.s.;
+  the rest undecidable. Caveat: the row has two clusters (A34/P/SP ~45 per 10^3 runs, the SEQUENCE arms 93-101), so
+  this is mostly one contrast (g5-like vs SEQUENCE), seen consistently by 4 faults.
+- **Within the SEQUENCE family** (S3N2, S4b, S4bO, TJ, TJT, TJC, W12; `cluster.py`): detections differ only for
+  discard (het p 0.023; exploratory best of 22 rows C-rec-8b p 2e-4, RA F7 4e-4, both b ~3, plus activations p 0.013);
+  every other fault het p >= 0.26. The hard sets (8 trials) cannot check any proxy there.
+- **Reading.** The panel is validated as a proxy for the direction of large structural changes for 4 of the 9 hard
+  faults (those with ~300 of the 12 arms' 423 hard detections), through one row, `rec Q NEITHER`; not for workload
+  changes (it over-states them ~2x per CPU-hour; privileged-coord-wp not at all); not yet within the SEQUENCE family.
+  Why rows over-state the workload: not investigated (hypothesis: more transactions add situations per run faster
+  than they add failing runs, e.g. the checkers' detection per situation falls with concurrency).
+
 ### RarePanel and Open question 3's funnel (`bench/BC-panel2`, at `673a9570`, 2026-11-30 16:20-19:10)
 
 Run: `bench/BC-panel2/run.sh` (RarePanel, `@control` cycled per seed, Request 14's options, 4 matched arms x
@@ -901,6 +1000,19 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 15 (proxy validation within the SEQUENCE family; optional; at `14848fe3` or later).** The hard sets give at
+most 8 events per arm and fault; a 1.3x difference needs ~100. Failing runs per run do not stop at the first, so
+`ActivationRates`' `failed` column on fresh genomes gives ~3x more events per CPU than trials for the fast faults. Per
+arm (S4bO, TJC, W12: the arms of the 43-vs-35 question), per fault (discard-preaccept-deps, recover-accept-skip-wait,
+privileged-skip-earlier-wait, privileged-coord-wp; failure rates 3-20e-6 per run): ~5M runs, i.e. ~1.5 CPU-h per
+arm and fault, **~18 CPU-h** in all, e.g. per fault and arm on one core:
+`cd accord-core && nice -n 10 java -Dlogback.configurationFile=directed-bench-logback.xml -cp "$(cat /tmp/cp-<wt>.txt)"
+accord.test.impl.directed.ActivationRates -configs <fault> -runs 5000000 -seed 0x5EED0000 -keys 1 -ops 1-2 -rf 5,5,5,7
+-electorates 0.7 -votes 0.5 -gates 0.3 -arms "<arm>=<params from bench/BC-proxy/arms.txt>"` (split the seed range
+across cores with -seed 0x5EED0000 + k*1000000 and -runs 1000000). Then I test the panel rows (`bench/BC-proxy/panel-agg.json`,
+already measured for these arms) against those rates with `proxystats.analyse`.
+
 
 **Request 14 (Open question 3's targeted run; ~1.5 CPU-hours; ready at `6896cb54`).** Gates first (the commit is
 conformance-only and I could not run them: no CPU free): Fingerprint (expected identical: the new code runs only with
