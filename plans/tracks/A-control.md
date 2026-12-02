@@ -4,6 +4,69 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-02 (06:00 task: the workload's transaction count, the crash law re-centred, Meta by per-parameter laws;
+  checkpoint R49).** Bench `bench/A-r49/` (`measure.sh`: RarePanel @control, arms n1..n12 = TJ with `-ops n-n`,
+  interleaved per seed (RarePanel's `-seconds` is the total, so 22,212 runs per arm at keys 1, 18,144 at keys 2);
+  `act.sh`: ActivationRates, the 9 hard configs, 2,000 runs per config and count; `crash.sh`: Inventory control 1,500
+  runs; tables `m-k*-rows.txt`, `act-k*.txt`, `mix.txt`, `cand2.txt`; predictions `mix.py`, `cand2.py`). TJ = queue
+  52's (S4bO + seqClock=TAIL,seqFate=TOTAL,idle=JUMP, LEGACY crashes: ~0.9 coordinator crashes per run at -ops 1-2,
+  as the re-centred law below, so the curve transfers); N line `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`.
+  - **Built (`6be3f0c4`):** `coordCrashMin` (TRIANGULAR's lower bound for the coordinators' chance; 0 legacy) and the
+    scenario option `-ops-weights w/w/...` (weights of the counts minOps..maxOps; absent: uniform, the draw unchanged).
+    Scenario, schedule, known-schedule Fingerprints identical; features db29d07e6f632a10 (new items).
+  - **(a) Rates by fixed transaction count** (per CPU-h; every run passed). CPU per run relative to n2: n1 0.43-0.58,
+    n3 1.6, n4 2.1-2.3, n6 3.5-4.0, n8 5.6-6.2, n12 11-13. **RarePanel: n1 has none of the rows** (all need two
+    transactions). Per CPU-h (k1; k2 alike), best count and the n2 | n3 | n4 | n6 | n8 values relative to n2:
+    C-stbl-c best n3 (1 | 1.03 | 0.99 | 0.85 | 0.70), C-stbl-c-bc n2-4 flat (1 | 1.00 | 1.00 | 0.93 | 0.74), rec Q
+    NEITHER n3-4 (1 | 1.25 | 1.24 | 0.99 | 0.75), inv Q NEITHER n4 (1 | 1.43 | 1.53 | 1.46 | 1.27), straddles n6, RA F2
+    n2 (1 | 0.97 | 0.87 | 0.67 | 0.52), RA F5 n4-6 (1 | 1.53 | 1.80 | 1.81 | 1.63), RA F6 n6 (1 | 1.53 | 1.83 | 2.00 |
+    1.92), RA F7 n6-8, C-rec-8c n4-8 flat (1 | 1.38 | 1.42 | 1.46 | 1.37; k2 still rising to n12), C-rec-9 n8 (1 | 1.73
+    | 2.06 | 2.46 | 2.56), WP not reported n8-12 (4.8x n2 at n8), RA F8 rising to n12 (30x). **ActivationRates**
+    (`act-k*.txt`; activations per CPU-s relative to n2, k1): two groups. Faults of a pair of transactions peak at n2-3
+    and fall beyond 4: fast-quorum-medium-path (n1 0.97, n3 0.82, n4 0.70, n6 0.48), medium-path-quorum (n1 0.88, n3
+    0.84, n4 0.83, n6 0.64), discard-preaccept-deps (n4 0.98, n6 0.74), privileged-skip-earlier-wait (n4 1.08, n6
+    0.86), recover-await-committed (n3 1.12, n4 0.84), recover-accept-skip-wait (n3 1.04, n4 0.65). Faults needing
+    more transactions peak at n4-8: privileged-coord-wp (n6 2.2x), committed-no-wait (n6-8 1.8x), propose-no-mark-
+    unstable (n6 2.3x). No run failed (detections ~1e-5 per run: not measurable here). **Inflection: rates per CPU-h
+    rise steeply from 2 to 3-4 and turn between 4 and 6 for most rows; the single best fixed count by the mean log
+    over all 44 rows (panel and activation, both keys) is 4** (0.83 of each row's best on geometric mean; 1-2 0.27, 1-4
+    0.69). Uniform 1-4 spends 28% of its CPU on n1-2 (n1 adds no panel rows).
+  - **Proposal (W): `-ops 1-6 -ops-weights 1/1/2/4/2/1`** (mode 4, mean 3.7, tails to 1 and 6; CPU per run 2.83x
+    1-2, 1.60x 1-4; CPU shares n1-2 6%, n3-4 52%, n5-6 42%). Predicted from the fixed counts (`mix.py`; ratio of
+    summed rates over summed CPU) vs interim 1-4, per CPU-h: panel rows geometric mean 1.19x (k1) | 1.23x (k2), WP
+    1.50, RA F5-F7 1.21-1.33, C-rec-8c 1.15 | 1.21, C-rec-9 1.30 | 1.38, RA F2 0.96 | 1.01, C-stbl-c 1.02 | 1.07;
+    activations geometric mean 1.04x: pair faults lower (fast-quorum-medium-path 0.82, medium-path-quorum 0.90 | 0.94,
+    recover-accept-skip-wait 0.86 | 0.92), many-transaction faults higher (privileged-coord-wp 1.31 | 1.40,
+    committed-no-wait 1.22 | 1.25, propose-no-mark-unstable 1.24 | 1.19). Alternatives scored (`cand2.txt`): fixed 4
+    is best on the mean log (0.83 vs W's 0.80) but is a point mass (no single-transaction or pair runs: no diversity,
+    longer reproducers); wider tails to 8 (H, K) cost 0.5-1 points and 10% more CPU per run; 1-6 1/2/3/3/2/1 keeps
+    the pair faults (0.80-0.85x of their best) but loses 0.03 on the panel. **Caveat:** activation and the panel are
+    proxies; the decision needs detections (FaultBench hard; Requests), since pair faults are most of the hard set's
+    detections (medium-path-quorum, committed-no-wait, discard-preaccept-deps) and a run with more transactions may
+    propagate or mask a fault's harm differently.
+  - **Screen marks, fixed before running** (`screen.sh`: arms I4 = TJ `-ops 1-4`, W = TJ `-ops 1-6 -ops-weights
+    1/1/2/4/2/1`; RarePanel @control 900 s total per keys (arms interleaved, same seeds), ActivationRates hard 2,000
+    runs per config and arm; keys 1 and 2): W1: CPU per run W/I4 in [1.45, 1.75] (predicted 1.60). W2: RarePanel per
+    CPU-h, geometric mean of the 12 rows (WP, C-stbl-c, C-stbl-c-bc, rec and inv Q NEITHER, straddles, RA F2, F5, F6,
+    F7, C-rec-8c, C-rec-9) >= 1.10x I4 at both keys. W3: activations per CPU-s, geometric mean of the 9 hard configs
+    >= 0.97x I4 at both keys. W4: no panel row or hard config below 0.75x I4 per CPU-h with 95% intervals apart. W5:
+    every control run passes. W6 (model check, descriptive): per-row ratios within +-0.15 of the predictions.
+  - **(c) Crash law re-centred** (`crash.sh`, Inventory control 1,500 runs, -ops 1-2; per run COORD / REC crashed
+    flows, runs without a crash): TJ (LEGACY) 0.93 / 0.177, 30%; today's RUN triangular (0/0.25/0.9, rec 0/0.02/0.3)
+    0.58 / 0.151, 47%; **K60m: coordinators 0.3/0.6/0.9 (mean 0.60), first recoveries 0/0.015/0.27 (mean 0.095): 0.90
+    / 0.142, 27%** (the user's ~0.6 per transaction and ~0.15 recovery crashes per run); K60 (rec law unchanged) 0.90 /
+    0.166; K60r (rec 0/0.01/0.24) 0.90 / 0.129; K60w (coordinators 0.15/0.7/0.95, rec as K60m) 0.89 / 0.144, 28%.
+    Keys 2 identical (crash draws precede the keys' effects). **Proposal: K60m** as the generation-6 crash law
+    (`crashModel=RUN,coordCrashMin=0.3,coordCrashMode=0.6,coordCrashMax=0.9,recCrashMax=0.27,recCrashMode=0.015`;
+    explicit params until then, so it can join the @unseen comparison now). At the proposed workload (mean 3.7
+    transactions) recovery crashes scale with recoveries (~0.35 per run expected; measure in the screen's successor if
+    the user wants ~0.15 per run at every workload, which would need a per-transaction rather than per-run target).
+  - **Meta generalisation (the user's (c)):** proposal in Design, "Meta-randomisation by per-parameter laws" (one
+    mechanism: a triangular law per parameter drawn in every run, Meta's selection on top; the laws' table).
+  - **Topology (b):** no change now (`-rf 5,5,5,7 -electorates 0.7` stays); R48's proposal and its cheaper U2 variant
+    are recorded with the meta-randomisation note (topology as a later per-run law); electorateExcessWeights 1/1/2
+    is in the generation-6 defaults (already item 1 of the plan).
+
 - **2026-12-01 (21:15 task, refined 21:25: topology; rf 3/5/6/7/9 and electorates; checkpoint R48).**
   Bench `bench/A-r48/` (`measure.sh` m1: RarePanel arms rf 5/7/9, 900 s each, 420k runs per arm; `measure2.sh` m2:
   rf 3/6 + rf 5 anchor, 450 s, 131k; `screen.sh` s1; `ops.sh` o1; runlogs `*.tsv.gz` (gunzip before `brk.py`,
@@ -2114,6 +2177,38 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   be merged before R14's controls are clean. Open for the user: the screen's Q6/order-diversity loss (Open questions).
 
 ## Design
+
+### Meta-randomisation by per-parameter laws: proposal (2026-12-02 R49; the user's (c); only coordCrashMin built)
+
+**Today.** Two separate per-run draws: (i) `Meta` (at `metaChance`, 0 by default): a selection model (DEFAULTS /
+COINS / SUBSET / GROUPS) switches 11 features on or off; an on feature's chance is U[0.25, 1] (FEW, CORE), 1 (RUN),
+or default x 2^U[-2, 2] (CATEGORY, fates); (ii) `crashModel=RUN`'s own laws (triangular) for the two crash chances,
+drawn after Meta and overriding Meta's CRASH / RECOVERY_CRASH draws (so the two do not compose today).
+
+**Proposal: one mechanism, a law per parameter.** A `Law` value: triangular `lo/mode/hi` (inverse CDF of one keyed
+uniform; mean (lo + mode + hi)/3; density tapering linearly to zero at both ends; `lo/hi` alone = flat, `v` = fixed),
+written in options as e.g. `coordCrashLaw=0.3/0.6/0.9`. Every meta-randomisable parameter is a `Feature` with its law,
+its off value (0, or base for CORE) and its group. **Every run** draws each feature's value from its law (what RUN
+does for crashes today: the per-run draw is the default, not an opt-in); at `metaChance` a selection model further
+switches features off (the swarm layer, unchanged). Draws in a fixed order at the run's start, new features appended
+last (earlier draws unchanged, as CROSS_RECOVERY was added); the drawn values go into the schedule's text (the `meta`
+line, as `crashRates` now), so texts replay without the laws; genomes replay at their generation's defaults.
+Proposed laws (means first; to be screened one family at a time, marks fixed in advance; rates measured, not assumed):
+| parameter | today | proposed law (mean) |
+|---|---|---|
+| coordinator crash chance | RUN tri 0/0.25/0.9 (0.38) | **0.3/0.6/0.9 (0.60)** (R49, built as coordCrashMin/Mode/Max) |
+| first-recovery crash chance | RUN tri 0/0.02/0.3 (0.11) | **0/0.015/0.27 (0.095)**: ~0.14 recovery crashes per run at -ops 1-2 (R49) |
+| successive recovery decay | U[0, 0.8] (0.4) | 0/0.4/0.8 (0.4) |
+| recSameNodeChance | gen-6 plan U[0, 0.2] | 0/0.1/0.2 (0.1) |
+| competing / second recovery chance | 0.3; Meta CORE U[0.25, 1] | 0.05/0.3/0.7 (0.35) each |
+| waitingChance, localTimeoutChance, healChance | base; Meta FEW U[0.25, 1] | 0/base/min(1, 3 base) (4/3 base) |
+| fate weights DROP, FAIL (DELIVER fixed, then normalised) | 0.3, 0.25; Meta CATEGORY x2^U[-2,2] | x 2^tri(-2/0/2) (log-scale, median the default) |
+| MAYBE_RECOVER entry weight (gen-6 plan) | - | 0/0.15/0.3 |
+| topology (rf weights, electorate chance; R48) | fixed N line | later: the N line's mixture as the mean, e.g. electorates 0.3/0.5/0.7 (a tuning note, not proposed now) |
+Costs: a few uniforms per run (negligible CPU). Risk: a wider law may dilute the default's good region; each family
+is screened against its fixed default by RarePanel per CPU-h and ActivationRates on the hard set, marks fixed first.
+Order: in the generation-6 re-baselining as structure (the `Law` type, the crash laws moved into Meta's CRASH and
+RECOVERY_CRASH features, RUN's separate draw removed); the other rows after it, one screen each.
 
 ### TOTAL as the sole fate model, the tail after the schedule, crashes and Home runs: plan (2026-12-01; for the user's agreement, nothing defaulted)
 
