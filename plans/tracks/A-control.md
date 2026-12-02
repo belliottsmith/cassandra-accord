@@ -51,6 +51,40 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     F7, C-rec-8c, C-rec-9) >= 1.10x I4 at both keys. W3: activations per CPU-s, geometric mean of the 9 hard configs
     >= 0.97x I4 at both keys. W4: no panel row or hard config below 0.75x I4 per CPU-h with 95% intervals apart. W5:
     every control run passes. W6 (model check, descriptive): per-row ratios within +-0.15 of the predictions.
+  - **Screen results** (`s-cmp.txt`; RarePanel 265,079 | 229,807 runs per arm at keys 1 | 2, every run passed;
+    ActivationRates 2,000 runs per config and arm, none failed): **W1 passes** (CPU per run W/I4 1.599 | 1.617);
+    **W2 passes** (panel geometric mean 1.193 | 1.189; per CPU-h WP 1.55 | 1.60, RA F7 1.33 | 1.31, C-rec-9 1.36 |
+    1.29, RA F5 1.25 | 1.24, RA F6 1.26, straddles 1.20, inv Q NEITHER 1.15 | 1.18, C-rec-8c 1.15 | 1.13, C-stbl-c-bc
+    1.10, C-stbl-c 1.06 | 1.04, rec Q NEITHER 1.05, RA F2 0.97 | 0.98; all but C-stbl-c k2 and RA F2 k2 with intervals
+    apart); **W3 passes** (activations geometric mean 1.061 | 1.060: privileged-coord-wp 1.51 | 1.19, committed-no-wait
+    1.16 | 1.29, propose-no-mark-unstable 1.25 | 1.21, discard-preaccept-deps 1.18* | 1.10, medium-path-quorum 1.02 |
+    1.18, recover-await-committed 1.10 | 1.13, privileged-skip-earlier-wait 0.96 | 0.91, fast-quorum-medium-path
+    0.86* | 0.86*, recover-accept-skip-wait 0.72 | 0.79 (46 vs 41 activated runs: intervals overlap)); **W4 passes**
+    (nothing below 0.75x with intervals apart; recover-accept-skip-wait 0.72 at k1 is the watch item); **W5 passes**;
+    W6: the panel within 0.09 of the predictions, activations within 0.15 except medium-path-quorum k2 (+0.24) and
+    privileged-coord-wp (+0.20 | -0.21): 2,000-run activation shares of 0.02-0.2 are noisy, the panel is not.
+    Crashes at W (Inventory control, 3.75 transactions per run): TJ (LEGACY) 2.52 coordinator / 0.41 recovery
+    crashes per run; K60m 2.22 (0.59 per transaction) / 0.36; 7% of runs without a crash (vs 27% at -ops 1-2).
+  - **Reading:** W gives ~1.19x the panel and ~1.06x the hard set's activations per CPU-h of the interim 1-4 (and ~3x
+    1-2's panel per CPU-h, `mix.txt`), at 1.6x CPU per run; the pair faults lose 0.72-0.96x per CPU-h, the faults of
+    several transactions gain 1.2-1.5x. **Proposal: W as the benchmarks' workload**, decided by detections (Requests).
+  - **Open questions (to the user):** (1) recovery crashes "rare (~0.15 per run)": per run at -ops 1-2 (K60m: 0.14)
+    or at every workload? At W, K60m gives 0.36 per run (0.095 per recovery); ~0.15 at W would need first recoveries
+    near 0/0.005/0.12 (then ~0.06 per run at 1-2). I kept the per-recovery law (K60m) and propose it. (2) Fixed 4 is
+    the best single count by the panel and activation proxies (0.83 vs W's 0.80 of each row's best); W keeps 1-3 and
+    5-6 for diversity at a ~4% cost; a narrower 2-6 1/2/4/2/1 is between (0.81).
+  - **Requests (to the coordinator), at this branch's head (`6be3f0c4` code; the notes commit after it):** FaultBench
+    directed on the hard set, 8 x 600 s, loop-seed 81 (queue 52's), arms on TJK = queue 52's TJ params +
+    `,crashModel=RUN,coordCrashMin=0.3,coordCrashMode=0.6,coordCrashMax=0.9,recCrashMax=0.27,recCrashMode=0.015`:
+    (i) TJK `-ops 1-6 -ops-weights 1/1/2/4/2/1` (W), (ii) TJK `-ops 1-4` (interim), (iii) TJK `-ops 1-2` (the crash
+    law alone, vs queue 52's TJ 41/72, TJT 38/72). Command per arm, as queue 52's (N line with `-ops` replaced):
+    `ParallelBench -jobs 2 -out $B/A49-<arm>-hard -modes directed -configs $HARD -trials 8 -budget-seconds 600
+    -loop-seed 81 -keys 1 <ops> -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -director schedule -unrewarded
+    @unseen-sites -schedule-params $S4BO,seqClock=TAIL,seqFate=TOTAL,idle=JUMP,crashModel=RUN,coordCrashMin=0.3,
+    coordCrashMode=0.6,coordCrashMax=0.9,recCrashMax=0.27,recCrashMode=0.015`. ~12 CPU-h per arm (36 in all; (i)
+    and (ii) first). Then `@unseen` (group scores only) for the better of (i)/(ii), 16 per config as queue 53.
+    Note: budgets in seconds give W a third of 1-2's runs per trial; per-CPU-h rates are what improve.
+
   - **(c) Crash law re-centred** (`crash.sh`, Inventory control 1,500 runs, -ops 1-2; per run COORD / REC crashed
     flows, runs without a crash): TJ (LEGACY) 0.93 / 0.177, 30%; today's RUN triangular (0/0.25/0.9, rec 0/0.02/0.3)
     0.58 / 0.151, 47%; **K60m: coordinators 0.3/0.6/0.9 (mean 0.60), first recoveries 0/0.015/0.27 (mean 0.095): 0.90
@@ -66,6 +100,14 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   - **Topology (b):** no change now (`-rf 5,5,5,7 -electorates 0.7` stays); R48's proposal and its cheaper U2 variant
     are recorded with the meta-randomisation note (topology as a later per-run law); electorateExcessWeights 1/1/2
     is in the generation-6 defaults (already item 1 of the plan).
+  - **Generation-6 plan updated** (Design): TOTAL + JUMP adopted; the re-centred crash law K60m; recSameNodeChance
+    ~0.1 (a 0/0.1/0.2 law once Meta's laws are in); item 1c, the workload W (if the requests confirm it); 1b topology
+    as a note only; step 7 at the generation-6 N line.
+  - **Checkpoint R49.** Commits `6be3f0c4` (coordCrashMin, -ops-weights; Scenario, schedule, known-schedule
+    Fingerprints identical, features db29d07e6f632a10; KnownDetections, DirectedHarness, DirectedBurnTest (twice),
+    FeatureCoverage, ExplainerSync, OperatorEffect pass; BurnTest -s 1 956/0/41/2/1) and the notes. Requests above.
+    Next: after the detections, the generation-6 re-baselining (with the `Law` type and the crash laws in Meta), or
+    the remaining Meta law rows one screen each.
 
 - **2026-12-01 (21:15 task, refined 21:25: topology; rf 3/5/6/7/9 and electorates; checkpoint R48).**
   Bench `bench/A-r48/` (`measure.sh` m1: RarePanel arms rf 5/7/9, 900 s each, 420k runs per arm; `measure2.sh` m2:
@@ -2326,14 +2368,25 @@ model (Design above), crashes per transaction with the triangular law, G6 in eve
 
 **1. Defaults (`Schedule.Options`; `GENERATION = 6`):** S4bO's set (placeCoord LOW, fateWeights 0.45/0.3/0.25,
 neitherHeadChances 0.2/0.5, neitherQuorum, seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25) plus late
-SEQUENCE (the only model), TOTAL fates (the only rule), idle JUMP, crashModel RUN with crashLaw TRIANGULAR (0.9 /
-0.25, 0.3 / 0.02), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
-C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (the user's decision, 2026-12-01 21:15:
+SEQUENCE (the only model), TOTAL fates (the only rule) and idle JUMP (**adopted by the user 2026-12-01 21:35**, queue
+52: TJ 41/72 vs S4bO 43/72, neutral), crashModel RUN with crashLaw TRIANGULAR **re-centred (R49, the user's 21:35
+decision): coordinators 0.3/0.6/0.9 (coordCrashMin/Mode/Max; mean 0.60 per transaction), first recoveries
+0/0.015/0.27 (recCrashMax/Mode; ~0.14 recovery crashes per run at -ops 1-2), the decay as now** (queue 52 showed the
+earlier 0/0.25/0.9 law's fewer crashes cost detections: TJT 38, TJC 35); later moved into Meta's per-parameter laws
+(Design, "Meta-randomisation by per-parameter laws"), gapShares' G6 share 1 with timeoutDelayWeights 0/1, anchorOtherCoordChance 0 (R45: null on
+C-rec-8c), recSameNodeChance about 0.1 drawn per run uniformly over [0, 0.2] (a triangular 0/0.1/0.2 once the per-parameter laws are in; the user's decision, 2026-12-01 21:15:
 low but non-zero, recoveries from a different witness generally preferred; a per-run draw kept in the schedule's
 text; R47 measured 0.5 and 1), electorateExcessWeights 1/1/2 (R48), restSupersededDrop as the fate value of step 0
 (or 0). Every other default unchanged.
 
-**1b. Topology (R48; the benchmarks' N line):** the shared options `-rf 3,5,5,5,5,5,5,6,7,7,7,7,7,7,7,7,9,9,9,9
+**1c. Workload (R49; the benchmarks' N line):** `-ops 1-6 -ops-weights 1/1/2/4/2/1` replaces `-ops 1-2` in the
+coordinator's benchmark commands and RarePanel's defaults, if R49's screen and the detection request pass (interim
+until then: 1-4, the user's choice); CPU per run 2.83x 1-2's (1.60x 1-4's), so budgets in seconds see a third of
+today's runs. Tests' scenario strings (narrow 1-2) unchanged. If both 1b and 1c go in, their CPU factors multiply
+(about 3.3x 1-2 per run): the coordinator may prefer 1c alone first (1b's panel cost per CPU-h is 0.71-1.0x).
+
+**1b. Topology (R48; the benchmarks' N line; the user 2026-12-02: a tuning note only, not adopted now; the N line keeps
+`-rf 5,5,5,7 -electorates 0.7`; electorateExcessWeights 1/1/2 goes in, item 1):** the shared options `-rf 3,5,5,5,5,5,5,6,7,7,7,7,7,7,7,7,9,9,9,9
 -electorates 0.5` replace `-rf 5,5,5,7 -electorates 0.7` in the coordinator's benchmark commands and RarePanel's
 defaults (1.17x CPU per run; panel rows 0.71-1.0x per CPU-h; screened). Tests' scenario strings and NARROW_RFS
 unchanged.
@@ -2374,7 +2427,8 @@ ParallelBenchHeldOutTest, BurnTest -s 1 (956/0/41/2/1).
 and E the heldout2 ones (`heldout2/fingerprint.sh`) at the generation-6 commit, each in its own track (A does not
 read either); the merge is gated on their two held-out lines and ParallelBenchHeldOutTest as before.
 
-**7. Measurement after the merge (the coordinator's queue):** controls (all 8, both modes, 2 x 120 s,
+**7. Measurement after the merge (the coordinator's queue; at the generation-6 N line, i.e. with 1c's workload if
+adopted, so that the new baseline's rates include it):** controls (all 8, both modes, 2 x 120 s,
 `-liveness-detects true`), then quick and hard FaultBench directed (as queue 50/51) against S4bO (43/72 hard) and
 queue 51's TJC, and `@unseen` / `@heldout2` as groups; RarePanel at the new defaults as the reference for the
 fate-biasing options (per-run fate laws, role-conditioned fates, anchored slots, recovery-aware drops), which follow.
