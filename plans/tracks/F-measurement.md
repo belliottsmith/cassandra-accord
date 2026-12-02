@@ -1735,6 +1735,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   With queue 44-49's 4-per-config runs: P 12/120, S4bO 7/120 (p ~0.35). No significant loss on @unseen; a watch item.
   Machine idle; A waits for the user's workload/topology decision.
 
+- **06:00, the user:** workload 1-4 transactions per run as the interim choice, but find the inflection point with
+  comparisons at more transactions, then a biased distribution around it (likely lowish, maybe above 3-4); topology a
+  tuning note alongside meta-randomisation. A fresh: rates per CPU-hour at fixed 1, 2, 3, 4, 6, 8 (12) transactions on
+  TJ, a weighted transaction-count option, the re-centred crash law, a proposal to generalise Meta to per-parameter
+  tapered laws, and the updated generation-6 plan.
+
 ## Next
+- Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
+  or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
 - Good-prefix yardstick (PLAN.md 6.5, Track F).
 - After Track A lands: one large run of the new defaults.
