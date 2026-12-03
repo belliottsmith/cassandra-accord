@@ -449,6 +449,13 @@ public final class Mutations
     {
         String key = randomSlotKey(s, random);
         if (key == null) return false;
+        mutateRound(s, key, random);
+        return true;
+    }
+
+    /** one local change to a round's genes (materialised first): one field stepped or redrawn, as {@code LEVELS_ROUND} does to a random slot round (also used by FaultFunnels' round search) */
+    public static void mutateRound(Schedule s, String key, RandomSource random)
+    {
         Schedule.RoundGenes genes = materialise(s, key);
         // (the fields of the off-by-default round genes, R-gaps.md, only while their weights are set: with them off,
         //  the draw is as before)
@@ -469,7 +476,7 @@ public final class Mutations
         if (s.late == Schedule.Late.SEQUENCE)
             extra.add(() -> genes.seq = mutateSequence(genes.seq != null ? genes.seq : s.drawnSequence(key, kind), random));
         int field = random.nextInt(6 + extra.size());
-        if (field >= 6) { extra.get(field - 6).run(); return true; }
+        if (field >= 6) { extra.get(field - 6).run(); return; }
         switch (field)
         {
             case 0:
@@ -493,7 +500,31 @@ public final class Mutations
                 genes.reply = step(genes.reply, Levels.REPLY, random);
                 if (genes.reply == Levels.Level.FAST && kindOfKey(key) != Levels.RoundKind.PRE_ACCEPT) genes.reply = Levels.Level.QUORUM;
         }
-        return true;
+    }
+
+    /**
+     * (FaultFunnels' round search) a fresh draw of a round's genes from the schedule's distribution, as if under another
+     * levels seed: the round's genes and its keyed extras (slow, timeout, reply fate, sequence, where enabled), all
+     * shards taking the round's own
+     */
+    public static void redrawRound(Schedule s, String key, RandomSource random)
+    {
+        Levels.RoundKind kind = kindOfKey(key);
+        long seed = s.levelsSeed;
+        s.levelsSeed = random.nextLong() | 1;
+        try
+        {
+            Schedule.RoundGenes genes = s.drawnRoundGenes(key, kind);
+            if (s.slowLevelWeights != null) genes.slow = s.drawnSlow(key, kind);
+            if (s.timeoutDelayWeights != null) genes.timeoutEvents = s.drawnTimeout(key);
+            if (s.replyFateWeights != null) genes.rfate = s.drawnReplyFate(key);
+            if (s.late == Schedule.Late.SEQUENCE) genes.seq = s.drawnSequence(key, kind);
+            s.roundGenes.put(key, genes);
+        }
+        finally
+        {
+            s.levelsSeed = seed;
+        }
     }
 
     private static boolean levelsAnchor(Schedule s, RandomSource random)

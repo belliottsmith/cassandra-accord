@@ -163,6 +163,10 @@ public final class FaultFunnels
         abstract void finish();
         /** the chain's steps before the failure steps */
         abstract String[] steps();
+        /** (the round search) the run's score after {@link #finish}: its depth, plus fractions for sub-goals of the next step */
+        double score() { return depth; }
+        /** (the round search) the sub-goals {@link #score} counts, reached in this run */
+        String subGoals() { return ""; }
     }
 
     /**
@@ -293,13 +297,23 @@ public final class FaultFunnels
         }
 
         final Set<TxnId> precommittedInFlight = new LinkedHashSet<>(), decidedUnpromised = new LinkedHashSet<>();
+        /** (the round search's sub-goals) a store PreCommitted whose promise is at most the highest NotAccept ballot sent for it so far (ZERO if none) */
+        final Set<TxnId> precommittedUnpromised = new LinkedHashSet<>();
+        final Map<TxnId, accord.primitives.Ballot> notAcceptBallot = new HashMap<>();
+        final Set<TxnId> applySent = new LinkedHashSet<>();
         final Set<TxnId> notAccept = new LinkedHashSet<>(), decidedWhileInFlight = new LinkedHashSet<>(), window = new LinkedHashSet<>(), precommittedEver = new LinkedHashSet<>();
         final Map<Node.Id, String> lastDelivered = new HashMap<>();
         final Map<String, Integer> causes = new TreeMap<>();
 
         @Override void sent(DirectedNetwork.InFlight m, TxnId id)
         {
-            if (m.message() instanceof Accept.NotAccept) notAccept.add(id);
+            if (m.message() instanceof Accept.NotAccept)
+            {
+                notAccept.add(id);
+                notAcceptBallot.merge(id, ((Accept.NotAccept) m.message()).ballot, (a, b) -> a.compareTo(b) >= 0 ? a : b);
+            }
+            // (a sub-goal of the promise: Commit, Accept and BeginRecovery raise a replica's promise to their ballot, an Apply does not)
+            if (m.message() instanceof accord.messages.Apply && id != null) applySent.add(id);
         }
 
         @Override void delivered(DirectedNetwork.InFlight m, TxnId id)
@@ -319,6 +333,13 @@ public final class FaultFunnels
                     // (the promise a fetch passes on: a replica that knows the decision, having promised no ballot)
                     if (c != null && c.known().isExecuteAtKnown() && !c.known().isInvalidated() && c.promised().equals(accord.primitives.Ballot.ZERO) && decidedUnpromised.add(id))
                         mark("a replica knows the decision with no promise (" + c.saveStatus().status + ")");
+                    for (DelayedCommandStore store : LocalCommands.stores(node))
+                    {
+                        Command sc = LocalCommands.get(store, id);
+                        if (sc != null && sc.saveStatus().status == Status.PreCommitted
+                            && sc.promised().compareTo(notAcceptBallot.getOrDefault(id, accord.primitives.Ballot.ZERO)) <= 0)
+                            precommittedUnpromised.add(id);
+                    }
                 }
             }
             if (!notAccept.isEmpty())
@@ -376,6 +397,19 @@ public final class FaultFunnels
             if (!precommittedEver.isEmpty()) mark("some replica PreCommitted");
             for (String cause : causes.keySet()) mark("PreCommitted after delivery of " + cause);
             if (window.isEmpty() && activated) mark("activated outside the observed window");
+        }
+
+        @Override double score()
+        {
+            // (sub-goals of step 5, the promise: an Apply sent (Commit, Accept and BeginRecovery raise the promise, Apply does not); a replica that knows the decision unpromised (a fetch source); a PreCommitted store unpromised, with or without a NotAccept in flight)
+            // (the chain's steps 2-4 and the three sub-goals count alike, so that a run may trade one for another; the window counts most)
+            if (depth >= 5) return 10 + depth;
+            return Math.max(0, depth - 1) + (applySent.isEmpty() ? 0 : 1) + (decidedUnpromised.isEmpty() ? 0 : 1) + (precommittedUnpromised.isEmpty() ? 0 : 1);
+        }
+
+        @Override String subGoals()
+        {
+            return (applySent.isEmpty() ? "" : "P") + (decidedUnpromised.isEmpty() ? "" : "A") + (precommittedUnpromised.isEmpty() ? "" : "B");
         }
     }
 
@@ -523,6 +557,9 @@ public final class FaultFunnels
         boolean failures = false;
         int runs = 1000, examples = 0, examplesDepth = -1;
         String scheduleFiles = null;
+        String searchSchedule = null, searchKeys = ".*", searchOut = null, searchTargets = null, searchSalts = null;
+        long searchSteps = 1000, searchSeed = 1, searchRestart = 2000;
+        boolean searchList = false;
         long seed = 0x5EED0000L;
         StringBuilder shared = new StringBuilder();
         for (int i = 0 ; i < args.length ; i += 2)
@@ -537,6 +574,15 @@ public final class FaultFunnels
                 case "-examples": examples = Integer.parseInt(args[i + 1]); break;
                 case "-examples-depth": examplesDepth = Integer.parseInt(args[i + 1]); break;
                 case "-schedule-files": scheduleFiles = args[i + 1]; break;
+                case "-search-schedule": searchSchedule = args[i + 1]; break;
+                case "-search-keys": searchKeys = args[i + 1]; break;
+                case "-search-steps": searchSteps = Long.parseLong(args[i + 1]); break;
+                case "-search-seed": searchSeed = Long.decode(args[i + 1]); break;
+                case "-search-restart": searchRestart = Long.parseLong(args[i + 1]); break;
+                case "-search-out": searchOut = args[i + 1]; break;
+                case "-search-list": searchList = Boolean.parseBoolean(args[i + 1]); break;
+                case "-search-targets": searchTargets = args[i + 1]; break;
+                case "-search-salts": searchSalts = args[i + 1]; break;
                 default: shared.append(' ').append(args[i]).append(' ').append(args[i + 1]);
             }
         }
@@ -553,6 +599,14 @@ public final class FaultFunnels
         List<String> armNames = new ArrayList<>(arms.keySet());
         String[] chain = probe(fault).steps();
         int failedStep = chain.length + 1;
+        if (searchSchedule != null)
+        {
+            RoundSearch search = new RoundSearch(fault, cfg, options.get(0), seed, java.util.regex.Pattern.compile(searchKeys), searchOut, searchTargets);
+            if (searchSalts != null) search.salts.addAll(java.util.Arrays.asList(searchSalts.split(",")));
+            search
+                .run(searchSchedule, searchSteps, searchSeed, searchRestart, searchList);
+            return;
+        }
         long[][] counts = new long[arms.size()][chain.length + 3];
         List<Map<String, Long>> marginals = new ArrayList<>();
         List<List<String>> deepest = new ArrayList<>();
@@ -633,6 +687,222 @@ public final class FaultFunnels
             for (Map.Entry<String, Long> e : marginals.get(a).entrySet())
                 System.out.printf("  marginal %-84s %8d  per run %.2e%n", e.getKey(), e.getValue(), e.getValue() / (double) n);
             if (!deepest.get(a).isEmpty()) System.out.println("  deepest (passed) seeds: " + String.join(" ", deepest.get(a)));
+        }
+    }
+
+    /**
+     * (the round search, for constructed schedules) a local search over the genes of selected rounds of one schedule on
+     * one genome: from the schedule's materialised form (every opened round's genes explicit), each step changes one or
+     * two rounds whose keys match {@code -search-keys} (a field stepped as LEVELS_ROUND does, or, 1 in 3, the round's
+     * genes redrawn from the schedule's distribution), replays, and keeps the change if the probe's {@link Probe#score}
+     * is not lower (neutral drift); it restarts from the base after {@code -search-restart} steps without a gain. Prints
+     * each new best and each run deeper than any before or failing (its schedule written under {@code -search-out}).
+     * {@code -search-targets "key@id=D|N,..."} adds per-recipient targets (a round's requests to a recipient delivered,
+     * or not), counted before the probe's score; {@code -search-salts a,b} lets a step redraw those salts of the
+     * schedule's keyed draws (e.g. plog:T0). {@code -search-list true} prints the base's matching rounds and each
+     * recipient's outcome.
+     * Measurement only.
+     */
+    static final class RoundSearch
+    {
+        final String fault;
+        final FaultBench.Config cfg;
+        final ScenarioOptions options;
+        final long genomeSeed;
+        final java.util.regex.Pattern keys;
+        final @javax.annotation.Nullable String out;
+
+        /** per-recipient targets (round key -> recipient id -> delivered or not), from {@code -search-targets "key@id=D|N,..."} */
+        final Map<String, Map<String, Boolean>> targets = new TreeMap<>();
+        /** salts of the schedule's keyed draws (Schedule#salts, e.g. plog:T0, unplanned:T0.HOME) a step may redraw instead of a round ({@code -search-salts}) */
+        final List<String> salts = new ArrayList<>();
+
+        RoundSearch(String fault, FaultBench.Config cfg, ScenarioOptions options, long genomeSeed, java.util.regex.Pattern keys, @javax.annotation.Nullable String out, @javax.annotation.Nullable String targetText)
+        {
+            this.fault = fault; this.cfg = cfg; this.options = options; this.genomeSeed = genomeSeed; this.keys = keys; this.out = out;
+            if (targetText != null)
+            {
+                for (String t : targetText.split(","))
+                {
+                    int at = t.lastIndexOf('@'), eq = t.lastIndexOf('=');
+                    targets.computeIfAbsent(t.substring(0, at), k -> new TreeMap<>()).put(t.substring(at + 1, eq), t.substring(eq + 1).equals("D"));
+                }
+            }
+        }
+
+        /** the number of targets met: a recipient's requests of the round delivered (D: at least one), or none delivered (N: also if none sent) */
+        int targetsMet(Map<String, Map<String, Boolean>> delivered)
+        {
+            int met = 0;
+            for (Map.Entry<String, Map<String, Boolean>> t : targets.entrySet())
+                for (Map.Entry<String, Boolean> r : t.getValue().entrySet())
+                {
+                    Map<String, Boolean> got = delivered.get(t.getKey());
+                    boolean d = got != null && Boolean.TRUE.equals(got.get(r.getKey()));
+                    if (d == r.getValue()) ++met;
+                }
+            return met;
+        }
+
+        static final class Eval
+        {
+            double score;
+            int depth, met;
+            String outcome, subGoals;
+            boolean failed, attributed;
+            Set<String> marginals;
+            accord.test.impl.directed.schedule.Schedule materialised;
+            List<String> keys = new ArrayList<>();
+            Map<String, String> rounds = new TreeMap<>();
+        }
+
+        Eval eval(accord.test.impl.directed.schedule.Schedule schedule, boolean list)
+        {
+            cfg.apply();
+            Genome genome = Genome.random(genomeSeed, options);
+            Probe probe = probe(fault);
+            DirectedBurn.Result r = new DirectedBurn.Result();
+            r.hashDecisions = false;
+            r.schedule = schedule;
+            Map<DirectedNetwork.InFlight, String> fates = new IdentityHashMap<>();
+            Map<DirectedNetwork.InFlight, accord.test.impl.directed.schedule.Round> roundOf = new IdentityHashMap<>();
+            r.onAttach = (simulation, result) -> {
+                probe.attach(simulation, genome);
+                if (list || !targets.isEmpty())
+                {
+                    simulation.network().addListener(new DirectedNetwork.Listener()
+                    {
+                        @Override public void onSend(DirectedNetwork.InFlight m)
+                        {
+                            if (m.isReply() || result.parts == null) return;
+                            accord.test.impl.directed.schedule.Round round = result.parts.round(m);
+                            if (round != null) { roundOf.put(m, round); fates.put(m, "inflight"); }
+                        }
+                        @Override public void onDeliver(DirectedNetwork.InFlight m) { if (fates.containsKey(m)) fates.put(m, "dlvr@" + simulation.calls()); }
+                        @Override public void onDrop(DirectedNetwork.InFlight m) { if (fates.containsKey(m)) fates.put(m, "drop@" + simulation.calls()); }
+                        @Override public void onFail(DirectedNetwork.InFlight m) { if (fates.containsKey(m)) fates.put(m, "fail@" + simulation.calls()); }
+                    });
+                }
+                java.util.function.Consumer<Faults.Fault> prior = Faults.onActivated;
+                Faults.onActivated = f -> { if (cfg.faults.contains(f)) probe.onActivated(f); if (prior != null) prior.accept(f); };
+            };
+            long before = FaultBench.activations(cfg.faults);
+            Eval e = new Eval();
+            e.outcome = FaultBench.outcome(genome, r);
+            Faults.onActivated = null;
+            probe.finish();
+            e.failed = !"passed".equals(e.outcome) && !"limit".equals(e.outcome);
+            e.attributed = e.failed && FaultBench.unattributed(cfg, genome, before) == null;
+            e.depth = probe.depth;
+            e.score = e.attributed ? 1000 : probe.score();
+            e.subGoals = probe.subGoals();
+            e.marginals = probe.marginals;
+            accord.test.impl.directed.schedule.RoundEngine engine = r.director instanceof accord.test.impl.directed.schedule.RoundEngine ? (accord.test.impl.directed.schedule.RoundEngine) r.director : null;
+            if (engine == null) throw new IllegalStateException("the round search needs the levels model (RoundEngine)");
+            e.materialised = engine.materialised();
+            for (String key : engine.openedRoundKeys().keySet())
+                if (keys.matcher(key).matches()) e.keys.add(key);
+            for (Map.Entry<DirectedNetwork.InFlight, accord.test.impl.directed.schedule.Round> m : roundOf.entrySet())
+            {
+                String key = engine.computedKeyOf(m.getValue());
+                if (key == null || !keys.matcher(key).matches()) continue;
+                e.rounds.merge(key, m.getKey().message().getClass().getSimpleName() + " " + m.getKey().src() + "->" + m.getKey().dst() + ":" + fates.get(m.getKey()), (a, b) -> a + ", " + b);
+            }
+            if (!targets.isEmpty())
+            {
+                Map<String, Map<String, Boolean>> delivered = new TreeMap<>();
+                for (Map.Entry<DirectedNetwork.InFlight, accord.test.impl.directed.schedule.Round> m : roundOf.entrySet())
+                {
+                    String key = engine.computedKeyOf(m.getValue());
+                    if (key == null || !targets.containsKey(key)) continue;
+                    String f = fates.get(m.getKey());
+                    delivered.computeIfAbsent(key, k -> new TreeMap<>()).merge(m.getKey().dst().toString(), f != null && f.startsWith("dlvr"), Boolean::logicalOr);
+                }
+                e.met = targetsMet(delivered);
+                // (targets first, then the probe's score; the window or a failure above all)
+                if (e.score < 10) e.score += 10 * e.met;
+                else e.score += 1000;
+            }
+            return e;
+        }
+
+        void run(String file, long steps, long seed, long restartAfter, boolean list)
+        {
+            accord.test.impl.directed.schedule.Schedule base;
+            try { base = accord.test.impl.directed.schedule.Schedule.parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(file)))); }
+            catch (java.io.IOException ex) { throw new java.io.UncheckedIOException(ex); }
+            Eval e0 = eval(base, list);
+            System.out.printf("SEARCH base depth %d score %.2f outcome %s goals %s targets %d keys %d %s%n", e0.depth, e0.score, e0.outcome, e0.subGoals, e0.met, e0.keys.size(), e0.marginals);
+            if (list)
+            {
+                for (Map.Entry<String, String> m : e0.rounds.entrySet())
+                    if (keys.matcher(m.getKey()).matches())
+                    System.out.println("ROUND " + m.getKey() + " " + m.getValue());
+                Eval again = eval(accord.test.impl.directed.schedule.Schedule.parse(e0.materialised.toText()), false);
+                System.out.printf("SEARCH materialised replay depth %d score %.2f outcome %s%n", again.depth, again.score, again.outcome);
+            }
+            if (out != null) new java.io.File(out).mkdirs();
+            accord.utils.RandomSource random = new accord.utils.DefaultRandom(seed);
+            Eval cur = e0, best = e0;
+            long lastGain = 0, hits = 0, restarts = 0, failed = 0, unattributed = 0;
+            int bestDepth = e0.depth;
+            Map<String, Long> depths = new TreeMap<>();
+            long start = System.nanoTime();
+            for (long step = 1 ; step <= steps ; ++step)
+            {
+                if (cur.keys.isEmpty()) break;
+                accord.test.impl.directed.schedule.Schedule cand = accord.test.impl.directed.schedule.Schedule.parse(cur.materialised.toText());
+                int changes = 1 + random.nextInt(2);
+                StringBuilder what = new StringBuilder();
+                for (int c = 0 ; c < changes ; ++c)
+                {
+                    if (!salts.isEmpty() && random.nextInt(5) == 0)
+                    {
+                        String salt = salts.get(random.nextInt(salts.size()));
+                        cand.salts.put(salt, random.nextLong() | 1);
+                        what.append(c == 0 ? "" : " ").append("salt ").append(salt);
+                        continue;
+                    }
+                    String key = cur.keys.get(random.nextInt(cur.keys.size()));
+                    boolean redraw = random.nextInt(3) == 0;
+                    if (redraw) accord.test.impl.directed.schedule.Mutations.redrawRound(cand, key, random);
+                    else accord.test.impl.directed.schedule.Mutations.mutateRound(cand, key, random);
+                    what.append(c == 0 ? "" : " ").append(redraw ? "redraw " : "mutate ").append(key);
+                }
+                Eval e;
+                try { e = eval(cand, false); }
+                catch (RuntimeException ex) { System.out.println("SEARCH step " + step + " error " + ex); continue; }
+                depths.merge(e.depth + e.subGoals + (e.failed ? (e.attributed ? " failed" : " failed-unattributed") : ""), 1L, Long::sum);
+                if (e.failed) { ++failed; if (!e.attributed) ++unattributed; }
+                if (e.depth > bestDepth || e.failed)
+                {
+                    bestDepth = Math.max(bestDepth, e.depth);
+                    ++hits;
+                    String name = String.format("hit-%d-d%d%s.schedule", step, e.depth, e.attributed ? "-failed" : "");
+                    if (out != null && hits <= 50) write(out + "/" + name, cand);
+                    System.out.printf("SEARCH HIT step %d depth %d outcome %s%s goals %s (%s) %s%n", step, e.depth, e.outcome, e.failed ? (e.attributed ? " attributed" : " unattributed") : "", e.subGoals, what, e.marginals);
+                }
+                if (e.score > best.score)
+                {
+                    best = e;
+                    if (out != null) write(out + "/best-" + step + ".schedule", cand);
+                    System.out.printf("SEARCH BEST step %d score %.2f depth %d goals %s targets %d outcome %s (%s)%n", step, e.score, e.depth, e.subGoals, e.met, e.outcome, what);
+                }
+                if (e.score > cur.score) lastGain = step;
+                if (e.score >= cur.score) cur = e;
+                if (step - lastGain >= restartAfter) { cur = e0; lastGain = step; ++restarts; }
+                if (step % 2000 == 0)
+                    System.out.printf("SEARCH progress step %d best %.2f hits %d failed %d restarts %d %.1fs%n", step, best.score, hits, failed, restarts, (System.nanoTime() - start) / 1e9);
+            }
+            System.out.printf("SEARCH done best %.2f hits %d failed %d (unattributed %d) restarts %d %.1fs%n", best.score, hits, failed, unattributed, restarts, (System.nanoTime() - start) / 1e9);
+            for (Map.Entry<String, Long> d : depths.entrySet())
+                System.out.printf("SEARCH depth %s %d%n", d.getKey(), d.getValue());
+        }
+
+        static void write(String path, accord.test.impl.directed.schedule.Schedule s)
+        {
+            try { java.nio.file.Files.write(java.nio.file.Paths.get(path), s.toText().getBytes()); }
+            catch (java.io.IOException ex) { throw new java.io.UncheckedIOException(ex); }
         }
     }
 }
