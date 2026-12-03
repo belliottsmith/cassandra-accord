@@ -1268,7 +1268,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 16 (a schedule-director KnownDetections entry for propose-no-mark-unstable; tiny).** Add to
+**Request 16 (done by me, 2026-12-03, as `KnownDetections.SCHEDULE_PINNED`; KnownDetectionsTest passes; not in the known-schedule Fingerprint, which is unchanged).** Add to
 `SCHEDULE_DEFAULTS` (or a TJ-pinned list): `new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params <TJ>",
 "70231900926515766", "agreement")` with TJ's string as in `bench/BC-funnels/arms.txt` (if TJ becomes the default,
 without the pin). Replayed at `track-BC` head today: agreement, attributed (`bench/BC-funnels/pnmu-F52.trace`). I did
