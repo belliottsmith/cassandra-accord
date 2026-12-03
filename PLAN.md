@@ -38,6 +38,20 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-03 16:30: the user's direction after BC's funnels.** (1) **Writes without read keys** (blind writes) are a
+simple, general addition to the workload (it makes replica-execution reachable); and a new plan step, **behavioural
+coverage**: what our runs exercise, including configuration options (ProtocolModifiers, ProtocolConfig), workload shapes
+and topology we do not explore (Track R: audit and proposals; Track A implements). (2) **Fate structure per coordinator,
+meta-randomised:** each coordinator (incl. recoveries) draws one of: one total fate per recipient reused across all its
+rounds; one final fate per recipient with the intervening rounds' fates drawn at random; a new fate each round (today).
+The first two are expected to hold many interesting cases. (3) **Steering towards relationships between conflicting
+transactions** is general enough, especially defined by the oracle (e.g. recovering an earlier transaction after a later
+conflicting one is Stable, i.e. has reached enough PreAccepts): catalogue the handful of interesting relationships, and
+with multi-key transactions steer deliberately towards *different* relationships on each key, with or without
+intervening transactions (Track R: catalogue, today's expression and rates, proposals). Plan: A builds (1)'s blind
+writes and (2) as options now; screened by failing-run rates; folded into the generation-6 re-baselining if they do
+not lose.
+
 **Update 2026-12-03: stock-take and decisions (the user agreed).** TUNED: 8 of 16 reliable, 2 partial, 2 rare, 4 never
 found by the schedule director in the benchmarks (propose-no-mark-unstable, not-accept-precommitted, privileged-multi-key,
 replica-execution); the benchmarks run keys 1 only. **BC's funnels (12-03 15:33):** propose-no-mark-unstable
@@ -681,6 +695,19 @@ from interventions rather than correlations (`Contrast`/`PrefixContrast`). Condi
 - **leave one fault out**: learn from the `TUNED` faults except X, evaluate on X; `UNSEEN` is never used for learning;
 - deploy as a `Meta` model drawn per run with probability p (e.g. 0.3), judged by the adoption rule.
 First step: the ancestry run records each alternative's features with its outcome, for the importance table.
+
+### Track R: behavioural coverage (2026-12-03, the user)
+**Goal.** Know what behaviour our runs exercise, and what they never can, beyond the generator's own distributions.
+- **Configuration and workload audit.** Every dimension a run could vary: ProtocolModifiers settings (static per JVM
+  today: how to vary them, e.g. per-process arms), ProtocolConfig overrides (fast/medium paths), transaction kinds and
+  shapes (blind writes, read-only, sync points, ranges, keys per transaction), topology and epochs, electorates. For
+  each: explored or not, the cost of adding it, a proposed distribution (meta-randomised, tapered tails).
+- **Relationships between conflicting transactions.** A catalogue of the interesting relationships, defined by the
+  oracle (`ProtocolModel`): e.g. recovery of an earlier transaction after a later conflicting one is Stable; the later
+  one witnessing the earlier or not; decision order; intervening transactions. How today's generator expresses each
+  (anchors, first cuts, recovery starts relative to levels), their rates, and a proposed steering vocabulary as a
+  distribution over relationships, per key independently in multi-key transactions.
+- Proposals only; Track A implements; screened by failing-run rates. Held-out integrity as usual.
 
 ### Track E: a larger held-out evaluation set
 **Goal.** Enough held-out faults (~15-30) that strategies can be judged on more than ~4 live `UNSEEN` faults.
