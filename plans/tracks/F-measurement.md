@@ -1862,6 +1862,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Scenario). **The benchmarks run keys 1 only**, so the keys-2 faults are never measured. UNSEEN (6; 3 reachable per
   U): 6-9% of 600s trials (group). HELDOUT2 (16): ~0.93 P@600s at 2 trials (group; near ceiling).
 
+- **14:10, the user agreed the four follow-ups** (keys-2 benchmarks with the re-baselining; funnels for the four
+  undetected TUNED faults; powered UNSEEN after each re-baselining; HELDOUT2 made discriminating), and noted that
+  piercing the held-out veil (an agent that chooses what to share) is a last resort, once the tuned faults and other
+  ideas are exhausted (PLAN section 2). BC fresh on the four funnels.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
