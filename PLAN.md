@@ -38,6 +38,15 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-03: stock-take and decisions (the user agreed).** TUNED: 8 of 16 reliable, 2 partial, 2 rare, 4 never
+found by the schedule director in the benchmarks (propose-no-mark-unstable, not-accept-precommitted, privileged-multi-key,
+replica-execution); the benchmarks run keys 1 only. UNSEEN 6-9% of 600s trials (group); HELDOUT2 ~0.93 (at its
+ceiling). Agreed: (1) 2-key workloads in the benchmarks (with the re-baselining); (2) achievability funnels for the four
+undetected TUNED faults; (3) a powered UNSEEN measure after each re-baselining (group scores); (4) HELDOUT2 made
+discriminating again (more trials or shorter budgets). **Later, only once the tuned faults and other ideas are
+exhausted:** possibly "pierce the veil" through an agent holding the held-out material that chooses what to share (if only
+to learn whether those faults are discoverable in our fault model at all); not before.
+
 **Update 2026-12-02: measurement method.** 8-trial hard sets (72 trials per arm) cannot resolve the differences
 between current generator arms (43 vs 35 of 72: p ~0.24). **Main decision metric now: failing runs per run (not
 stopping at the first) on matched genomes** (`ActivationRates`' failed column, millions of runs per arm and fault);
