@@ -1906,6 +1906,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   120s; keys-2 copies). BC fresh: the seed search on the near-miss genome (1 core, ~2 CPU-h), and the exact
   per-recipient fate pattern its route needs.
 
+- **16:30, R's `R-coverage.md` merged** (track-R3 `45147e50`; notes + a QuorumAudit property): (A) never varied: the
+  control config has no privileged fast path (and no replica execution), so control screens never exercise a privileged
+  coordinator; benchmarks have at most 2 transactions (45% of runs 2), so no intervening transaction, and relationship
+  classes are 40-100x rarer than at 4-15 ops; only writes and key reads, 1-2 keys; ~17 static ProtocolModifiers never
+  varied (per-trial draw via a system property costs nothing: trials run in their own JVMs); two quirks in the random
+  protocol setup (both privileged fast paths never together; the full medium-path set never permitted; fixing changes
+  BurnTest -s 1). (B) ten relationships B1-B10 (oracle-defined at the recovery quorum); not expressible today: the
+  anchored pair's TxnId order, recovery anchored on the other's Commit/Stable, witnessing by a decided transaction,
+  per-key relations, intervening transactions; proposed a relation gene per recovery and shared key. **Questions for
+  the user:** privileged fast paths in controls? 3+ transactions per run in benchmarks? R resumed: the census tool.
+  Held-out sighting: one h2 config sets -keys 2 (name and option only).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
