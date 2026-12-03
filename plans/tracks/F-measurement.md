@@ -1929,6 +1929,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   A fresh: generation 6 prepared on track-A-gen6 (workload one switch; fate modes and blind writes one line each).
   R fresh: building RelationCensus.
 
+- **16:47, RelationCensus merged (track-R3 `b34b8e6c`/`fbb1f4c3`, merge `e87c8c1f`; gates pass, Fingerprints
+  identical):** per recovery, other transaction and key, B1-B10 from replicas' states at reply time. Smoke (@control 300
+  runs): ops 1-2 B1 2, B3 1, B4a 14, B9 0; ops 2-4 B1 79, B3 43, B4a 100. Correction: @control includes the privileged
+  configs (privileged-multi-key-fixed etc.), so privileged branches are exercised there; only `control` itself lacks them.
+  Request R-census (~1 CPU-h, six matched arms, `bench/R-census/census.sh` at `b34b8e6c`): with queue 62.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
