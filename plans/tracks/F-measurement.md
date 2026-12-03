@@ -1815,6 +1815,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **23:45, queue 56 TJK (seed 83, 24 each):** medium-path-quorum 16/24 (TJ 14), committed-no-wait 6/24 (TJ 9): the
   seed-81 deficit on medium-path-quorum does not recur; committed-no-wait 9 vs 6 (not significant). S5 next.
 
+- **02:26, queue 56 done (seed 83, 24 x 600s each):** medium-path-quorum / committed-no-wait: TJ 14 / 9, TJK 16 / 6, S5
+  12 / 10. All within noise: **no evidence of a crash-law deficit** on these two faults; the seed-81 hard-set
+  differences (7 -> 4, 3 -> 0-2) were noise. Queue 57 gets its two extra runners now.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
