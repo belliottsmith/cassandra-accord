@@ -1831,6 +1831,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   coordinator crashes) restores discard (70) and part of the rest (121 pooled). The metric resolves what 8-trial hard sets
   could not; queue 56's two faults showed no difference at their (lower) power. Queue 58 (arm M) running.
 
+- **11:42, BC merged (`be46f014`; ActivationRates -failures true; gates identical)**: within the SEQUENCE family the
+  panel rows stay flat (rec Q NEITHER 1.04-1.09x) while failing-run rates move 1.6x with the crash law: the panel is a
+  proxy only for large structural changes, never for -ops. Failing-run rates as the main metric, with conditions:
+  record failing seeds and compare arms paired (close arms fail on the same genomes), count attributed failures only,
+  per CPU-hour from the same interleaved process, pool with a common arm effect but check trade-offs. Resolution per
+  arm: pooled 4 faults 38M runs for 1.3x (12 CPU-h), 16M for 1.5x, 5.5M for 2x; queue 57's 5M resolved ~1.45x pooled.
+  Blind spot: faults below ~1e-6 per run (recover-await-committed, fast-quorum-medium-path, propose-no-mark-unstable,
+  committed-no-wait); the held-out groups remain the overfitting guard. Sample of 20 failures: all activated, all
+  attributed. Future failure-rate queues: -failures true.
+- **Interim, queue 58 M on the four faults (5M runs):** discard 66, privileged-coord-wp 19, privileged-skip-earlier-wait
+  17, recover-accept-skip-wait 14: pooled 116 (TJ 142, S5 121, W12 89).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
