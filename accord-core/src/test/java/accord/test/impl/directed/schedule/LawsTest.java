@@ -26,6 +26,9 @@ import accord.utils.DefaultRandom;
 /** {@link Laws}: parsing, the drawn values' ranges, means and shares, the text round trip, and no draws without laws */
 public class LawsTest
 {
+    // the burn test's protocol configuration, before anything uses it (tests share a JVM fork in any order)
+    static { accord.test.impl.directed.DirectedBurn.configure(); }
+
     static final String LAWS = "coordinatorCrashChance:0.2/0.55/0.9+firstRecoveryCrashChance:0/0.015/0.27+handoffCrashChance:0.5/0.75/1"
                                + "+recCrashSuccessorOnly:0.5+crossCrash:0.25+recSameNodeChance:0/0.2+waitingChance:0.3";
 

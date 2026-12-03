@@ -37,6 +37,9 @@ import static accord.test.impl.directed.schedule.Levels.VOID;
  */
 public class LevelsTest
 {
+    // the burn test's protocol configuration, before anything uses it (tests share a JVM fork in any order)
+    static { accord.test.impl.directed.DirectedBurn.configure(); }
+
     static final FastPath U = FastPath.Unoptimised, P0 = FastPath.PrivilegedCoordinatorWithoutDeps, P1 = FastPath.PrivilegedCoordinatorWithDeps;
 
     /** n, |E|, fast path: fq, e, SUSPECT_FAST, unknown top, the SUSPECT_FAST delivery level (VOID: no unknown state) */

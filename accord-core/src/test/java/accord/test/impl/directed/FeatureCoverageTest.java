@@ -42,6 +42,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class FeatureCoverageTest
 {
+    // the burn test's protocol configuration, before anything uses it (tests share a JVM fork in any order)
+    static { accord.test.impl.directed.DirectedBurn.configure(); }
+
     @Test
     public void everyFeatureIsAccounted()
     {

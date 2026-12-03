@@ -29,6 +29,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class ExplainerSyncTest
 {
+    // the burn test's protocol configuration, before anything uses it (tests share a JVM fork in any order)
+    static { accord.test.impl.directed.DirectedBurn.configure(); }
+
     /**
      * Runs here must not depend on the machine: the default per-run CPU budget (2s, {@link ScenarioOptions}) can end a
      * run early when the test JVM is loaded or logging, and differently with and without tracing (2026-11-27: one

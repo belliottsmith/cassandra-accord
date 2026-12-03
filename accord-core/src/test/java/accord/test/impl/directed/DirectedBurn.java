@@ -86,6 +86,9 @@ public class DirectedBurn
         FaultBench.init();
     }
 
+    /** Initialises this class: the burn test's and FaultBench's ProtocolModifiers configuration, before any use of it */
+    public static void configure() {}
+
     /** the maximum number of decisions (or clock advances) in a run */
     static final int MAX_STEPS = 200_000;
 

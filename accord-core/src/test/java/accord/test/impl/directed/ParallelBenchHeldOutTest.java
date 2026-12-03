@@ -23,7 +23,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import accord.burn.BurnTestBase;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,7 +37,7 @@ public class ParallelBenchHeldOutTest
 {
     static
     {
-        BurnTestBase.configure();
+        DirectedBurn.configure();
     }
 
     static ParallelBench.Record record(String config, String group, int trial, boolean detected, boolean unattributed)
