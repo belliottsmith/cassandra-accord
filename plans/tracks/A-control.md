@@ -2575,6 +2575,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
+### The hold across a recovery: semantics (2026-12-04 R56; written before coding)
+
+BC's second ingredient (B-rules.md "(c), round search"): a per-recipient **hold of an earlier flow's request across a
+later flow's rounds**, so that it arrives stale (after the later ballot's promise) or late (after a fetch). General
+form, per planned recovery R of X (option `holdChance`, 0 by default: nothing drawn or computed; Fingerprints
+identical off):
+- **Draw** (keyed by the levels seed and `hold:<R's label>`, no stream draw): with chance `holdChance` R carries a
+  hold. Its **holder A**: X's coordinator flow, or, for R's index > 1, with chance 0.5 the previous recovery of X.
+  Its **kind K** by `holdKindWeights` over PA (PreAccept), AC (Accept/NotAccept), CM (Commit/Stable/Read) (default
+  0.2/0.6/0.2; BC's case is AC: a NotAccept). Its **scope**: the rest of each of A's K rounds (the recipients outside
+  the round's cut), or, with chance `holdAllChance` (default 0.3), every recipient but A's own node (A then waits for
+  its quorum until R's promises: its timeouts, G6, may fire).
+- **Enacted** at the event of each of A's rounds of kind K: a request in scope to recipient r whose hold is live is
+  deferred (fate DELIVER, outside any sequence) and marked held. **Live** while R has not crashed, X is not complete,
+  and R's BeginRecovery/BeginInvalidation has not reached r, unless R has opened one and none of its requests to r is
+  still in flight (r will never hear R: the hold ends unmet).
+- **Release:** once R's round has reached r (met), the held request is delivered at the next decision, before every
+  other liveness rule (counted `levels release hold met`); unmet, it rejoins the pending set as any deferred message.
+  While live, no rule releases it (liveness, anchor, callback, composition, catch-up, older-first, superseded); at
+  quiescence, when nothing else can happen, the oldest held one is released (counted `... hold quiescence`).
+- **Counts:** `hold drawn <A> <K> <scope>`, `hold held <K>`, `hold released met/unmet/quiescence`.
+- **Not built here:** X's hold until its fetch F is answered (BC's X row) and BC's NotAccept at b1 from an
+  invalidation: the hold's release on another flow's reply side is the same mechanism with a different condition,
+  left for after the screen. The Z values (below) reuse the hold with A = E's coordinator (PA) and the release on Z's
+  PreAccept.
+
 ### The relation gene (R-coverage.md Part C): semantics (2026-12-04 R55; written before coding)
 
 **Option and default.** Seven `Schedule.Options` floats, the weights of the non-NONE values (law-able, like any
