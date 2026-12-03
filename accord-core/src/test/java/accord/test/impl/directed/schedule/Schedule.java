@@ -289,6 +289,10 @@ public class Schedule
         public String toText()
         {
             StringBuilder sb = new StringBuilder(cut + (cut == Levels.Level.RANDOM ? ":" + fraction : "") + ' ' + cutSeed + ' ' + fate + ' ' + ordSeed + ' ' + mode + ':' + modeSeed + ' ' + reply);
+            // (per shard with no shard but the first: "shards=none", so that a materialised round stays per shard, Track A
+            //  generation 6: else its ALL cut takes the shortcut, skipping the rank heads and neitherQuorum's lowering)
+            if (shards != null && shards.isEmpty())
+                sb.append(" shards=none");
             if (shards != null && !shards.isEmpty())
             {
                 sb.append(" shards=");
@@ -325,8 +329,9 @@ public class Schedule
                 if (tokens[i].startsWith("shards="))
                 {
                     genes.shards = new ArrayList<>();
-                    for (String shard : tokens[i].substring("shards=".length()).split(","))
-                        genes.shards.add(ShardGenes.parse(shard));
+                    if (!tokens[i].equals("shards=none"))
+                        for (String shard : tokens[i].substring("shards=".length()).split(","))
+                            genes.shards.add(ShardGenes.parse(shard));
                 }
                 else if (tokens[i].startsWith("seq="))
                 {

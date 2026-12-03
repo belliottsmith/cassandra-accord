@@ -546,7 +546,8 @@ public class DirectedBurn
     public static void assertLevelsMaterialised(long seed)
     {
         if (Long.getLong("materialise.seed") != null) seed = Long.getLong("materialise.seed");
-        String narrow = "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 60 -director schedule";
+        // (materialise.args: other options, for diagnosis; with "-keys 1", the odd runs at 2 keys)
+        String narrow = System.getProperty("materialise.args", "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 60 -director schedule");
         for (int i = 0 ; i < 8 ; ++i)
         {
             ScenarioOptions options = ScenarioOptions.fromArgs(i % 2 == 0 ? narrow : narrow.replace("-keys 1", "-keys 2"));
@@ -563,6 +564,8 @@ public class DirectedBurn
                 StringBuilder diff = new StringBuilder();
                 for (String k : new java.util.TreeSet<>(java.util.Set.copyOf(new ArrayList<String>() {{ addAll(sa.keySet()); addAll(sb.keySet()); }})))
                     if (!java.util.Objects.equals(sa.get(k), sb.get(k)) && !k.startsWith("levels anchor ") && !k.equals("levels per shard")) diff.append("; ").append(k).append(' ').append(sa.get(k)).append('/').append(sb.get(k));
+                if (Boolean.getBoolean("materialise.dump"))
+                    System.out.println("=== DRAWN\n" + genome.schedule().toText() + "=== MATERIALISED\n" + explicit.schedule.toText() + "=== END");
                 throw new AssertionError(commandLine(null, genome) + ": its materialised schedule takes other decisions: " + a.decisions + " (hash " + a.decisionHash + ") against " + b.decisions + " (hash " + b.decisionHash + ")" + diff);
             }
         }
