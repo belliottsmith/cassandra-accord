@@ -79,6 +79,8 @@ public class Genome
     {
         int[] keys;
         boolean isWrite, readsWrites;
+        /** a write that reads none of its keys (-blind-writes; Track A R52): implies !readsWrites */
+        boolean blind;
         @Nullable Phase phase;
         Target target;
         Shape shape;
@@ -132,6 +134,8 @@ public class Genome
             if (stop) recoverers = competingRecoveries ? Math.min(2, recoverers) : 1;
             if (shape != Shape.MINIMAL) leak = 0;
             if (!isWrite) readsWrites = false;
+            if (!isWrite) blind = false;
+            if (blind) readsWrites = false;
             if (op == 0) { submitAfter = SubmitAfter.PREVIOUS_SUBMITTED; quorumOverlap = QuorumOverlap.ANY; coordinatorOverlap = CoordinatorOverlap.ANY; txnIdOrder = TxnIdOrder.INCREASING; }
             gates.removeIf(gate -> gate.other == op || gate.other >= planCount
                                    || (gate.event.isOfRecovery() && !allPlans.get(gate.other).stop)
@@ -143,7 +147,7 @@ public class Genome
         @Override
         public String toString()
         {
-            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : "W") : "R")
+            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blind ? "BW" : "W") : "R")
                    + (phase == null ? " uncontrolled" : " " + phase + '/' + target + '/' + shape + (stop ? " stop leak " + leak + " recover after " + recoverAfter + " by " + recoverers + ' ' + raceTrigger + ' ' + coordinatorRole + (recoveryShape == RecoveryShape.NONE ? "" : " (" + recoveryShape + ")") : " continue"))
                    + " submit after " + submitAfter + (txnIdOrder == TxnIdOrder.INVERTED ? " (txnId inverted)" : "")
                    + (quorumOverlap == QuorumOverlap.ANY ? "" : " quorum " + quorumOverlap)
@@ -396,7 +400,36 @@ public class Genome
             genome.epochChange = EpochChanges.Genes.random(random, genome.plans.size(), options);
             genome.epochChange.normalise(genome.plans);
         }
+        if (options.blindWrites != null)
+            drawBlindWrites(seed, options, genome.plans);
         return genome;
+    }
+
+    /**
+     * -blind-writes (Track A R52): the genome's share of blind writes from the option's law, then each write blind with
+     * that chance; from a stream of their own (seeded by the genome's seed), so that nothing else in the genome changes
+     */
+    static void drawBlindWrites(long seed, ScenarioOptions options, List<PlanGenes> plans)
+    {
+        RandomSource random = new DefaultRandom(mixSeed(seed ^ 0xB11D3B11DL));
+        float[] law = options.blindWrites;
+        float u = random.nextFloat(), share;
+        switch (law.length)
+        {
+            case 1: share = law[0]; break;
+            case 2: share = law[0] + u * (law[1] - law[0]); break;
+            default:
+            {
+                double lo = law[0], mode = law[1], hi = law[2], c = hi <= lo ? 0 : (mode - lo) / (hi - lo);
+                double x = u < c ? Math.sqrt(u * c) : 1 - Math.sqrt((1 - u) * (1 - c));
+                share = (float) (lo + x * (hi - lo));
+            }
+        }
+        for (PlanGenes plan : plans)
+        {
+            boolean blind = random.decide(share);
+            if (plan.isWrite && blind) { plan.blind = true; plan.readsWrites = false; }
+        }
     }
 
     /**

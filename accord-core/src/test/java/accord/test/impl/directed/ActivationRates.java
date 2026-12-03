@@ -28,7 +28,7 @@ import java.util.Map;
  * {@code seed + i}): the share of runs that activate the configuration's faults, that fail (any non-passed outcome),
  * and that fail after activating. A diagnosis of the generator for reading ablations (how often a mechanism reaches a
  * fault's switch, and how often that harms), never a steering input. Usage: {@code ActivationRates -configs a,b -arms
- * "A=params|B=params" -runs N [-failures true] [shared ScenarioOptions args]}; per configuration the arms run interleaved
+ * "A=params|B=params[;scenario args]" -runs N [-failures true] [shared ScenarioOptions args]}; per configuration the arms run interleaved
  * per seed. {@code -failures true} prints each failing run (seed, outcome) with its attribution (the same genome passes
  * without the faults: {@link FaultBench#unattributed}); measurement only, the counts are unchanged.
  */
@@ -64,8 +64,13 @@ public final class ActivationRates
         {
             FaultBench.Config cfg = FaultBench.config(name);
             List<ScenarioOptions> options = new ArrayList<>();
-            for (String params : arms.values())
-                options.add(ScenarioOptions.fromArgs(shared + (cfg.options == null ? "" : " " + cfg.options) + " -director schedule" + (params.isEmpty() ? "" : " -schedule-params " + params)));
+            for (String spec : arms.values())
+            {
+                // (an arm may add scenario options after a ';', e.g. "B=params;-blind-writes 0.5": Track A R52)
+                int semi = spec.indexOf(';');
+                String params = semi < 0 ? spec : spec.substring(0, semi).trim(), extra = semi < 0 ? "" : " " + spec.substring(semi + 1).trim();
+                options.add(ScenarioOptions.fromArgs(shared + (cfg.options == null ? "" : " " + cfg.options) + extra + " -director schedule" + (params.isEmpty() ? "" : " -schedule-params " + params)));
+            }
             long[][] n = new long[arms.size()][4];
             List<String> armNames = new ArrayList<>(arms.keySet());
             double[] cpu = new double[arms.size()];

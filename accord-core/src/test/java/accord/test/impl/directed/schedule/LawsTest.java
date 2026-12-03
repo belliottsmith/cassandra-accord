@@ -103,4 +103,32 @@ public class LawsTest
             Assertions.assertEquals(a.toText(), b.toText());
         }
     }
+
+    @Test
+    public void fateModesShareKeys()
+    {
+        Schedule s = Schedule.random(new DefaultRandom(3), 2, new Schedule.Options());
+        Assertions.assertEquals("T0.COORD/PA#0", s.drawKey("T0.COORD/PA#0"));
+        s.fateSharedShare = 1f;
+        Schedule.RoundGenes pa = s.drawnRoundGenes("T0.COORD/PA#0", Levels.RoundKind.PRE_ACCEPT), cm = s.drawnRoundGenes("T0.COORD/CM#0", Levels.RoundKind.COMMIT);
+        Assertions.assertEquals(pa.cutSeed, cm.cutSeed);
+        Assertions.assertEquals(pa.fate, cm.fate);
+        java.util.function.Function<java.util.List<Schedule.Segment>, String> text = seq -> seq.stream().map(Schedule.Segment::toText).collect(java.util.stream.Collectors.joining(","));
+        Assertions.assertEquals(text.apply(s.drawnSequence("T0.COORD/CM#0", Levels.RoundKind.COMMIT)), text.apply(s.drawnSequence("T0.COORD/CM#1", Levels.RoundKind.COMMIT)));
+        Assertions.assertNotEquals(cm.cutSeed, s.drawnRoundGenes("T1.COORD/CM#0", Levels.RoundKind.COMMIT).cutSeed);
+        Assertions.assertEquals("x:y/PA", s.drawKey("x:y/PA"));
+        s.fateSharedShare = 0f; s.fateFinalShare = 1f;
+        Assertions.assertEquals("T0.REC1/final", s.drawKey("T0.REC1/AP#0"));
+        Assertions.assertEquals("T0.REC1/final", s.drawKey("T0.REC1/CM#2"));
+        Assertions.assertEquals("T0.REC1/BR#0", s.drawKey("T0.REC1/BR#0"));
+        // shares: a run's flows split by their keyed draws
+        s.fateSharedShare = 0.4f; s.fateFinalShare = 0.3f;
+        int[] n = new int[3];
+        for (int op = 0 ; op < 3000 ; ++op) n[s.fateMode("T" + op + ".COORD").ordinal()]++;
+        Assertions.assertEquals(0.4, n[Schedule.FateMode.SHARED.ordinal()] / 3000.0, 0.03);
+        Assertions.assertEquals(0.3, n[Schedule.FateMode.FINAL.ordinal()] / 3000.0, 0.03);
+        String scheduleText = s.toText();
+        Assertions.assertTrue(scheduleText.contains("fateModes 0.4 0.3"), scheduleText);
+        Assertions.assertEquals(scheduleText, Schedule.parse(scheduleText).toText());
+    }
 }

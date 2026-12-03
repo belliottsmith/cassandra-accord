@@ -3241,7 +3241,7 @@ public class RoundEngine extends ScheduleDirector
     {
         if (schedule.roundGenes.get(key) == genes)
             return genes.shards != null;
-        return schedule.levelsPerShardChance > 0 && unit(mixKey(mixKey(schedule.levelsSeed ^ mixKey(key.hashCode())) + 10)) < schedule.levelsPerShardChance;
+        return schedule.levelsPerShardChance > 0 && unit(mixKey(mixKey(schedule.levelsSeed ^ mixKey(schedule.drawKey(key).hashCode())) + 10)) < schedule.levelsPerShardChance;
     }
 
     /** @return the genes of the round's shard {@code si}, or null if it takes the round's own (the first shard, or a round not per shard) */
@@ -3251,7 +3251,7 @@ public class RoundEngine extends ScheduleDirector
             return null;
         if (schedule.roundGenes.get(key) == genes)
             return si - 1 < genes.shards.size() ? genes.shards.get(si - 1) : null;
-        long u = mixKey(mixKey(schedule.levelsSeed ^ mixKey(key.hashCode())) ^ (si * 0x9E3779B97F4A7C15L));
+        long u = mixKey(mixKey(schedule.levelsSeed ^ mixKey(schedule.drawKey(key).hashCode())) ^ (si * 0x9E3779B97F4A7C15L));
         float[] weights = (kind == Levels.RoundKind.PRE_ACCEPT && schedule.preAcceptCutWeights != null ? schedule.preAcceptCutWeights : schedule.cutLevelWeights).clone();
         if (kind != Levels.RoundKind.PRE_ACCEPT) weights[Levels.CUT.index(Levels.Level.FAST)] = 0;
         Levels.Level cut = Levels.CUT.at(pick(weights, unit(mixKey(u + 1))));

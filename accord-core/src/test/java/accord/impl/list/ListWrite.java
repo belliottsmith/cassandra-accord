@@ -33,6 +33,8 @@ import accord.api.Key;
 import accord.api.Write;
 import accord.local.CommandStore;
 import accord.local.SafeCommandStore;
+import accord.utils.Invariants;
+import accord.utils.Timestamped;
 import accord.utils.async.AsyncChain;
 import accord.utils.async.AsyncChains;
 import accord.api.AsyncExecutor;
@@ -42,10 +44,22 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
     private static final Logger logger = LoggerFactory.getLogger(ListWrite.class);
 
     private final Function<? super CommandStore, AsyncExecutor> executor;
+    /**
+     * a blind write's (Track A R52; {@link ListUpdate#blind}): each key's value is the one int to append to the key's
+     * list as the replica holds it when applying (Accord's per-key execution order makes that list the same at every
+     * replica); reapplying at the same executeAt is a no-op
+     */
+    public final boolean blind;
 
     public ListWrite(Function<? super CommandStore, AsyncExecutor> executor)
     {
+        this(executor, false);
+    }
+
+    public ListWrite(Function<? super CommandStore, AsyncExecutor> executor, boolean blind)
+    {
         this.executor = executor;
+        this.blind = blind;
     }
 
     @Override
@@ -70,6 +84,16 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
     {
         ListStore dataStore = (ListStore) unsafeStore.unsafeGetDataStore();
         int[] data = get(key);
+        if (blind)
+        {
+            Timestamped<int[]> prev = dataStore.latest((Key)key);
+            if (prev.timestamp.equals(executeAt))
+                return AsyncChains.success(null);
+            Invariants.require(prev.timestamp.compareTo(executeAt) < 0, "blind write at %s applied after a later write at %s", executeAt, prev.timestamp);
+            int[] appended = Arrays.copyOf(prev.data, prev.data.length + 1);
+            appended[prev.data.length] = data[0];
+            data = appended;
+        }
         dataStore.write((Key)key, executeAt, data);
         logger.trace("WRITE on {} at {} key:{} -> {}", dataStore.node, executeAt, key, data);
         return AsyncChains.success(null);
@@ -81,6 +105,7 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
         if (o == this) return true;
         if (!(o instanceof ListWrite)) return false;
         ListWrite other = (ListWrite) o;
+        if (blind != other.blind) return false;
         // Can not rely on Map.equals as our value is an array: (new int[] {2}).equals(new int[] {2}) == false!
         if (!Sets.difference(keySet(), other.keySet()).isEmpty()
             || !Sets.difference(other.keySet(), keySet()).isEmpty())
