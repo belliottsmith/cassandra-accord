@@ -1895,6 +1895,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Requests; into generation 6 if they do not lose. **R resumed** (new branch track-R3 from directed-burntest + its R-tail
   notes): `R-coverage.md`, the audit and the relationship catalogue, proposals only.
 
+- **16:16, BC (merged `40239083`; gates pass, Fingerprints identical):** Request 16 done (KnownDetections
+  `SCHEDULE_PINNED`: propose-no-mark-unstable, TJ-pinned, outside the known-schedule Fingerprint). not-accept-precommitted
+  hand-built (175 isolation variants on near-miss `0x5EED1BC9`): not settled; the route needs every replica answering Y's
+  fetch to know T's decision without having promised the deciding recovery's ballot (learnt only from Commit/Apply);
+  isolation cuts both, the schedule text has no per-recipient per-round fate (**for A's fate modes**). **NP5_DEPS_PLUS**
+  (conformance only; the paper's medium-path dep^+; tagged FAULT, off under -hard-oracles): propose-no-mark-unstable
+  failing runs 7e-9 -> 7.2e-3 per run; 0 in 36k short control runs. **Queue 60** (after 59): Requests 17 (false
+  positives, @control 2 x 600s, both directors, keys 1/2, gate) and 18 (value: new/base/prev on @tuned,@heldout2 4 x
+  120s; keys-2 copies). BC fresh: the seed search on the near-miss genome (1 core, ~2 CPU-h), and the exact
+  per-recipient fate pattern its route needs.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
