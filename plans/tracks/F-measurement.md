@@ -1843,6 +1843,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **Interim, queue 58 M on the four faults (5M runs):** discard 66, privileged-coord-wp 19, privileged-skip-earlier-wait
   17, recover-accept-skip-wait 14: pooled 116 (TJ 142, S5 121, W12 89).
 
+- **13:39, queue 58 done (failing runs per 5M matched runs):** medium-path-quorum TJ 4, S5 16, M 9; committed-no-wait
+  TJ 7, S5 2, M 3; M on the four: discard 66, privileged-coord-wp 19, privileged-skip-earlier-wait 17,
+  recover-accept-skip-wait 14. Six faults pooled: TJ 153, S5 139, M 128 (W12, TJC ~90 on four). **The crash structure
+  trades faults**: S5's handoff structure 4x TJ on medium-path-quorum (p ~0.003), TJ ahead on committed-no-wait and the
+  three slower faults. M is intermediate and passes A's rule (no fault below the better of TJ/S5 at p < 0.05). Reading:
+  the trade-off supports a mixed (meta-randomised) structure; tuning M's shares needs ~38M runs per arm for 1.3x.
+  **Queue 59**: M at -ops 1-4 on the six faults (5M each, -failures true), vs M at 1-2, for the workload decision.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
