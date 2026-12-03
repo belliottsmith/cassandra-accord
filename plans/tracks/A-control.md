@@ -4,6 +4,63 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-03 (the coordinator's task after PLAN 2 "Update 2026-12-03 16:30": blind writes and per-flow fate modes
+  as options; checkpoint R52).** Merged `directed-burntest` (fast-forward to 97768a76, containing 564b423c). Semantics
+  written first (Design, "Fate structure per coordinator flow, and blind writes", `43788faf`). Bench `bench/A-r52/`
+  (`bw.sh`, `fm.sh`: ActivationRates sanity, matched seeds; `m.params` = M, `mf.params` = MF, `mb.scenario` = MB's
+  scenario option; `inv-M.txt`, `inv-MF.txt`).
+  - **Built (`1d73ef0a`; off by default; Scenario, schedule, known-schedule Fingerprints identical, features
+    db2959332feafd9c; KnownDetections, DirectedHarness, DirectedBurnTest (twice), FeatureCoverage, ExplainerSync,
+    OperatorEffect, LevelsTest, LawsTest (+ fate modes), WritesTest pass; BurnTest -s 1 956/0/41/2/1):**
+    - **Blind writes**: scenario option `-blind-writes v|lo/hi|lo/mode/hi` (a genome's share, then each write blind
+      with it; drawn from a stream of their own seeded by the genome's seed, so nothing else in the genome changes:
+      matched comparisons); genome/plan text `BW`. A blind write's `ListRead` has no keys (so `read().keys()` does not
+      intersect the written keys) and its `ListUpdate`/`ListWrite` (flag `blind`, harness classes under
+      `accord.impl.list`, unchanged otherwise) append each value at apply to the replica's current list
+      (`ListStore.latest`); reapplying at the same executeAt is a no-op; applying after a later write fails an
+      invariant (a genuine order violation).
+    - **Per-flow fate modes**: `fateSharedShare`, `fateFinalShare` (Schedule.Options; FRESH the remainder, scaled if
+      they exceed 1); `Schedule.drawKey` maps a round key to the key its genes are drawn with (SHARED: `<flow>/*` for
+      every round; FINAL: `<flow>/final` for COMMIT/APPLY kinds); every keyed draw (round genes, sequence, slow, reply
+      fate, timeout, per-shard genes) uses it; each flow's mode is keyed by the levels seed and its label; text
+      `fateModes s f`. Shares meta-randomised by `laws` (floats).
+    - `ActivationRates` arms may add scenario options after `;` (for MB on matched seeds).
+    - FeatureCoverage items `fate-shared`, `fate-final`, `blind-writes`; glossary (fate entry).
+  - **Sanity (small, matched seeds, every run passed):** MB = M + `-blind-writes 0.3/0.5/0.7`, 2,000 runs per config,
+    keys 1 and 2: control, control-epochs, privileged-epochs-fixed, replica-execution-fixed all 0 failures;
+    **replica-execution activates in 15.0% (keys 1) | 8.2% (keys 2) of runs with blind writes vs 0 without** (the
+    switch BC found unreachable is now reached; no failure in 2,000 runs); every write blind (`-blind-writes 1`),
+    10,000 runs each on control-epochs and privileged-epochs-fixed: 0 failures (the bootstrap caveat did not show).
+    MF = M + `fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5` (means 0.35, 0.30): 2,000 runs on five
+    controls, 0 failures; medium-path-quorum activation 0.160 vs M 0.163, committed-no-wait 0.023 vs 0.019 (noise
+    level). Inventory control 1,500 (M | MF): decisions 98.5 | 94.7, tail decisions 4.36 | 3.81, AWAIT rest at slot
+    0.144 | 0.083, timeout source REPLY_DROP never 0.102 | 0.060: the shared plans change the run's shape modestly.
+  - **Replica execution / fast writes (report only; no main code changed):** `ProtocolModifiers` (static per JVM,
+    set per FaultBench config by `ProtocolConfig`) has `ReplicaExecution { NONE, BLIND_WRITE, ALL }`, default NONE;
+    the replica-execution pair runs ALL with `dataStoreDetectsFutureReads(false)`; every other FaultBench config
+    sets NONE. With blind writes in the workload, BLIND_WRITE and ALL now differ from NONE in what replicas do. The
+    second site BC lists (fast apply skipping validation) needs `fastWriteExecution = MAY_BYPASS_SAFESTORE`, which
+    `ProtocolModifiers` permits only with `dataStoreDetectsFutureReads` true (an invariant); no config sets that, so
+    it stays unreachable until a config pairs MAY_BYPASS_SAFESTORE with a data store that detects future reads (the
+    list store's reads do check `timestamp < executeAt`, so it may qualify: a question for the owner of the configs;
+    not changed). Behavioural-coverage note for Track R: no benchmark config runs BLIND_WRITE, and none runs keys 2.
+  - **Requests (to the coordinator), at `1d73ef0a`** (arms, all on TJ's params: M = `bench/A-r51/m.params`; MF =
+    `bench/A-r52/mf.params`; MB = M + `;-blind-writes 0/0.2/0.5` (mean share 0.23 of writes); MFB = MF + the same):
+    1. **Controls clean** (before any screen): the usual controls run (all 8, both modes, 2 x 120 s,
+       `-liveness-detects true`) for MF and MFB at keys 1 and 2; and ActivationRates `-failures true` on the 8
+       control configs, 200k runs per config, arms M|MF|MB|MFB, keys 1 and 2 (~6 CPU-h): every failed count 0.
+    2. **Failing-run rates, keys 1** (as queues 58/59: ActivationRates `-failures true`, seeds 0x5EED0000 + k x 1M,
+       k = 0..4, 1M runs each, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`, the workload of your queue-59
+       verdict (`-ops 1-2` or `1-4`)), arms `M|MF|MB` in one invocation (matched genomes), faults discard-preaccept-deps,
+       recover-accept-skip-wait, privileged-skip-earlier-wait, privileged-coord-wp, medium-path-quorum,
+       committed-no-wait (~45 CPU-h at 1-2; M's counts also give queue 59's at 1-4 a matched partner).
+    3. **Keys 2** (same method, `-keys 2`): replica-execution and replica-execution-fixed, arms `M|MB`; the keys-2
+       faults not-accept-precommitted and privileged-multi-key, arms `M|MF|MB` (~25 CPU-h).
+    Reading (marks fixed now): an arm "does not lose" if on no fault its failing-run rate is below M's with Fisher
+    p < 0.05 (matched counts, pooled over k); MB additionally gives replica-execution its first failing runs or not
+    (reported either way); then MF and MB go into generation 6 (their shares as laws, defaults MF's and MB's).
+  - **Checkpoint R52.** Next: the queue-59 verdict and the requests' results; then generation 6.
+
 - **2026-12-02 (21:55 task: the generalised Meta, per-parameter laws, with the crash laws, the crash structure and
   recSameNodeChance as first users; checkpoint R51).** The coordinator's decisions: the decision metric is now failing
   runs per run on matched genomes (ActivationRates' failed column, millions of runs); RarePanel is a diagnostic only
