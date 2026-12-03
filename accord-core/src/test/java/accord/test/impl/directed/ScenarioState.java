@@ -137,6 +137,17 @@ class ScenarioState
             @Override public @Nullable TxnId txnId(int op) { return plans.get(op).txnId; }
             @Override public @Nullable accord.primitives.Txn txn(int op) { return plans.get(op).txn; }
             @Override public int[] keys(int op) { return plans.get(op).keys; }
+            @Override public boolean isWrite(int op) { return plans.get(op).isWrite; }
+            @Override public int shardOfKey(int op, int keyIndex)
+            {
+                Plan plan = plans.get(op);
+                if (plan.shards == null || keyIndex < 0 || keyIndex >= plan.keys.length) return -1;
+                int k = plan.keys[keyIndex];
+                accord.api.RoutingKey key = accord.impl.PrefixedIntHashKey.key(0, k, accord.burn.BurnTestBase.hash(k)).toUnseekable();
+                for (int i = 0 ; i < plan.shards.size() ; ++i)
+                    if (plan.shards.get(i).contains(key)) return i;
+                return -1;
+            }
             @Override public List<Shard> shards(int op) { List<Shard> shards = plans.get(op).shards; return shards == null ? List.of() : shards; }
             @Override public boolean isComplete(int op) { return plans.get(op).result != null; }
             @Override public java.util.Set<Id> witnesses(int op)
