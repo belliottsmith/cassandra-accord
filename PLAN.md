@@ -40,7 +40,10 @@ strategies that also find faults we do not know about.
 
 **Update 2026-12-03: stock-take and decisions (the user agreed).** TUNED: 8 of 16 reliable, 2 partial, 2 rare, 4 never
 found by the schedule director in the benchmarks (propose-no-mark-unstable, not-accept-precommitted, privileged-multi-key,
-replica-execution); the benchmarks run keys 1 only. UNSEEN 6-9% of 600s trials (group); HELDOUT2 ~0.93 (at its
+replica-execution); the benchmarks run keys 1 only. **BC's funnels (12-03 15:33):** propose-no-mark-unstable
+reachable (a TJ reproducer; ~7e-9 per run); replica-execution unreachable in this harness (no writes without read keys);
+not-accept-precommitted binds at the promise (0 in 14.6M); privileged-multi-key never genuinely detected (all 7 recorded
+detections were since-fixed oracle false positives), and replica-execution's 3 recorded detections fail on its fixed config. UNSEEN 6-9% of 600s trials (group); HELDOUT2 ~0.93 (at its
 ceiling). Agreed: (1) 2-key workloads in the benchmarks (with the re-baselining); (2) achievability funnels for the four
 undetected TUNED faults; (3) a powered UNSEEN measure after each re-baselining (group scores); (4) HELDOUT2 made
 discriminating again (more trials or shorter budgets). **Later, only once the tuned faults and other ideas are

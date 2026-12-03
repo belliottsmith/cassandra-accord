@@ -1870,6 +1870,24 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **14:40, coordinator handover:** `directedburn/agents/briefs/coordinator.md` rewritten (in-flight state, measurement
   method, the generation-6 path after queue 59, lessons since 11-27). Running: queue 59 (M at -ops 1-4), BC (funnels).
 
+- **15:33, BC's funnels (track-BC `a143720a`, merged `9bde292f`; Fingerprints identical; tools FaultTrace, FaultFunnels;
+  `bench/BC-funnels`):** propose-no-mark-unstable **reachable** (the F52-TJ genome `70231900926515766` replays at head; ~7e-9
+  per run vs Scenario 2.6e-6): narrows at a later transaction's Accept discovering an undecided earlier write (4-9%), then
+  that write decided before the later one while a replica holds the later Stable without it (each ~2e-4, jointly 0/120k).
+  **replica-execution unreachable in this harness** (the test data model never writes without read keys; its second site
+  needs a fast-write mode the configuration forbids): a harness change, for the user. not-accept-precommitted: 0 in
+  14.6M, binds at the promise (0/12 schedule vs 2/2 Scenario), not the fetch gate. privileged-multi-key: **never genuinely
+  detected** (all 7 recorded detections were oracle false positives since fixed); replica-execution's 3 liveness
+  detections also fail on the fixed config (not detections). Recommendations for A (to screen): a replica missing a whole
+  recovery/invalidation (correlated across its rounds); recoveries of an earlier transaction started after a later
+  conflicting one is Stable; keys 2 in benchmarks. Sighting: an H2_02 switch's condition line (Decisions 18).
+  Gates: ParallelBenchHeldOutTest failed after the merge (test-order dependence within a Gradle fork; BC's new classes
+  changed the fork assignment): fixed test-side (`219ce450`: directed tests call `DirectedBurn.configure()`); gates pass.
+  BC resumed: Request 16 (KnownDetections entry, TJ-pinned), a hand-built not-accept-precommitted schedule, Open question 9
+  (a rule for propose-no-mark-unstable's first deviation; FAULT_MOTIVATED if the paper does not state it).
+- **Interim, queue 59 (M at -ops 1-4 vs 1-2, failures | per CPU-hour; `directedburn/bench/failrates-agg.py F58-failrates
+  F59-failrates`):** discard 128 / 44.7 vs 66 / 42.4 (2x per run, equal per CPU-hour); recover-accept-skip-wait (5M) next.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
