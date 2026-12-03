@@ -46,6 +46,7 @@ import accord.api.ProtocolModifiers;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.ProtocolModifiers.Faults.Fault;
 import accord.api.ProtocolModifiers.ReplicaExecution;
+import accord.api.ProtocolModifiers.FastExecution;
 import accord.burn.BurnTestBase;
 import accord.burn.BurnTestBase.ProtocolConfig;
 import accord.burn.SimulationException;
@@ -205,6 +206,13 @@ public class FaultBench
             () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(false), Fault.REPLICA_EXECUTION);
         add("replica-execution-fixed", "as replica-execution, without the fault (for attribution)",
             () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(false));
+        // (Track BC, Request 19) the configuration the implementation requires for ReplicaExecution.ALL: the list store
+        // detects future reads (per key, the latest write's timestamp with its unique HLC, checked by ListData.validateReply;
+        // plans/tracks/B-rules.md, "dataStoreDetectsFutureReads and the list store"), and writes bypass the safe store
+        add("replica-execution-detects", "replica execution of all single key writes, with data store detection of future reads, writes bypassing the safe store",
+            () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE), Fault.REPLICA_EXECUTION);
+        add("replica-execution-detects-fixed", "as replica-execution-detects, without the fault (a control: replica execution as the implementation permits it)",
+            () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE));
         // faults reintroducing bugs fixed alongside the directed burn test (see ProtocolModifiers.Faults); those that
         // need topology changes, multiple epochs, pruning or journal compaction are omitted, as we do not exercise them
         add("reaccept-keeps-max-conflicts", "a re-Accept at a later executeAt without a status change does not raise maxConflicts",
@@ -271,7 +279,7 @@ public class FaultBench
             Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH, Fault.PRIVILEGED_COORD_RECOVERY_WP);
 
         group(Group.CONTROL, "control", "medium-path-quorum-fixed", "no-medium-path-fixed", "replica-execution-fixed", "track-stable-fixed",
-              "privileged-multi-key-fixed");
+              "privileged-multi-key-fixed", "replica-execution-detects-fixed");
         group(Group.TUNED, "instability", "discard-preaccept-deps", "medium-path-quorum", "fast-quorum-medium-path",
               "privileged-coord-wp", "recover-await-committed", "committed-no-wait", "propose-no-mark-unstable",
               "stable-fast-ignore-promised", "privileged-commit-fail-stable", "privileged-skip-earlier-wait",

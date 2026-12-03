@@ -12,8 +12,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
   half of all directed control runs (`burn()` draws it unless overridden), with MAY_BYPASS_SAFESTORE writes in ~1/6;
   only ReplicaExecution.ALL with detection is never run. **Request 19**: a `replica-execution-detects` pair
   (test-side config, an optional fastWriteExecution override in `ProtocolConfig`), its false-positive check (~1.3
-  CPU-h) and value run (~1.3 CPU-h). Note: today's `replica-execution-fixed` (ALL without detection) passes
-  `Configure.validate` only through a `Faults` flag. No code changed.
+  CPU-h) and value run (~1.3 CPU-h). No code changed. **Implemented (coordinator's follow-up) at `197f977e`**:
+  the pair (the -fixed one in @control, the fault one ungrouped) and `ProtocolConfig.fastReadExecution` /
+  `fastWriteExecution` overrides applied after `burn()`'s draws; adding the configs changes no Fingerprint line
+  (all four identical: Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`,
+  features `db2959332feafd9c`, as Fingerprint's corpora name their configs explicitly); the nine gate tests pass;
+  `BurnTest -s 1` 956/0/41/2/1; smoke clean (`bench/BC-red-smoke`). Request 19 re-pinned there, with
+  `-blind-writes 0/0.2/0.5` and a no-blind-writes copy of the check. Branch fast-forwarded to `directed-burntest`
+  `b1cd8612` first (for `-blind-writes`). No glossary entry needed (no director option; the glossary has no config
+  list); PLAN.md section 5's CONTROL list should gain `replica-execution-detects-fixed` (the coordinator's file).
+  Held-out names: a filtered print of FaultBench's group lines showed UNSEEN names on a continuation line, the same
+  names PLAN.md section 5 lists; no descriptions or sites.
 
 - **Checkpoint 2026-12-04: the coordinator's task (the not-accept-precommitted search over the recovery-round seeds
   on the near-miss genome `0x5EED1BC9`) done** (Results, "(c), round search"; `bench/BC-napsearch`; ~1.1 CPU-hours,
@@ -702,8 +711,11 @@ the controls do: "fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFuture
 with detection on**: the only configs with ALL (`replica-execution`, `-fixed`) force it off. **Verdict: yes, the list
 store genuinely detects future reads; Request 19 proposes the config pair.** Note for the coordinator: per
 `Configure.validate`, ALL without detection is permitted only through a `Faults` flag, so today's
-`replica-execution-fixed` control is itself a configuration the implementation declares invalid (I did not read how
-it passes validate: that is a fault switch); `replica-execution-detects-fixed` would be the valid control.
+`replica-execution-fixed` control is a configuration the implementation declares invalid. *Correction
+(2026-12-04, implementing Request 19):* it passes because `Configure.validate` checks only the static `Configure`
+fields, while `burn()` sets the per-run values on `ProtocolModifiers` by reflection afterwards, so no per-run
+combination is validated; the new override code applies the MAY_BYPASS_SAFESTORE rule itself.
+`replica-execution-detects-fixed` is the valid control.
 
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
@@ -1437,35 +1449,36 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 19 (replica execution with future-read detection: a config pair and its checks; ~3 CPU-hours; the
-coordinator's call; Results, "dataStoreDetectsFutureReads and the list store").** Test-side only. (a) `FaultBench`:
-```
-add("replica-execution-detects", "replica execution of all single key writes, with data store detection of future reads (the list store's per-key write timestamps), writes bypassing the safe store",
-    () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE), Fault.REPLICA_EXECUTION);
-add("replica-execution-detects-fixed", "as replica-execution-detects, without the fault (a control: a configuration Configure.validate permits without any fault)",
-    () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE));
-```
-the `-fixed` one in `@control`, the other in `@tuned` beside `replica-execution` (or a new group, if adding to
-`@tuned` should not move the TUNED scores). (b) `BurnTestBase.ProtocolConfig`: an optional `fastWriteExecution`
-(and, symmetrically, `fastReadExecution`) override, applied in `burn()` *after* the random picks (as
-`replicaExecution` is), so that the draws, and every existing run, are unchanged; reject (`Configure.validate`)
-an override of MAY_BYPASS_SAFESTORE without detection. Without (b), the pair still works but has the second site
-enabled in ~1/3 of runs (burn() picks among the three FastExecution values once detection is on). Expected: Fingerprints
-identical (no existing config changes; check that `Fingerprint` does not iterate all configs), `BurnTest -s 1`
-unchanged, KnownDetections/DirectedHarness/DirectedBurn pass. (c) False positives (acceptance: zero failures and
-zero `conformance` detections; the oracle has never seen replica execution with bypassed writes):
+**Request 19 (replica execution with future-read detection; implemented at **`197f977e`**, run from a clean worktree
+of it or a later notes-only commit; ~4.5 CPU-hours at -jobs 3; the coordinator's call).** The pair is in place
+(`replica-execution-detects` with the fault, ungrouped (OTHER), so @tuned is unchanged; `replica-execution-detects-fixed`
+in @control): `ReplicaExecution.ALL`, `dataStoreDetectsFutureReads(true)`, `fastWriteExecution(MAY_BYPASS_SAFESTORE)`
+(new `ProtocolConfig` overrides, applied after `burn()`'s draws; reads stay random). Blind writes (`-blind-writes`,
+Track A R52) are what make replica execution activate, so every line but one carries them. (a) False positives
+(acceptance: zero failures of any kind and zero `conformance` detections; keep any reproducer):
 ```
 PB="java -cp $CP accord.test.impl.directed.ParallelBench -jobs 3 -modes directed"
 C="-configs replica-execution-detects-fixed -trials 2 -budget-seconds 600 -loop-seed 71 -conformance true"
-$PB -out $B/BC-red-fp-schedule       $C -director schedule          > $B/BC-red-fp-schedule.out 2>&1
-$PB -out $B/BC-red-fp-keys2-schedule $C -director schedule -keys 2  > $B/BC-red-fp-keys2-schedule.out 2>&1
-$PB -out $B/BC-red-fp-scenario       $C                              > $B/BC-red-fp-scenario.out 2>&1
-$PB -out $B/BC-red-fp-keys2-scenario $C -keys 2                      > $B/BC-red-fp-keys2-scenario.out 2>&1
+W="-blind-writes 0/0.2/0.5"
+$PB -out $B/BC-red-fp-schedule        $C $W -director schedule          > $B/BC-red-fp-schedule.out 2>&1
+$PB -out $B/BC-red-fp-keys2-schedule  $C $W -director schedule -keys 2  > $B/BC-red-fp-keys2-schedule.out 2>&1
+$PB -out $B/BC-red-fp-scenario        $C $W                              > $B/BC-red-fp-scenario.out 2>&1
+$PB -out $B/BC-red-fp-keys2-scenario  $C $W -keys 2                      > $B/BC-red-fp-keys2-scenario.out 2>&1
+$PB -out $B/BC-red-fp-noblind-schedule $C -director schedule            > $B/BC-red-fp-noblind-schedule.out 2>&1
 ```
-(~1.3 CPU-h.) (d) Value, only if (c) is clean: `-configs replica-execution-detects -trials 4 -budget-seconds 600
--loop-seed 72`, schedule and Scenario, `-keys 2` (~1.3 CPU-h); report attributed detections against
-`replica-execution-detects-fixed`. Without (b), add `ProtocolModifiers.describeExecution()`'s fastWriteExecution to
-the failing runs' reports, to know which site was enabled.
+(~1.7 CPU-h.) (b) Value, after (a) is clean: the fault config and its matched control (same loop seed, so the arms
+match genome by genome; attribution against `-fixed`):
+```
+V="-trials 4 -budget-seconds 600 -loop-seed 72 $W"
+$PB -out $B/BC-red-val-schedule       -configs replica-execution-detects,replica-execution-detects-fixed $V -director schedule -keys 2 > $B/BC-red-val-schedule.out 2>&1
+$PB -out $B/BC-red-val-scenario       -configs replica-execution-detects,replica-execution-detects-fixed $V -keys 2                    > $B/BC-red-val-scenario.out 2>&1
+$PB -out $B/BC-red-val-keys1-schedule -configs replica-execution-detects $V -director schedule                                         > $B/BC-red-val-keys1-schedule.out 2>&1
+```
+(~2.8 CPU-h; the -fixed arms double as more false-positive runs.) Smoke at the commit (`bench/BC-red-smoke`, 1 x
+60s per config, keys 1, `-blind-writes 0/0.2/0.5 -conformance true`): the new pair and `replica-execution-fixed`
+clean under both directors (~45k schedule / ~90k Scenario runs per config); the fault activates (89/s schedule,
+278/s Scenario) but is not detected in 60s. A run's modifiers were checked (`ProtocolModifiers:
+replicaExecution=ALL ... fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFutureReads=true`).
 
 **Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
 As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`

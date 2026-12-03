@@ -183,12 +183,16 @@ public class BurnTestBase
         public boolean privilegedOnlySingleKey;
         public @Nullable ReplicaExecution replicaExecution;
         public @Nullable Boolean dataStoreDetectsFutureReads;
+        /** if non-null, override the run's fast read/write execution (drawn as before, then overridden); MAY_BYPASS_SAFESTORE requires data store detection of future reads */
+        public @Nullable FastExecution fastReadExecution, fastWriteExecution;
 
         public ProtocolConfig fastPaths(FastPath ... fastPaths) { this.fastPaths = fastPaths; return this; }
         public ProtocolConfig mediumPaths(MediumPath ... mediumPaths) { this.mediumPaths = mediumPaths; return this; }
         public ProtocolConfig privilegedOnlySingleKey(boolean privilegedOnlySingleKey) { this.privilegedOnlySingleKey = privilegedOnlySingleKey; return this; }
         public ProtocolConfig replicaExecution(ReplicaExecution replicaExecution) { this.replicaExecution = replicaExecution; return this; }
         public ProtocolConfig dataStoreDetectsFutureReads(boolean detects) { this.dataStoreDetectsFutureReads = detects; return this; }
+        public ProtocolConfig fastReadExecution(FastExecution execution) { this.fastReadExecution = execution; return this; }
+        public ProtocolConfig fastWriteExecution(FastExecution execution) { this.fastWriteExecution = execution; return this; }
 
         public boolean hasPrivilegedCoordinator()
         {
@@ -205,7 +209,9 @@ public class BurnTestBase
                    + ",mediumPaths=" + (mediumPaths == null ? "random" : Arrays.toString(mediumPaths))
                    + (privilegedOnlySingleKey ? ",privilegedOnlySingleKey" : "")
                    + ",replicaExecution=" + (replicaExecution == null ? "random" : replicaExecution)
-                   + (dataStoreDetectsFutureReads == null ? "" : ",dataStoreDetectsFutureReads=" + dataStoreDetectsFutureReads);
+                   + (dataStoreDetectsFutureReads == null ? "" : ",dataStoreDetectsFutureReads=" + dataStoreDetectsFutureReads)
+                   + (fastReadExecution == null ? "" : ",fastReadExecution=" + fastReadExecution)
+                   + (fastWriteExecution == null ? "" : ",fastWriteExecution=" + fastWriteExecution);
         }
     }
 
@@ -546,8 +552,16 @@ public class BurnTestBase
         if (protocolConfig.dataStoreDetectsFutureReads != null) detectsFutureReads = protocolConfig.dataStoreDetectsFutureReads;
         FastExecution[] fastExecuteOptions = detectsFutureReads ? FastExecution.values() : new FastExecution[] { FastExecution.DISABLED, FastExecution.MAY_BYPASS_COMMANDSFORKEY };
         setUnsafe(ProtocolModifiers.class, "dataStoreDetectsFutureReads", detectsFutureReads);
-        setUnsafe(ProtocolModifiers.class, "fastReadExecution", random.pick(fastExecuteOptions));
-        setUnsafe(ProtocolModifiers.class, "fastWriteExecution", random.pick(fastExecuteOptions));
+        // (drawn as before, so that an override leaves every other draw unchanged)
+        FastExecution fastReadExecution = random.pick(fastExecuteOptions);
+        FastExecution fastWriteExecution = random.pick(fastExecuteOptions);
+        if (protocolConfig.fastReadExecution != null) fastReadExecution = protocolConfig.fastReadExecution;
+        if (protocolConfig.fastWriteExecution != null) fastWriteExecution = protocolConfig.fastWriteExecution;
+        // (Configure.validate checks the static configuration, not these per-run values: the same rule, here)
+        if (!detectsFutureReads && (fastReadExecution == FastExecution.MAY_BYPASS_SAFESTORE || fastWriteExecution == FastExecution.MAY_BYPASS_SAFESTORE))
+            throw new IllegalArgumentException("MAY_BYPASS_SAFESTORE requires dataStoreDetectsFutureReads: " + protocolConfig);
+        setUnsafe(ProtocolModifiers.class, "fastReadExecution", fastReadExecution);
+        setUnsafe(ProtocolModifiers.class, "fastWriteExecution", fastWriteExecution);
         setUnsafe(ProtocolModifiers.class, "coordinatorBacklogExecution", random.pick(CoordinatorBacklogExecution.values()));
         ReplicaExecution replicaExecution = random.pick(ReplicaExecution.values());
         if (protocolConfig.replicaExecution != null) replicaExecution = protocolConfig.replicaExecution;
