@@ -4,6 +4,9 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `B-r
 
 ## Status
 
+- **2026-12-03:** no Track C change. The achievability funnels (B-rules.md, Results, "Achievability funnels") count
+  route steps with `FaultFunnels` (per-fault probes), not with case counters; a case row for "a replica PreCommitted
+  with a stale NotAccept in flight, not promised beyond" would be the counter to add if Track A screens for it.
 - **2026-11-30 (evening): RarePanel** (B-rules.md Decision 17 and Results, "RarePanel ..."; `bench/BC-panel2`,
   `@control` 844k matched runs per arm, `-keys 1 -ops 1-2`). Rates of the rare cases per run, g5 | P | S3N2 | S4b:
   C-stbl-c-bc 2.55e-3 | 2.68e-3 | 2.85e-3 | 2.79e-3; C-rec-8c 3.2e-3 | 3.3e-3 | 2.9e-3 | 3.1e-3; C-rec-9 2.6e-3 |
