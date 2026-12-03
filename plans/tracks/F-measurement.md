@@ -1935,6 +1935,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   configs (privileged-multi-key-fixed etc.), so privileged branches are exercised there; only `control` itself lacks them.
   Request R-census (~1 CPU-h, six matched arms, `bench/R-census/census.sh` at `b34b8e6c`): with queue 62.
 
+- **17:41, BC's not-accept-precommitted round search merged (track-BC `6bbe7bf6`; gates pass):** 0 of 1.06M variants on
+  near-miss `0x5EED1BC9`; the promise half is reachable (a source that learns only from the recovery's Apply), the
+  NotAccept half not on this genome (late NotAccepts only in the tail; early ones lead to invalidation). **For A:** the
+  route needs per replica one fate for a recovery's ballot rounds (BeginRecovery, Accept, Commit/Stable) and an
+  independent one for its Apply (SHARED ties them; FINAL only by chance, ~p_lost^3), and an earlier flow's message held
+  per replica across the recovery. BC now: whether ListStore satisfies dataStoreDetectsFutureReads (replica-execution's
+  second site). Sighting: an empty block where a switch line was removed in Commands.commit (Decisions 19).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
