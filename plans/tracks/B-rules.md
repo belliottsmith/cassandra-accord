@@ -20,8 +20,9 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
   schedule director, 2/2 (both detected) under Scenario. Needs per-flow absences of a replica. (d)
   **privileged-multi-key: never genuinely detected** (the 7 recorded are oracle false positives); no harm route
   known; its plausible precondition occurs ~1% of runs without failure: undecided. No current conformance rule
-  sees (a), (c) or (d). **Sighting** (Decisions 18). **Next:** Request 16 (a KnownDetections entry for (a));
-  Open question 9 (an oracle rule for (a)'s first deviation).
+  sees (a), (c) or (d). **Sighting** (Decisions 18). **Follow-ups (evening):** Request 16 done (`c708ca9f`);
+  (c)'s hand-built schedule: not settled. Every fetch reply passes on the deciding recovery's promise, so the
+  sources must know the decision without that promise (Results, "(c), hand-built schedule"). Open question 9 next.
 - **Checkpoint 2026-12-03 (12:00): Request 15 read** (Results, "Request 15 read"; `bench/BC-proxy`: `f57.py`,
   `run-s5.sh`; ~2 CPU-h, one core). (1) **Within the SEQUENCE family the panel predicts nothing**: its rows are flat
   (rec Q NEITHER 1.04-1.09x across S4bO/TJ/S5/TJC/W12; others within 10-25%) while failing-run rates move 1.6x with
@@ -535,6 +536,30 @@ flight is a product of independent draws; Scenario makes it one decision (reques
 "away"). **For Track A:** per-flow (not per-round) absences of a replica: a recovery flow that never reaches one
 replica, correlated across its rounds, while that replica's earlier flows (an invalidation) keep a request in
 flight to it, and a fetch by that replica afterwards.
+
+**(c), hand-built schedule (the coordinator's follow-up, 2026-12-03 evening; `bench/BC-funnels/nap-build`).** Tools:
+`ScheduleDump` (a genome's schedule text), `FaultTrace -schedule-file`, `FaultFunnels -schedule-files` (each
+schedule replayed on one genome: chain depth, outcome). Base: the TJ near-miss genome `0x5EED1BC9` (reaches step 4:
+the original coordinator 6 sends NotAccept at ballot 0 late, at 106, after recovery 4 at ballot 102 decided T).
+175 variants, the base's own fault lines removed: one node isolated (`fault NODE id=X heal=h`, X in 1-7, h from 0.1
+to 4.0 or none), recipient isolations of T's rounds R0-R3 (early/late, recipients 0-5), and two nodes isolated at
+once (6 and X). **None got past step 4.** Why, traced (`n0-6-1.0.wide.trace`): with node 6 isolated through
+the whole recovery (its BeginRecovery, Accept and Commit at 102 all dropped), 6 later fetches and becomes PreCommitted.
+But **every CheckStatusOk it receives carries `promised:[1,102,0,4]`**, and the fetch merges that promise. So 6
+has "promised beyond" without ever hearing the recovery. The promise condition is therefore about the *fetch
+sources*: each source that answers Y must know T's decision without having promised the deciding ballot (it
+learnt the decision only from a Commit or Apply). In the Scenario route, source 5 was Applied via an Apply
+(Maximal), with promised 0. Isolations cannot express this: they cut a node's Commit/Apply as well as its
+BeginRecovery/Accept. The text format has no per-recipient, per-round fate, and isolation onsets are drawn
+anchors. **Verdict: not settled by construction.** No protocol capability is missing (per-round DROPs of a
+recovery's BeginRecovery and Accept to a replica, with its Commit/Apply delivered, are in the director's
+vocabulary), but the conjunction (those losses at every source Y's fetch reaches, Y's own promise <= the stale
+NotAccept's, the NotAccept held past the fetch) is a product of independent per-round draws. **Structural
+ingredient the distributions lack:** *ballot rounds and decision rounds of one flow with correlated, opposite fates
+at the same recipient* (a replica that receives a recovery's decision but none of its ballot rounds), together with
+Y's fetch reaching only such replicas. To settle reachability by construction, either the text format gets a
+per-recipient fate override (a tool change for Track A), or one searches over the levels seeds of the recovery's
+rounds on this genome. Under the fault `-schedule-fetch-gate` plays no part.
 
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key

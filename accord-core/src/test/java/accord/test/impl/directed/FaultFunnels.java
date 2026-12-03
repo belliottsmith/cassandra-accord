@@ -55,7 +55,9 @@ import accord.primitives.TxnId;
  * FaultFunnels -fault propose-no-mark-unstable|not-accept-precommitted|replica-execution|privileged-multi-key
  *              -arms "A=params|B=params" -runs N [-seed S] [-failures true] [-examples K] [shared ScenarioOptions args]
  * </pre>
- * {@code -examples K} prints up to K seeds per arm reaching the deepest chain step short of failure (for replay). The
+ * {@code -examples K} prints up to K seeds per arm reaching the deepest chain step short of failure (or step
+ * {@code -examples-depth D}, passing) for replay. {@code -schedule-files a,b,...} instead replays each schedule text on
+ * genome {@code -seed} (first arm's options), printing its chain depth and outcome (for constructed schedules). The
  * schedule director is implied unless {@code -director} is given (e.g. {@code -director scenario} to check a probe on
  * a Scenario reproducer, whose genome is its seed).
  */
@@ -290,7 +292,7 @@ public final class FaultFunnels
                                   "a store PreCommitted with a NotAccept in flight to it", "... not promised beyond the NotAccept's ballot", "activated" };
         }
 
-        final Set<TxnId> precommittedInFlight = new LinkedHashSet<>();
+        final Set<TxnId> precommittedInFlight = new LinkedHashSet<>(), decidedUnpromised = new LinkedHashSet<>();
         final Set<TxnId> notAccept = new LinkedHashSet<>(), decidedWhileInFlight = new LinkedHashSet<>(), window = new LinkedHashSet<>(), precommittedEver = new LinkedHashSet<>();
         final Map<Node.Id, String> lastDelivered = new HashMap<>();
         final Map<String, Integer> causes = new TreeMap<>();
@@ -314,6 +316,9 @@ public final class FaultFunnels
                     Command c = commandAt(node, id);
                     if (c != null && c.saveStatus().status == Status.PreCommitted && precommittedEver.add(id))
                         causes.merge(lastDelivered.getOrDefault(node.id(), "?"), 1, Integer::sum);
+                    // (the promise a fetch passes on: a replica that knows the decision, having promised no ballot)
+                    if (c != null && c.known().isExecuteAtKnown() && !c.known().isInvalidated() && c.promised().equals(accord.primitives.Ballot.ZERO) && decidedUnpromised.add(id))
+                        mark("a replica knows the decision with no promise (" + c.saveStatus().status + ")");
                 }
             }
             if (!notAccept.isEmpty())
@@ -516,7 +521,8 @@ public final class FaultFunnels
     {
         String fault = null, armsText = "base=";
         boolean failures = false;
-        int runs = 1000, examples = 0;
+        int runs = 1000, examples = 0, examplesDepth = -1;
+        String scheduleFiles = null;
         long seed = 0x5EED0000L;
         StringBuilder shared = new StringBuilder();
         for (int i = 0 ; i < args.length ; i += 2)
@@ -529,6 +535,8 @@ public final class FaultFunnels
                 case "-seed": seed = Long.decode(args[i + 1]); break;
                 case "-failures": failures = Boolean.parseBoolean(args[i + 1]); break;
                 case "-examples": examples = Integer.parseInt(args[i + 1]); break;
+                case "-examples-depth": examplesDepth = Integer.parseInt(args[i + 1]); break;
+                case "-schedule-files": scheduleFiles = args[i + 1]; break;
                 default: shared.append(' ').append(args[i]).append(' ').append(args[i + 1]);
             }
         }
@@ -550,6 +558,35 @@ public final class FaultFunnels
         List<List<String>> deepest = new ArrayList<>();
         for (int a = 0 ; a < arms.size() ; ++a) { marginals.add(new TreeMap<>()); deepest.add(new ArrayList<>()); }
         double[] cpu = new double[arms.size()];
+        if (scheduleFiles != null)
+        {
+            // (constructed schedules) each file replayed on genome -seed under the first arm: its chain depth and outcome
+            for (String file : scheduleFiles.split(","))
+            {
+                cfg.apply();
+                accord.test.impl.directed.schedule.Schedule schedule;
+                try { schedule = accord.test.impl.directed.schedule.Schedule.parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(file)))); }
+                catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+                Genome genome = Genome.random(seed, options.get(0));
+                Probe probe = probe(fault);
+                DirectedBurn.Result r = new DirectedBurn.Result();
+                r.hashDecisions = false;
+                r.schedule = schedule;
+                r.onAttach = (simulation, result) -> {
+                    probe.attach(simulation, genome);
+                    java.util.function.Consumer<Faults.Fault> prior = Faults.onActivated;
+                    Faults.onActivated = f -> { if (cfg.faults.contains(f)) probe.onActivated(f); if (prior != null) prior.accept(f); };
+                };
+                long before = FaultBench.activations(cfg.faults);
+                String outcome = FaultBench.outcome(genome, r);
+                Faults.onActivated = null;
+                probe.finish();
+                String why = "passed".equals(outcome) ? null : FaultBench.unattributed(cfg, genome, before);
+                System.out.printf("SCHEDULE %s depth %d outcome %s%s %s%n", file.substring(file.lastIndexOf('/') + 1), probe.depth, outcome,
+                                  "passed".equals(outcome) ? "" : why == null ? " attributed" : " unattributed (" + why + ")", probe.marginals);
+            }
+            return;
+        }
         System.out.printf("FAULT-FUNNEL %s shared%s, %d runs per arm, seed 0x%X%n", fault, shared, runs, seed);
         for (int i = 0 ; i < runs ; ++i)
         {
@@ -576,7 +613,7 @@ public final class FaultFunnels
                 else if (failed) probe.mark(why == null ? "failed (attributed) off the chain at step " + depth : "failed (unattributed) off the chain");
                 for (int s = 0 ; s <= Math.min(depth, chain.length + 2) ; ++s) counts[a][s]++;
                 for (String m : probe.marginals) marginals.get(a).merge(m, 1L, Long::sum);
-                if (depth == chain.length && !failed && deepest.get(a).size() < examples) deepest.get(a).add(String.format("0x%X", seed + i));
+                if (depth >= (examplesDepth < 0 ? chain.length : examplesDepth) && !failed && deepest.get(a).size() < examples) deepest.get(a).add(String.format("0x%X", seed + i));
                 if (failed && failures)
                     System.out.printf("FAIL %s %s seed 0x%X depth %d outcome %s attributed %s%n", fault, armNames.get(a), seed + i, probe.depth, outcome, why == null ? "yes" : "no (" + why + ")");
                 cpu[a] += r.cpuNanos / 1e9;
