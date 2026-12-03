@@ -61,8 +61,9 @@ import accord.impl.basic.DelayedCommandStores.DelayedCommandStore;
  * ballot b, or a higher BeginRecovery of X, sent by R's coordinator; else the end of the run), plus its own node if
  * it replicates X (its state read when its first reply arrived). For each replica n of Q and key k of X, the state of
  * every transaction on k is read from n's command store owning X's k, when n sent its reply. For each other
- * transaction Y sharing k with X (once per (R, Y, k)), with E < L the pair in TxnId order and Q_k the members of Q
- * replicating k:
+ * transaction Y sharing k with X and conflicting with it (L's kind witnesses E's, or E's L's: two reads are skipped),
+ * once per (R, Y, k), with E < L the pair in TxnId order and Q_k the members of Q replicating k (B1-B3, B6 and B9
+ * need L's kind to witness E's; B4 E's to witness L's):
  * <ul>
  * <li>B1: Y = L decided (committed .. applied) at some of Q_k without E in its deps at k (variants: at part of Q_k, at all);</li>
  * <li>B2: Y = L decided at Q_k, every decided copy witnessing E;</li>
@@ -77,6 +78,8 @@ import accord.impl.basic.DelayedCommandStores.DelayedCommandStore;
  * <li>B9: a bridge Z on k with E < Z < L: at some of Q_k, L's deps at k hold Z but not E, and Z's hold E;</li>
  * <li>B10: a recovery of a transaction of several keys whose relations (the set of B-labels per key) differ by key.</li>
  * </ul>
+ * Every row is counted again with the suffix {@code |X<=PA at Q} for the recoveries that must infer X's fast path (X at
+ * most pre-accepted at every member of Q), where the relations decide the recovery's outcome.
  * Predicates are independent (a (R, Y, k) may count under several); rows indented without a B-label are the
  * remaining states, for completeness. The replicas' reply branch events ({@code RECOVER_REPLY_*}, counted per reply
  * and visited transaction, and only for the transactions the replica's rule visits) are printed beside, as a rough
@@ -92,8 +95,10 @@ public final class RelationCensus implements DirectedNetwork.Listener
     static final String[] ROWS = {
         "recoveries with Q",
         "recoveries with a conflicting transaction at Q",
+        "pairs (R,Y,k) not conflicting (by kind), skipped",
         "pairs (R,Y,k): X = E (Y later)",
         "pairs (R,Y,k): X = L (Y earlier)",
+        "   L's kind does not witness E's",
         "B1 L decided at part of Q_k, not witnessing E",
         "B1 L decided at all of Q_k, not witnessing E",
         "B2 L decided at Q_k, witnessing E",
@@ -101,6 +106,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
         "   L accepted, witnessing E, undecided at Q_k",
         "   L pre-accepted at most at Q_k",
         "   L unknown at Q_k",
+        "   E's kind does not witness L's",
         "B4a E accepted or committed (unstable) ts'>t0(L), deps hold L",
         "B4b E accepted ts'>t0(L), deps lack L",
         "   E committed (unstable) ts'>t0(L), deps lack L",
@@ -181,9 +187,15 @@ public final class RelationCensus implements DirectedNetwork.Listener
         this.nodes = nodes;
     }
 
+    /** the suffix of the rows counted again for recoveries that must infer X's fast path (see {@link #close}) */
+    static final String INFER = " |X<=PA at Q";
+    /** whether the recovery being classified must infer X's fast path */
+    boolean inferring;
+
     void count(String row)
     {
         run.merge(row, 1L, Long::sum);
+        if (inferring) run.merge(row + INFER, 1L, Long::sum);
     }
 
     static Set<RoutingKey> keys(@Nullable FullRoute<?> route)
@@ -305,6 +317,15 @@ public final class RelationCensus implements DirectedNetwork.Listener
         Set<Id> q = new TreeSet<>(r.heard);
         if (r.answered.containsKey(r.coordinator) && !r.heard.isEmpty()) q.add(r.coordinator);
         if (q.isEmpty()) return;
+        // (whether the recovery must infer X's fast path: X at most pre-accepted at every member of Q, so that no
+        //  accepted or decided state of X settles it; the rows are counted again with the suffix INFER)
+        inferring = true;
+        for (Id n : q)
+            for (Map<TxnId, St> s : r.answered.getOrDefault(n, Map.of()).values())
+            {
+                St xs = s.get(r.txnId);
+                if (xs != null && xs.knownBeyondPreAccept()) inferring = false;
+            }
         count("recoveries with Q");
         TxnId x = r.txnId;
         Map<RoutingKey, Set<String>> perKey = new TreeMap<>();
@@ -335,6 +356,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
             count("B10 multi-key recoveries with relations");
             if (new HashSet<>(perKey.values()).size() > 1) count("B10 relations differ across keys");
         }
+        inferring = false;
     }
 
     /** @return the B-labels of (R, Y, k), counted once each */
@@ -343,6 +365,13 @@ public final class RelationCensus implements DirectedNetwork.Listener
         Set<String> rows = new LinkedHashSet<>();
         boolean xEarlier = x.compareTo(y) < 0;
         TxnId e = xEarlier ? x : y, l = xEarlier ? y : x;
+        // (only conflicting pairs: L's kind witnesses E's, or E's L's; e.g. two reads never do)
+        boolean lWitnessesE = l.witnesses(e), eWitnessesL = e.witnesses(l);
+        if (!lWitnessesE && !eWitnessesL)
+        {
+            count("pairs (R,Y,k) not conflicting (by kind), skipped");
+            return new TreeSet<>();
+        }
         rows.add(xEarlier ? "pairs (R,Y,k): X = E (Y later)" : "pairs (R,Y,k): X = L (Y earlier)");
         int decided = 0, members = qk.size();
         boolean decidedNotWitnessing = false, decidedUnknown = false, anyDecided = false, anyInvalidated = false;
@@ -387,7 +416,8 @@ public final class RelationCensus implements DirectedNetwork.Listener
                     if (zs != null && zs.deps != null && zs.deps.contains(e)) bridge = true;
                 }
         }
-        if (xEarlier)
+        if (xEarlier && !lWitnessesE) rows.add("   L's kind does not witness E's");
+        else if (xEarlier)
         {
             if (decidedNotWitnessing) rows.add(decided == members ? "B1 L decided at all of Q_k, not witnessing E" : "B1 L decided at part of Q_k, not witnessing E");
             else if (anyDecided && !decidedUnknown) rows.add("B2 L decided at Q_k, witnessing E");
@@ -413,6 +443,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
         }
         else
         {
+            if (!eWitnessesL) { acceptedAboveWithDep = false; acceptedAboveWithoutDep = false; committedAboveWithoutDep = false; rows.add("   E's kind does not witness L's"); }
             if (acceptedAboveWithDep) rows.add("B4a E accepted or committed (unstable) ts'>t0(L), deps hold L");
             if (acceptedAboveWithoutDep) rows.add("B4b E accepted ts'>t0(L), deps lack L");
             if (committedAboveWithoutDep) rows.add("   E committed (unstable) ts'>t0(L), deps lack L");
@@ -439,7 +470,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
                 if (sawUndecided) { rows.add("B7 crossed: recovery of Y saw X undecided, Y undecided at Q_k"); break; }
             }
         }
-        if (bridge) rows.add("B9 bridge E<Z<L: L witnesses Z not E, Z witnesses E");
+        if (bridge && lWitnessesE) rows.add("B9 bridge E<Z<L: L witnesses Z not E, Z witnesses E");
         for (String row : rows) count(row);
         Set<String> labels = new TreeSet<>();
         for (String row : rows) if (row.startsWith("B")) labels.add(row.substring(0, row.indexOf(' ')));
@@ -572,12 +603,16 @@ public final class RelationCensus implements DirectedNetwork.Listener
         {
             double hours = arm.cpuNanos / 3.6e12;
             System.out.printf("ARM %s [%s]: %d runs, %.3f CPU-h of runs, %.1f runs/s, outcomes %s%n", arm.name, arm.params, arm.runs, hours, arm.runs / (arm.cpuNanos / 1e9), arm.outcomes);
-            System.out.printf("  %-64s %8s %7s %-24s %-24s%n", "relation (once per recovery, other transaction, key)", "count", "runs", "runs with, per run (95%)", "runs per CPU-h (95%)");
-            for (String row : ROWS)
+            System.out.printf("  %-76s %8s %7s %-24s %-24s%n", "relation (once per recovery, other transaction, key)", "count", "runs", "runs with, per run (95%)", "runs per CPU-h (95%)");
+            List<String> rows = new ArrayList<>();
+            for (String row : ROWS) rows.add(row);
+            for (String row : ROWS) rows.add(row + INFER);
+            for (String row : rows)
             {
                 long count = arm.counts.getOrDefault(row, 0L), with = arm.runsWith.getOrDefault(row, 0L);
+                if (row.endsWith(INFER) && count == 0) continue;
                 double[] w = RarePanel.wilson(with, arm.runs), p = RarePanel.poisson(with);
-                System.out.printf("  %-64s %8d %7d %.2e [%.1e,%.1e] %8.1f [%.1f,%.1f]%n", row, count, with, (double) with / Math.max(1, arm.runs), w[0], w[1],
+                System.out.printf("  %-76s %8d %7d %.2e [%.1e,%.1e] %8.1f [%.1f,%.1f]%n", row, count, with, (double) with / Math.max(1, arm.runs), w[0], w[1],
                                   with / Math.max(hours, 1e-9), p[0] / Math.max(hours, 1e-9), p[1] / Math.max(hours, 1e-9));
             }
             StringBuilder branches = new StringBuilder("  reply branches:");
