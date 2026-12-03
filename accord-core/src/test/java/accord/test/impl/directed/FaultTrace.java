@@ -31,7 +31,7 @@ import accord.burn.BurnTestBase;
  * fault activation, and the run's features (branch events by transaction label) with the decision they were first
  * seen at; then the same genome without the faults (attribution). Works for either director.
  * <pre>
- * FaultTrace DirectedBurn -config X [options] -genome L [-width 220] [-replies true]
+ * FaultTrace DirectedBurn -config X [options] -genome L [-width 220] [-replies true] [-schedule-file F]
  * </pre>
  */
 public final class FaultTrace
@@ -43,7 +43,7 @@ public final class FaultTrace
 
     public static void main(String[] args)
     {
-        String config = "control", genomeLine = null;
+        String config = "control", genomeLine = null, scheduleFile = null;
         int width = 220;
         boolean replies = true;
         StringBuilder optionArgs = new StringBuilder();
@@ -55,6 +55,7 @@ public final class FaultTrace
                 case "-genome": genomeLine = args[i + 1]; break;
                 case "-width": width = Integer.parseInt(args[i + 1]); break;
                 case "-replies": replies = Boolean.parseBoolean(args[i + 1]); break;
+                case "-schedule-file": scheduleFile = args[i + 1]; break;
                 default: optionArgs.append(' ').append(args[i]).append(' ').append(args[i + 1]);
             }
         }
@@ -67,6 +68,11 @@ public final class FaultTrace
         List<String> lines = new ArrayList<>();
         DirectedBurn.Result r = new DirectedBurn.Result();
         r.hashDecisions = false;
+        if (scheduleFile != null)
+        {
+            try { r.schedule = accord.test.impl.directed.schedule.Schedule.parse(new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(scheduleFile)))); }
+            catch (java.io.IOException e) { throw new java.io.UncheckedIOException(e); }
+        }
         final int w = width;
         final boolean withReplies = replies;
         r.onAttach = (simulation, result) -> {

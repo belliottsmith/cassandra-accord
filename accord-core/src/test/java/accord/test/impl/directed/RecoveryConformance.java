@@ -141,6 +141,12 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
          * {@code recover-await-committed} (U-achievability.md R6)
          */
         RA2_AWAIT_STABLE(Provenance.FAULT, "recover-await-committed"),
+        /**
+         * a Commit at t0 carrying as stable a dep its Accept did not propose (the medium path's dep^+, osdi26
+         * medium-path.tex; PathConformance#checkDepsPlus); from the paper, but written after Track BC's funnel for
+         * {@code propose-no-mark-unstable} showed the gap (B-rules.md Open question 9), so FAULT as RR8 and RA2
+         */
+        NP5_DEPS_PLUS(Provenance.FAULT, "propose-no-mark-unstable"),
         /** not a rule: an observation made fatal with {@code -Daccord.directed.conformanceFatal=<name>,...} (diagnosis only) */
         OBSERVATION_MADE_FATAL(Provenance.DIAGNOSIS, null);
 

@@ -183,8 +183,22 @@ public final class KnownDetections
         new Detection("rejected-no-medium-path", NARROW + " -hard-oracles true", "8848926850143256364", "passed")
     );
 
+    /** arm TJ's schedule parameters (Track F's queues 52-59: SEQUENCE late fates, TOTAL fates, idle JUMP) */
+    static final String TJ_PARAMS = "late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,"
+                                    + "neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25,seqOlderFirst=0.75,"
+                                    + "seqClock=TAIL,seqFate=TOTAL,idle=JUMP";
+
+    /**
+     * the schedule director's detections under pinned (non-default) schedule parameters: propose-no-mark-unstable's
+     * only schedule-director detection (bench/F52-TJ-hard, arm TJ; replayed by Track BC, bench/BC-funnels/pnmu-F52.trace).
+     * Not in the known-schedule Fingerprint (a separate list, so that the generation-5 baseline stays as it is)
+     */
+    static final List<Detection> SCHEDULE_PINNED = List.of(
+        new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params " + TJ_PARAMS, "70231900926515766", "agreement")
+    );
+
     /** the detections {@link KnownDetectionsTest} checks */
-    static final List<Detection> ALL = concat(SCENARIO, SCHEDULE_DEFAULTS, CONFORMANCE, HARD);
+    static final List<Detection> ALL = concat(SCENARIO, SCHEDULE_DEFAULTS, SCHEDULE_PINNED, CONFORMANCE, HARD);
 
     /**
      * the detections in {@link Fingerprint}'s baseline: the Scenario director's (its two legacy positions entries went

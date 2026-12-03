@@ -20,8 +20,13 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
   schedule director, 2/2 (both detected) under Scenario. Needs per-flow absences of a replica. (d)
   **privileged-multi-key: never genuinely detected** (the 7 recorded are oracle false positives); no harm route
   known; its plausible precondition occurs ~1% of runs without failure: undecided. No current conformance rule
-  sees (a), (c) or (d). **Sighting** (Decisions 18). **Next:** Request 16 (a KnownDetections entry for (a));
-  Open question 9 (an oracle rule for (a)'s first deviation).
+  sees (a), (c) or (d). **Sighting** (Decisions 18). **Follow-ups (evening):** Request 16 done (`c708ca9f`);
+  (c)'s hand-built schedule: not settled. Every fetch reply passes on the deciding recovery's promise, so the
+  sources must know the decision without that promise (Results, "(c), hand-built schedule"). **Open question 9
+  done: NP5_DEPS_PLUS** (the paper's medium-path dep^+; FAULT-tagged; under `-conformance` only): on
+  propose-no-mark-unstable 7.2e-3 failing runs per run (was ~7e-9); 0 on 36k short control runs; KnownDetections,
+  DirectedHarness, DirectedBurn, ParallelBenchHeldOut pass; Fingerprints identical. **Requests 17 (false positives)
+  and 18 (value) are ready.**
 - **Checkpoint 2026-12-03 (12:00): Request 15 read** (Results, "Request 15 read"; `bench/BC-proxy`: `f57.py`,
   `run-s5.sh`; ~2 CPU-h, one core). (1) **Within the SEQUENCE family the panel predicts nothing**: its rows are flat
   (rec Q NEITHER 1.04-1.09x across S4bO/TJ/S5/TJC/W12; others within 10-25%) while failing-run rates move 1.6x with
@@ -535,6 +540,30 @@ flight is a product of independent draws; Scenario makes it one decision (reques
 "away"). **For Track A:** per-flow (not per-round) absences of a replica: a recovery flow that never reaches one
 replica, correlated across its rounds, while that replica's earlier flows (an invalidation) keep a request in
 flight to it, and a fetch by that replica afterwards.
+
+**(c), hand-built schedule (the coordinator's follow-up, 2026-12-03 evening; `bench/BC-funnels/nap-build`).** Tools:
+`ScheduleDump` (a genome's schedule text), `FaultTrace -schedule-file`, `FaultFunnels -schedule-files` (each
+schedule replayed on one genome: chain depth, outcome). Base: the TJ near-miss genome `0x5EED1BC9` (reaches step 4:
+the original coordinator 6 sends NotAccept at ballot 0 late, at 106, after recovery 4 at ballot 102 decided T).
+175 variants, the base's own fault lines removed: one node isolated (`fault NODE id=X heal=h`, X in 1-7, h from 0.1
+to 4.0 or none), recipient isolations of T's rounds R0-R3 (early/late, recipients 0-5), and two nodes isolated at
+once (6 and X). **None got past step 4.** Why, traced (`n0-6-1.0.wide.trace`): with node 6 isolated through
+the whole recovery (its BeginRecovery, Accept and Commit at 102 all dropped), 6 later fetches and becomes PreCommitted.
+But **every CheckStatusOk it receives carries `promised:[1,102,0,4]`**, and the fetch merges that promise. So 6
+has "promised beyond" without ever hearing the recovery. The promise condition is therefore about the *fetch
+sources*: each source that answers Y must know T's decision without having promised the deciding ballot (it
+learnt the decision only from a Commit or Apply). In the Scenario route, source 5 was Applied via an Apply
+(Maximal), with promised 0. Isolations cannot express this: they cut a node's Commit/Apply as well as its
+BeginRecovery/Accept. The text format has no per-recipient, per-round fate, and isolation onsets are drawn
+anchors. **Verdict: not settled by construction.** No protocol capability is missing (per-round DROPs of a
+recovery's BeginRecovery and Accept to a replica, with its Commit/Apply delivered, are in the director's
+vocabulary), but the conjunction (those losses at every source Y's fetch reaches, Y's own promise <= the stale
+NotAccept's, the NotAccept held past the fetch) is a product of independent per-round draws. **Structural
+ingredient the distributions lack:** *ballot rounds and decision rounds of one flow with correlated, opposite fates
+at the same recipient* (a replica that receives a recovery's decision but none of its ballot rounds), together with
+Y's fetch reaching only such replicas. To settle reachability by construction, either the text format gets a
+per-recipient fate override (a tool change for Track A), or one searches over the levels seeds of the recovery's
+rounds on this genome. Under the fault `-schedule-fetch-gate` plays no part.
 
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
@@ -1268,7 +1297,17 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 16 (a schedule-director KnownDetections entry for propose-no-mark-unstable; tiny).** Add to
+**Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
+As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`
+detections, any NP5 reproducer kept): the four `BC-fp7` lines as `BC-fp8-*` with `-loop-seed 61` (`@control`, 2 x
+600s, schedule and Scenario, each also `-keys 2`, `-conformance true`). Request 18 (value): the three `BC-measure6`
+arms as `BC-measure7-base` (no conformance), `-prev` (at `68529fb2`, the oracle without NP5) and `-new` (this
+commit), `-loop-seed 62`, `-configs @tuned,@heldout2 -trials 4 -budget-seconds 120 -director schedule`, plus
+`-keys 2` copies of `-prev`/`-new` on `-configs propose-no-mark-unstable,not-accept-precommitted,privileged-multi-key`
+(expected: propose-no-mark-unstable 4/4 within seconds under `-new`, nothing else changed; HELDOUT2 as group
+scores only). The Fingerprints are identical at both commits, so the arms match trial by trial.
+
+**Request 16 (done by me, 2026-12-03, as `KnownDetections.SCHEDULE_PINNED`; KnownDetectionsTest passes; not in the known-schedule Fingerprint, which is unchanged).** Add to
 `SCHEDULE_DEFAULTS` (or a TJ-pinned list): `new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params <TJ>",
 "70231900926515766", "agreement")` with TJ's string as in `bench/BC-funnels/arms.txt` (if TJ becomes the default,
 without the pin). Replayed at `track-BC` head today: agreement, attributed (`bench/BC-funnels/pnmu-F52.trace`). I did
@@ -1690,9 +1729,17 @@ use the baseline's exact arguments plus `-conformance true`.)
      `DependencyElision.ALWAYS` a fast commit reaching fq + |Q| - n replicas could be elided and a recovery quorum of
      the others would invalidate a committed transaction. Suggest documenting that the default is load-bearing, or
      asserting it."
-9. **An oracle rule for propose-no-mark-unstable's first deviation?** The switch fires in 1-5% of runs (it is a
-   Commit whose deps carry, as stable, a dep < txnId that the Accept round reported but its proposal lacked), and
-   harm follows ~1e-8..1e-6 per run. A message-level rule ("a dep < txnId first reported by AcceptOKs is proposed
-   UNSTABLE in the Commit") would detect it at the switch, ~10^4-10^6x sooner. Needs: whether the paper's
-   pseudocode or proofs state it (the stable/unstable distinction may be implementation-only: then its provenance
-   is FAULT_MOTIVATED, and it should be judged as RA2 was). Not started; for the coordinator to decide.
+9. **An oracle rule for propose-no-mark-unstable's first deviation? Resolved (2026-12-03 evening): NP5_DEPS_PLUS.**
+   The paper states it: on the medium path a transaction committed at t0 carries `dep` (the proposal) and `dep^+`
+   (the deps replicas newly computed answering its Accept); execution waits for both, recovery's S, W and WP read
+   only `dep` (osdi26 `medium-path.tex`; N l.129-133 `Commit(b, id, t, D, D^+, ...)`; R l.69/75 forwards `dep^+`).
+   The implementation's UNSTABLE flag (TrackStable) is `dep^+`. Rule (`PathConformance.checkDepsPlus`): a Commit at
+   `executeAt = t0` after an Accept at the same ballot must not carry, as a *stable* dep, a dep < t0 that the Accept
+   did not propose. Tagged **FAULT** (`motivatedBy` propose-no-mark-unstable) although paper-derived, by Decision 16's
+   definition (written after a fault showed the gap), as RR8 and RA2; so `-hard-oracles true` disables it. The
+   coordinator may re-tag it GENERAL. Restricted to t0 commits (the paper's case). The implementation also marks
+   such deps unstable when `executeAt > t0`, but the paper does not require it there. Measured (`bench/BC-np5`):
+   F52's genome now fails at the first Commit with NP5 (`conformance`, attributed). On propose-no-mark-unstable
+   (TJ, keys 1, -ops 1-2, 5k runs) failing runs are **7.2e-3 per run, all attributed** (was ~7e-9 by the other
+   oracles: ~10^6x). Short controls clean: the six `@control` configurations x 3k runs, keys 1 and keys 2, -ops 1-4,
+   TJ, `-conformance true`: 0 failures in 36k runs (`ctl-k*.txt`; schedule director only). Requests 17 and 18.

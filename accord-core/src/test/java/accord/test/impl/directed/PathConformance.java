@@ -163,6 +163,7 @@ class PathConformance
             if (from.equals(commit.txnId.node) && commit.ballot.equals(Ballot.ZERO))
                 owner.checkPrivilegedCoordinator(commit.txnId, commit.route, "its coordinator's " + commit.kind);
             round.sources.add("Commit:" + commit.kind + ":" + (commit.partialDeps() == null ? "null" : commit.partialDeps().txnIds()));
+            checkDepsPlus(commit);
             if (!round.queued)
             {
                 round.queued = true;
@@ -211,6 +212,38 @@ class PathConformance
     /*
      * Rules
      */
+
+    /**
+     * NP5 (the medium path's {@code dep^+}: osdi26 medium-path.tex and N l.129-133, R l.69/75): a transaction committed at
+     * its t0 carries two dependency sets, {@code dep} (the proposal's) and {@code dep^+} (those the replicas newly
+     * computed when answering its Accept); execution waits for both, but recovery's S, W and WP read only {@code dep}
+     * (R l.28-40). In the implementation {@code dep^+} is the deps flagged UNSTABLE (TrackStable). So in a Commit at
+     * {@code executeAt = t0} following an Accept at the same ballot, a dep {@code < t0} that the Accept did not propose
+     * must not be a stable dep: if it were, a later recovery of that dep would count this transaction as having
+     * witnessed it before its own vote. Checked per Commit request when sent; transactions without TrackStable and
+     * commits without an observed Accept at their ballot are skipped.
+     */
+    private void checkDepsPlus(Commit commit)
+    {
+        TxnId txnId = commit.txnId;
+        if (commit.partialDeps() == null || !txnId.equals(commit.executeAt)) return;
+        if (!txnId.is(accord.primitives.TxnId.MediumPath.TrackStable) || !owner.inScope(txnId)) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
+        Round accept = accepts.get(new Key(txnId, commit.ballot));
+        if (accept == null) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
+        owner.check(Rule.NP5_DEPS_PLUS);
+        Deps deps = commit.partialDeps();
+        for (TxnId dep : deps.txnIds())
+        {
+            if (dep.compareTo(txnId) >= 0) continue;
+            int i = deps.indexOf(dep);
+            if (i < 0 || !deps.isStable(i)) continue;
+            if (accept.proposed.contains(dep)) continue;
+            owner.fail(Rule.NP5_DEPS_PLUS, txnId + "'s " + commit.kind + " at ballot " + commit.ballot + " (executeAt = t0) carries " + dep
+                                            + " as a stable dep, but its Accept at that ballot proposed only " + accept.proposed.txnIds()
+                                            + " (a dep the Accept round newly found belongs to dep^+: UNSTABLE)");
+            return;
+        }
+    }
 
     private List<Shard> shards(TxnId txnId)
     {
