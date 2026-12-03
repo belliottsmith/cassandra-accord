@@ -4,6 +4,58 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-04 (the coordinator's task: the relation gene, the user's direction 3; checkpoint R55).** `track-A`
+  fast-forwarded to `directed-burntest` (2fea360f). Semantics first (Design, "The relation gene", `a1` notes commit),
+  then **built `5c0f0324` (off by default)**. Bench `bench/A-r55/` (`mr.params`, `sanity.sh` -> `AR-*.txt`,
+  `inv-MR-k1.txt`, `inv1.txt`; requests `request-mr-controls.sh`, `request-screen.sh`).
+  - **What is built:** class `Relations` (+ `RelationsTest`), hooks in `RoundEngine` (`resolvedAnchor`, `open`,
+    `cutOf`, the recovery start counts, `relationRequests()`), `ScheduleContext.isWrite`/`shardOfKey` (ScenarioState),
+    Schedule options `relLateBlindDecided`, `relLateBlindAccepted`, `relEarlyAboveDep`, `relFocusChance`,
+    `relContrast` (all 0 = NONE; law-able), text `relations w/w/w focus contrast` and explicit `relation <label> <k>
+    <VALUE>[/<spread>] T<p>` lines. P (partner by order/key/kind; void counted), A (the four new points in
+    `Relations.RELATION_ANCHORS`: AC d QUORUM, CM d ONE/QUORUM_1/ALL), H (REACHED/UNREACHED(T, phase) heads, first
+    in the shard holding the key), per-key independent draws with focus runs and contrast, NONE >= 0.2. **Values
+    built, in R's order:** LATE_BLIND_DECIDED (spreads ONE/SOME/ALL), LATE_BLIND_ACCEPTED, EARLY_ABOVE_DEP. **Not
+    built (the stop point):** EARLY_ABOVE_BLIND_DECIDES and EARLY_COMMITTED_BLIND (need a third Z whose PreAccept
+    reaches E's replicas before E's own late PreAccept: a per-recipient hold across another flow's rounds, the same
+    ingredient as BC's, noted in R54), BRIDGE, PRIVILEGED_BLIND.
+  - **Checks:** Fingerprints off: **Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule
+    89c18d243ec7d15d identical; features f3a54aa33336e2ba** (the new item `relation-gene`, 100 runs at 2 keys: all
+    five claims COVERED, 4/4/7/2/1 of 60 at first, so raised to 100). KnownDetections, DirectedHarness (10),
+    DirectedBurnTest (11), FeatureCoverageTest, ExplainerSyncTest, LawsTest, RelationsTest (4) pass; BurnTest -s 1
+    956/0/41/2/1. Materialisation with the gene on (3 x `assertLevelsMaterialised`, keys 2, ops 1-4, weights
+    0.3/0.25/0.25): replays. **Sanity (small, `sanity.sh`, matched seeds):** AR `-failures true` 1,500 runs, control
+    and control-epochs, keys 1 and 2, ops 1-4, arms M|MR: 0 failed everywhere; runs/s MR 271/280/247/242 vs M
+    258/266/230/226 (MR runs second, so JIT-favoured: no cost visible; not a measure).
+  - **What the gene does (Inventory, control, MR on TJ, ops 1-4, keys 1, 2,000 runs; `inv-MR-k1.txt`):** requests
+    per run: LATE_BLIND_DECIDED 0.55 (ONE 0.22, SOME 0.16, ALL 0.17), LATE_BLIND_ACCEPTED 0.35, EARLY_ABOVE_DEP 0.27;
+    voids 0.24 / 0.15 / 0.12 (no partner: mostly single-transaction runs, ops 1-4 gives 1 txn in about a quarter);
+    R's anchor reached 0.39 per run, fallback early 0.21, at quiescence 0.07 (about 58% reached). At weights
+    0.3/0.2/0.2, keys 2 (`inv1.txt`): heads enacted vs empty (runs with): L/PA UNREACHED(X,PA) 44%/4%, E/PA
+    REACHED(X,PA) 30%/4%, R/BR REACHED(L,CM) 13%/11%, ONE 10%/7%, LATE_BLIND_ACCEPTED's R/BR 9%/14% (L often went
+    fast or was decided). Whether the relation is **achieved** at R's quorum is R's census check (request b).
+  - **Requests (to the coordinator), at `5c0f0324`** (arm MR = TJ + `bench/A-r55/mr.params`: M's laws +
+    `relLateBlindDecided:0.05/0.15/0.3+relLateBlindAccepted:0.02/0.1/0.2+relEarlyAboveDep:0.02/0.07/0.15+
+    relFocusChance:0.15+relContrast:0/0.3/0.6`, R's C.3 laws for the built values):
+    (a) **MR's controls:** `bench/A-r55/request-mr-controls.sh` (AR `-failures true` 200,000 runs, 8 controls, keys 1
+    and 2, ops 1-4, seed 0x5EED0000; ~2.5-3 CPU-h at 4 runners -> `bench/F-MR-controls/`). Clean = 16 summary
+    lines, failed 0 everywhere, no FAIL lines.
+    (b) **R's census check (Track R, after (a) or beside it):** extend RelationCensus with C.6's requested-vs-achieved
+    from `RoundEngine.relationRequests()` (per gene: R's label, X, k, key, value, spread, partner, void reason, the
+    anchors it set; map R's label to its recovery through `r.parts.flows`); run `@control`, ops 1-4, keys 1 and 2,
+    arms off (M) | MR | a focus arm `MRF` (MR with `relFocusChance:1`), ~1 CPU-h, one JVM. Marks as C.6 (>= 50%
+    achieved of non-void, >= 30% at INF, voids <= 30%, B1/B3 rates >= 3x off, NONE genes within 10%). Note the
+    TxnId order achieved (Decision 2) and the R/BR heads' empty rates above.
+    (c) **The screen, a 2x2 with SHARED:** `bench/A-r55/request-screen.sh` (arms M | MR | MS = M +
+    `fateSharedShare:0.1/0.35/0.6` | MRS; ActivationRates `-failures true`, ops 1-4, matched seeds; keys 1: the five
+    queue-62 faults, keys 2: not-accept-precommitted, privileged-multi-key; 2 chunks of 1M per fault and arm, ~60
+    CPU-h, or `CHUNKS=1` ~30 CPU-h -> `bench/F-MR-screen/`). Only after (a) is clean; better after (b) shows the
+    gene achieves its relations (if not, I fix the compilation first and the screen waits). Reading: MR vs M and MRS
+    vs MS (the gene without and with SHARED), MS vs M; Fisher p < 0.05 on matched counts; runs/s per arm (+20% guard).
+  - **Next (for me):** after (b): the compilation fixes it shows; then the Z values (a hold of E's late PreAccept
+    across Z's rounds, which also serves BC's second ingredient), BRIDGE, PRIVILEGED_BLIND; the ELECTORATE proposal
+    (R54) at generation 6. **Checkpoint R55.**
+
 - **2026-12-03 late (the coordinator's two tasks before queue 62, on `track-A`; checkpoint R54).** `track-A`
   fast-forwarded to `directed-burntest` (c77e3897, with the materialisation fix cherry-picked); these notes now carry
   R53's entry (the generation-6 side branch) too. Bench `bench/A-r54/` (`mfs.params`, `sanity.sh` -> `AR-*.txt`,
@@ -2576,6 +2628,17 @@ shards if unknown), before today's heads (anchor/Y/role heads still follow). A h
 **Record.** `RoundEngine.relationRequests()`: per gene (R's label, X's op, k, key, value, spread, partner op, void
 reason or null, anchor and heads as set); counts `relation request/void/anchor/head ...` for the coverage report.
 RelationCensus (R) maps requests to recoveries for requested-vs-achieved.
+
+**As built (R55, decisions taken without the coordinator):** (1) "R's priority order" read as Part C's table order
+(which is also the weights' order). (2) Order is op order at generation (TxnIds are not issued yet); the anchors keep
+it (L starts after X's PreAccept is sent), TxnIdSkew may still invert it: RelationCensus should report the TxnId order
+achieved. (3) Beyond R's table, R's BeginRecovery gets a head in LATE_BLIND_ACCEPTED (REACHED(L,AC) and not
+REACHED(L,CM)) and EARLY_ABOVE_DEP (REACHED(E,AC)), the same family, so R's quorum holds the relation's replicas.
+(4) UNREACHED(R, BR) on a flow is approximated by UNREACHED(X, BR) (any recovery of X's BeginRecovery/Invalidation).
+(5) The partner's anchors are in some shard (levelMet's any-shard), not the key's shard: the partner's shards are
+unknown when R's anchor resolves. (6) Heads are evaluated at the round's event: E/PA REACHED(X,PA) is empty when E's
+event opens before X's PreAccept is delivered (~12% of its runs). (7) The new points are the gene's own vocabulary;
+OTHER_COORD_ANCHORS unchanged (appending them there changes its weights' length; a proposal for generation 7).
 
 ### Fate structure per coordinator flow, and blind writes: semantics (2026-12-03 R52; written before coding)
 
