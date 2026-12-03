@@ -1996,6 +1996,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   failed; ParallelBench @control directed+guided 2 x 120 s, MF and MFB at keys 1/2: 0 bad of 32 trials each). Queue 62
   started (-ops 1-4, 3 chunks): MFS controls + census, then the failing-run rates.
 
+- **23:01, queue 62 gate:** MFS controls clean (16 lines, 0 failed): MFS joins the arms; R's census done
+  (`bench/R-census/census.txt`; e.g. arm a: recoveries with a quorum in 83% of runs, B1 ~4.5e-3 per run, B2 0.10, B3
+  0.011). R resumed: first relation-gene categories from the census. Failing-run rates running (~12 h).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
