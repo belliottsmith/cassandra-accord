@@ -4,6 +4,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-04 (later): the coordinator's coverage task (does the list store satisfy
+  `dataStoreDetectsFutureReads`?) done, report only** (Results, "dataStoreDetectsFutureReads and the list store").
+  **Yes:** per key it stores the latest write's timestamp (with its unique HLC, merged by maximum), every read
+  returns it, and `ListData.validateReply` rejects any value at or above the read's unique HLC (asserting the rest),
+  which is what `ReadData` relies on when it skips listeners or bypasses the safe store. The flag is already on in
+  half of all directed control runs (`burn()` draws it unless overridden), with MAY_BYPASS_SAFESTORE writes in ~1/6;
+  only ReplicaExecution.ALL with detection is never run. **Request 19**: a `replica-execution-detects` pair
+  (test-side config, an optional fastWriteExecution override in `ProtocolConfig`), its false-positive check (~1.3
+  CPU-h) and value run (~1.3 CPU-h). Note: today's `replica-execution-fixed` (ALL without detection) passes
+  `Configure.validate` only through a `Faults` flag. No code changed.
+
 - **Checkpoint 2026-12-04: the coordinator's task (the not-accept-precommitted search over the recovery-round seeds
   on the near-miss genome `0x5EED1BC9`) done** (Results, "(c), round search"; `bench/BC-napsearch`; ~1.1 CPU-hours,
   one core). New `FaultFunnels -search-schedule` (Decisions 19; measurement only; Fingerprints identical: Scenario
@@ -658,6 +669,41 @@ for the ballot rounds plus FINAL for the Apply, i.e. **(ballot-round fate, final
 flows, N needs a per-recipient **hold of an earlier flow's request across a later flow's rounds** (held to Q until R's
 BeginRecovery, to X until after F), which neither mode addresses; and on genomes like this one, N must be sent early
 (G6 timeouts), as the late NotAccept only exists while the outcome is unknown, i.e. before any Apply.
+
+**dataStoreDetectsFutureReads and the list store (the coordinator's coverage task, 2026-12-04; from the code, no
+fault sites read; report only).** *What the flag promises* (`accord.api`, `accord.messages.ReadData`; there is no
+javadoc): with it, (1) a read whose execute flags carry a unique HLC does not register listeners during its
+execution (`requiresListenersDuringExecution`), and (2) reads (`fastReadsMayBypassSafeStore`) and writes
+(`fastWritesMayBypassSafeStore`) may bypass the safe store; in both cases `ReadData.reply` instead asks the data
+to validate itself, `Data.validateReply(txnId, executeAt, safeToReadHlc)` with `safeToReadHlc` = the read's unique HLC
+(or executeAt's hlc), and answers Redundant if it fails. `Configure.validate` also requires the flag for
+`ReplicaExecution.ALL` ("it does not validate the command state after a read, and so the read may race with its own
+write"). So the promise is: **for every key a read returns, the returned data carries the timestamp of the latest
+write applied to it, so that any write with a unique HLC at or above the read's is recognisable.** The default
+`Data.validateReply` asserts `safeToReadHlc == 0`, i.e. a store that cannot detect must never be asked.
+*The list store satisfies it:* (a) `ListStore` keeps per key one `Timestamped<int[]>`, the write's executeAt with
+its unique HLC (`ListWrite.applySync` → `write(key, executeAt, ...)`), merged by maximum timestamp
+(`Timestamped.merge`, which asserts that timestamp order and unique-HLC order agree and that values are prefixes in
+that order), so an applied later write is never hidden by an earlier one applied after it; (b) `ListRead` puts each
+key's stored `Timestamped` into `ListData` (keys: the stored value or EMPTY at `Timestamp.NONE`; ranges: every
+present key, so a key a later write created is included); (c) `ListData.validateReply` returns false if any value's
+unique HLC >= `safeToReadHlc` (this includes the read's own write, stored at the read's executeAt), and asserts
+for the rest that the value precedes executeAt and its hlc is below `safeToReadHlc`, so a miss is an invariant
+failure, not silent; (d) fetched (bootstrap) data is merged with its timestamps (`writeUnsafe` → merge), and reads
+of unowned or retired keys are refused by `checkReadAccess`. Caveats, none a gap: detection is per key (all the
+protocol needs: a future write conflicts on a key), conservative (a value in an unavailable range can make a read
+Redundant), and a deleted key would be invisible, but the list store never deletes a key's value outside range
+removal, which `checkReadAccess` guards. *Already exercised:* `BurnTestBase.burn` (used by the directed harness too)
+draws `dataStoreDetectsFutureReads` at random per run unless a config overrides it, and then fast read/write
+execution from all three values; so every `@control` run has it on half the time and MAY_BYPASS_SAFESTORE for
+writes in ~1/6 of runs (confirmed in directed runs' logs, `bench/BC-cases-replay`, privileged-* configs that leave the flag unset as
+the controls do: "fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFutureReads=true"), with no false positives over ~10^7 control runs; plain `BurnTest` draws
+`ReplicaExecution` at random as well. The configuration never run by the directed tests is **ReplicaExecution.ALL
+with detection on**: the only configs with ALL (`replica-execution`, `-fixed`) force it off. **Verdict: yes, the list
+store genuinely detects future reads; Request 19 proposes the config pair.** Note for the coordinator: per
+`Configure.validate`, ALL without detection is permitted only through a `Faults` flag, so today's
+`replica-execution-fixed` control is itself a configuration the implementation declares invalid (I did not read how
+it passes validate: that is a fault switch); `replica-execution-detects-fixed` would be the valid control.
 
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
@@ -1390,6 +1436,36 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 19 (replica execution with future-read detection: a config pair and its checks; ~3 CPU-hours; the
+coordinator's call; Results, "dataStoreDetectsFutureReads and the list store").** Test-side only. (a) `FaultBench`:
+```
+add("replica-execution-detects", "replica execution of all single key writes, with data store detection of future reads (the list store's per-key write timestamps), writes bypassing the safe store",
+    () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE), Fault.REPLICA_EXECUTION);
+add("replica-execution-detects-fixed", "as replica-execution-detects, without the fault (a control: a configuration Configure.validate permits without any fault)",
+    () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(true).fastWriteExecution(FastExecution.MAY_BYPASS_SAFESTORE));
+```
+the `-fixed` one in `@control`, the other in `@tuned` beside `replica-execution` (or a new group, if adding to
+`@tuned` should not move the TUNED scores). (b) `BurnTestBase.ProtocolConfig`: an optional `fastWriteExecution`
+(and, symmetrically, `fastReadExecution`) override, applied in `burn()` *after* the random picks (as
+`replicaExecution` is), so that the draws, and every existing run, are unchanged; reject (`Configure.validate`)
+an override of MAY_BYPASS_SAFESTORE without detection. Without (b), the pair still works but has the second site
+enabled in ~1/3 of runs (burn() picks among the three FastExecution values once detection is on). Expected: Fingerprints
+identical (no existing config changes; check that `Fingerprint` does not iterate all configs), `BurnTest -s 1`
+unchanged, KnownDetections/DirectedHarness/DirectedBurn pass. (c) False positives (acceptance: zero failures and
+zero `conformance` detections; the oracle has never seen replica execution with bypassed writes):
+```
+PB="java -cp $CP accord.test.impl.directed.ParallelBench -jobs 3 -modes directed"
+C="-configs replica-execution-detects-fixed -trials 2 -budget-seconds 600 -loop-seed 71 -conformance true"
+$PB -out $B/BC-red-fp-schedule       $C -director schedule          > $B/BC-red-fp-schedule.out 2>&1
+$PB -out $B/BC-red-fp-keys2-schedule $C -director schedule -keys 2  > $B/BC-red-fp-keys2-schedule.out 2>&1
+$PB -out $B/BC-red-fp-scenario       $C                              > $B/BC-red-fp-scenario.out 2>&1
+$PB -out $B/BC-red-fp-keys2-scenario $C -keys 2                      > $B/BC-red-fp-keys2-scenario.out 2>&1
+```
+(~1.3 CPU-h.) (d) Value, only if (c) is clean: `-configs replica-execution-detects -trials 4 -budget-seconds 600
+-loop-seed 72`, schedule and Scenario, `-keys 2` (~1.3 CPU-h); report attributed detections against
+`replica-execution-detects-fixed`. Without (b), add `ProtocolModifiers.describeExecution()`'s fastWriteExecution to
+the failing runs' reports, to know which site was enabled.
 
 **Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
 As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`
