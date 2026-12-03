@@ -401,7 +401,9 @@ consecutive outputs are correlated.
 
 **Groups** (`FaultBench.Group`; select with `-configs @tuned,@unseen,...`; configs may carry options, e.g. `-keys 2`):
 - `CONTROL`: control, medium-path-quorum-fixed, no-medium-path-fixed, replica-execution-fixed, track-stable-fixed,
-  privileged-multi-key-fixed, control-epochs, privileged-epochs-fixed.
+  privileged-multi-key-fixed, control-epochs, privileged-epochs-fixed, replica-execution-detects-fixed (since 2026-12-03:
+  ReplicaExecution.ALL with dataStoreDetectsFutureReads and writes bypassing the safe store; its fault twin
+  `replica-execution-detects` is ungrouped).
 - `TUNED`: 16 faults that steering, oracles or analysis were designed around (two of them intra-node, out of scope).
 - `UNSEEN`: reaccept-keeps-max-conflicts, recover-coord-vote-wait-rf, recover-skips-unstable-dep,
   recover-await-unstable-dep, ready-to-execute-skips-newest, propagate-defines-at-zero. Only ~3-4 are live in our

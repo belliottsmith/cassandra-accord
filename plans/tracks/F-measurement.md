@@ -1971,6 +1971,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   replica-execution(-fixed) keys 2, and probes on not-accept-precommitted / privileged-multi-key keys 2. At -ops 1-4
   3 chunks per fault (equal failures per CPU-hour; ~48 CPU-h), at 1-2 5 chunks. Queue 60 after 62.
 
+- **18:15, BC Request 19 built (track-BC `197f977e`/`bd9bda5c`, merge `93072fec`; gates pass, BurnTest unchanged):**
+  `replica-execution-detects` (ungrouped) and `-fixed` (in @control, default selection): ReplicaExecution.ALL,
+  dataStoreDetectsFutureReads, fastWriteExecution MAY_BYPASS_SAFESTORE via new ProtocolConfig overrides applied after
+  burn()'s draws. Correction: replica-execution-fixed passes validate because validate never sees per-run values (burn()
+  sets them by reflection), not via a fault flag. Smoke clean; the fault activates, undetected in 60 s. **Queue 63**
+  (after 60): Request 19 false positives (gate) then value. Sighting: UNSEEN names (as in PLAN section 5) on a group line.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
