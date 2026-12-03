@@ -1851,6 +1851,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   the trade-off supports a mixed (meta-randomised) structure; tuning M's shares needs ~38M runs per arm for 1.3x.
   **Queue 59**: M at -ops 1-4 on the six faults (5M each, -failures true), vs M at 1-2, for the workload decision.
 
+- **14:00, stock-take (the user asked):** TUNED 16 under the current best schedule arms (S4bO/TJ; hard 8 x 600s, quick 4
+  x 120s, keys 1): reliable 8 (instability, stable-fast-ignore-promised, privileged-commit-fail-stable,
+  rejected-no-medium-path, discard-preaccept-deps, privileged-coord-wp, privileged-skip-earlier-wait,
+  recover-accept-skip-wait); partial 2 (medium-path-quorum 4-7/8, committed-no-wait 1-4/8); rare 2
+  (fast-quorum-medium-path 0-2/8; recover-await-committed 0-2/8, but 4/4 at 120s with RA2 conformance); not detected by
+  the schedule director in the benchmarks 4: propose-no-mark-unstable (5 detections in 372 trials ever, 1 under TJ),
+  not-accept-precommitted (18 detections ever, all Scenario director at keys 2; the fetch gate closes its route),
+  privileged-multi-key (7 ever, schedule director at keys 2, 6 by conformance), replica-execution (3 ever, liveness,
+  Scenario). **The benchmarks run keys 1 only**, so the keys-2 faults are never measured. UNSEEN (6; 3 reachable per
+  U): 6-9% of 600s trials (group). HELDOUT2 (16): ~0.93 P@600s at 2 trials (group; near ceiling).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
