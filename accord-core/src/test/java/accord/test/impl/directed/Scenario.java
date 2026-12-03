@@ -259,7 +259,7 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
             int op = plan.op;
             Txn.Kind kind = plan.isWrite ? Txn.Kind.Write : Txn.Kind.Read;
             TreeSet<Key> keys = new TreeSet<>();
-            ListUpdate update = plan.isWrite ? new ListUpdate(executor) : null;
+            ListUpdate update = plan.isWrite ? new ListUpdate(executor, plan.blindWrite) : null;
             for (int k : plan.keys)
             {
                 PrefixedIntHashKey.Key key = PrefixedIntHashKey.key(0, k, BurnTestBase.hash(k));
@@ -268,8 +268,10 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
                     update.put(key, ++updateCounters[k]);
             }
             Keys readKeys = plan.isWrite && !plan.readsWrites ? Keys.EMPTY : new Keys(keys);
+            // (a blind write reads nothing at all: Track A R52)
+            Keys internalReadKeys = plan.blindWrite ? Keys.EMPTY : new Keys(keys);
             Function<Node, Txn> txnGenerator = n -> {
-                ListRead read = new ListRead(Function.identity(), false, readKeys, new Keys(keys));
+                ListRead read = new ListRead(Function.identity(), false, readKeys, internalReadKeys);
                 ListQuery query = new ListQuery(client, op, false);
                 return new Txn.InMemory(kind, new Keys(keys), read, query, update);
             };

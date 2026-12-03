@@ -228,6 +228,13 @@ public class ListStore extends Snapshotter<ListStore.Snapshot> implements DataSt
                 .collect(Collectors.toList());
     }
 
+    /** the key's current value (EMPTY if none), without read-access checks: for a blind write's append at apply (Track A R52) */
+    public synchronized Timestamped<int[]> latest(Key key)
+    {
+        Timestamped<int[]> v = data.get(key);
+        return v == null ? EMPTY : v;
+    }
+
     public void write(Key key, Timestamp executeAt, int[] value)
     {
         write(key, new Timestamped<>(executeAt, value, Arrays::toString));

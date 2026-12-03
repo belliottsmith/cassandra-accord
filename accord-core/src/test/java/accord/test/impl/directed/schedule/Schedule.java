@@ -358,7 +358,7 @@ public class Schedule
      */
     public RoundGenes drawnRoundGenes(String key, Levels.RoundKind kind)
     {
-        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        long u = mix(levelsSeed ^ mix(drawKey(key).hashCode()));
         float[] weights = (kind == Levels.RoundKind.PRE_ACCEPT && preAcceptCutWeights != null ? preAcceptCutWeights : cutLevelWeights).clone();
         if (kind != Levels.RoundKind.PRE_ACCEPT) weights[Levels.CUT.index(Levels.Level.FAST)] = 0;
         Levels.Level cut = Levels.CUT.at(pickIndex(weights, unitOf(mix(u + 1))));
@@ -383,7 +383,7 @@ public class Schedule
     public Levels.Level drawnSlow(String key, Levels.RoundKind kind)
     {
         if (slowLevelWeights == null) return Levels.Level.NONE;
-        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        long u = mix(levelsSeed ^ mix(drawKey(key).hashCode()));
         if (!(unitOf(mix(u + 6)) < kindActivity[kind.ordinal()])) return Levels.Level.NONE;
         float[] weights = slowLevelWeights.clone();
         if (kind != Levels.RoundKind.PRE_ACCEPT) weights[Levels.SLOW.index(Levels.Level.FAST_EXCLUDED)] = 0;
@@ -397,7 +397,7 @@ public class Schedule
     public Fate drawnReplyFate(String key)
     {
         if (replyFateWeights == null) return Fate.DELIVER;
-        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        long u = mix(levelsSeed ^ mix(drawKey(key).hashCode()));
         return pickIndex(replyFateWeights, unitOf(mix(u + 11))) == 1 ? Fate.DROP : Fate.DELIVER;
     }
 
@@ -409,7 +409,7 @@ public class Schedule
      */
     public List<Segment> drawnSequence(String key, Levels.RoundKind kind)
     {
-        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        long u = mix(levelsSeed ^ mix(drawKey(key).hashCode()));
         int n = pickIndex(lateLengthWeights, unitOf(mix(u + 15)));
         float[] weights = catchUpWeightsOf(kind).clone();
         weights[0] = 0;
@@ -447,7 +447,7 @@ public class Schedule
     public int drawnTimeout(String key)
     {
         if (timeoutDelayWeights == null) return 0;
-        long u = mix(levelsSeed ^ mix(key.hashCode()));
+        long u = mix(levelsSeed ^ mix(drawKey(key).hashCode()));
         if (pickIndex(timeoutDelayWeights, unitOf(mix(u + 12))) == 0) return 0;
         return 1 + (int) (unitOf(mix(u + 13)) * TIMEOUT_EVENTS);
     }
@@ -742,6 +742,14 @@ public class Schedule
          * high chance and the any-recovery structure a rare one
          */
         public float handoffCrashChance = -1f;
+        /**
+         * the share of planned flows whose rounds all draw their genes with the flow's key (SHARED: one total fate per
+         * recipient across the flow's rounds; Track A R52, the user's decision of 2026-12-03; 0, the default: none); see
+         * {@link Schedule#drawKey}
+         */
+        public float fateSharedShare = 0f;
+        /** the share of planned flows whose decision rounds (COMMIT and APPLY kinds) draw with one flow key (FINAL); the rest FRESH (0, the default) */
+        public float fateFinalShare = 0f;
         /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
         public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
@@ -1286,6 +1294,8 @@ public class Schedule
             copy.crossCrash = crossCrash;
             copy.recCrashSuccessorOnly = recCrashSuccessorOnly;
             copy.handoffCrashChance = handoffCrashChance;
+            copy.fateSharedShare = fateSharedShare;
+            copy.fateFinalShare = fateFinalShare;
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
@@ -1515,6 +1525,44 @@ public class Schedule
     public float anchorOtherCoordChance;
     /** see {@link Options#recSameNodeChance} */
     public float recSameNodeChance;
+    /** see {@link Options#fateSharedShare}, {@link Options#fateFinalShare} (text {@code fateModes}) */
+    public float fateSharedShare, fateFinalShare;
+
+    /** a planned flow's fate structure (see {@link #drawKey}) */
+    public enum FateMode { FRESH, SHARED, FINAL }
+
+    /** @return the fate mode of the planned flow with this label, keyed by the levels seed and the label (FRESH without shares) */
+    public FateMode fateMode(String flowLabel)
+    {
+        if (fateSharedShare <= 0 && fateFinalShare <= 0) return FateMode.FRESH;
+        float shared = fateSharedShare, fin = fateFinalShare, total = shared + fin;
+        if (total > 1) { shared /= total; fin /= total; }
+        double u = unitOf(mix(levelsSeed ^ mix(("fateMode:" + flowLabel).hashCode())));
+        return u < shared ? FateMode.SHARED : u < shared + fin ? FateMode.FINAL : FateMode.FRESH;
+    }
+
+    /**
+     * @return the key a round's keyed genes are drawn with (Track A R52; A-control.md, "Fate structure per coordinator
+     *         flow"): its own under FRESH (and for keys of no planned flow); under SHARED the flow's {@code <flow>/*};
+     *         under FINAL {@code <flow>/final} for the COMMIT and APPLY kinds, its own otherwise
+     */
+    public String drawKey(String key)
+    {
+        if (fateSharedShare <= 0 && fateFinalShare <= 0) return key;
+        int slash = key.lastIndexOf('/'), hash = key.lastIndexOf('#');
+        if (slash <= 0 || hash < slash || key.indexOf(':') >= 0) return key;
+        String flow = key.substring(0, slash);
+        switch (fateMode(flow))
+        {
+            default: return key;
+            case SHARED: return flow + "/*";
+            case FINAL:
+            {
+                Levels.RoundKind kind = Mutations.kindOfKey(key);
+                return kind == Levels.RoundKind.COMMIT || kind == Levels.RoundKind.APPLY ? flow + "/final" : key;
+            }
+        }
+    }
     public @javax.annotation.Nullable float[] otherCoordAnchorWeights;
     public float[] recoveryYHeadWeights = { 0.1f, 0.1f };
     /** (text {@code levelsHeads <cut weights> <catch-up weights>} when not the defaults; "-" for none) */
@@ -1675,6 +1723,8 @@ public class Schedule
             schedule.levelsCatchUpOwn = options.levelsCatchUpOwn;
             schedule.crashReplyWeights = options.crashReplyWeights != null ? options.crashReplyWeights.clone() : null;
             schedule.fateWeights = options.fateWeights.clone();
+            schedule.fateSharedShare = options.fateSharedShare;
+            schedule.fateFinalShare = options.fateFinalShare;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -1795,6 +1845,8 @@ public class Schedule
             schedule.levelsCatchUpOwn = options.levelsCatchUpOwn;
             schedule.crashReplyWeights = options.crashReplyWeights != null ? options.crashReplyWeights.clone() : null;
             schedule.fateWeights = options.fateWeights.clone();
+            schedule.fateSharedShare = options.fateSharedShare;
+            schedule.fateFinalShare = options.fateFinalShare;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2254,6 +2306,7 @@ public class Schedule
             if (faultAnchorWeights != null) sb.append("faultAnchors ").append(floats(faultAnchorWeights)).append('\n');
             if (otherAnchorWeights != null) sb.append("otherAnchors ").append(floats(otherAnchorWeights)).append('\n');
             if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
+            if (fateSharedShare > 0 || fateFinalShare > 0) sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append('\n');
             if (anchorOtherCoordChance > 0) sb.append("otherCoordAnchors ").append(anchorOtherCoordChance).append(' ').append(floats(otherCoordAnchorWeights)).append('\n');
             if (fetchPhaseWeights != null) sb.append("fetchAnchors ").append(floats(fetchPhaseWeights)).append('\n');
             for (java.util.Map.Entry<String, String> e : anchorGenes.entrySet())
@@ -2584,6 +2637,7 @@ public class Schedule
                     case "faultAnchors": schedule.faultAnchorWeights = parseFloats(tokens[1]); break;
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
+                    case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":

@@ -45,6 +45,11 @@ public class ScenarioOptions
      * per CPU-hour); otherwise the count is uniform over the range
      */
     public @Nullable float[] opsWeights;
+    /**
+     * if non-null, the law of a genome's share of blind writes (writes that read none of their keys: Track A R52; text
+     * {@code -blind-writes v|lo/hi|lo/mode/hi}); each write is blind with that share; null: none
+     */
+    public @Nullable float[] blindWrites;
     /** if non-null, the replication factors to pick between (repeats weight the choice) */
     public @Nullable int[] rfs;
     /** the probability per shard that its fast path electorate is shrunk to a random subset of its replicas */
@@ -219,6 +224,15 @@ public class ScenarioOptions
                 String[] range = value.split("-");
                 minOps = Integer.parseInt(range[0]);
                 maxOps = Integer.parseInt(range[range.length - 1]);
+                break;
+            }
+            case "-blind-writes":
+            {
+                String[] split = value.split("/");
+                blindWrites = new float[split.length];
+                for (int i = 0 ; i < split.length ; ++i)
+                    blindWrites[i] = Float.parseFloat(split[i]);
+                if (split.length > 3) throw new IllegalArgumentException("-blind-writes v|lo/hi|lo/mode/hi: " + value);
                 break;
             }
             case "-ops-weights":
@@ -412,6 +426,7 @@ public class ScenarioOptions
         if (keys > 0) sb.append(" -keys ").append(keys);
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
         if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
+        if (blindWrites != null) sb.append(" -blind-writes ").append(slashed(blindWrites));
         if (rfs != null) sb.append(" -rf ").append(Arrays.stream(rfs).mapToObj(Integer::toString).collect(Collectors.joining(",")));
         if (electorateChance > 0) sb.append(" -electorates ").append(electorateChance);
         if (voteChance > 0) sb.append(" -votes ").append(voteChance);
@@ -465,7 +480,7 @@ public class ScenarioOptions
     public String toString()
     {
         return (keys > 0 ? "keys=" + keys : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
-               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
+               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }
 }

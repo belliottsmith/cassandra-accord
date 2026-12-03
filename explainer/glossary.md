@@ -154,14 +154,19 @@ cannot express is **void** (renormalised away or one step down); one not reachab
 ## fate | Fate of the rest
 - kind: gene
 - match: `levels fate`, `levels deferred`
-- params: fateWeights
-- code: RoundEngine#open, RoundEngine#fateOf
+- params: fateWeights, fateSharedShare, fateFinalShare
+- code: RoundEngine#open, RoundEngine#fateOf, Schedule#drawKey
 - design: R §5 step 1
 - see: pending-set, cut
 
 The round's recipients outside its cut get the round's fate: DELIVER joins the pending set (deferred, aged by this
 event); DROP drops now (the sender times out later); FAIL fails now (the sender is told at once).
 **Randomised:** from `fateWeights`, keyed by the round key; per shard with per-shard genes.
+**Fate structure per flow** (Track A R52, off by default): each planned flow draws a mode, keyed by its label:
+FRESH (every round its own genes), SHARED (`fateSharedShare`: all the flow's rounds draw with the flow's key, so each
+recipient keeps one rank, sequence and rest fate across them, e.g. a replica misses a whole recovery) or FINAL
+(`fateFinalShare`: the flow's COMMIT and APPLY rounds share one key, the others FRESH); text `fateModes`. Blind
+writes (scenario option `-blind-writes`: a share of writes read no keys, appended at apply) are a workload option.
 
 ## pending-set | Pending set
 - kind: concept

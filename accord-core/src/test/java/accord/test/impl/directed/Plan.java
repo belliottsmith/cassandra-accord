@@ -288,6 +288,8 @@ public class Plan
     final boolean isWrite;
     /** for writes, whether the client also reads the keys it writes (so that anomalies are visible to the verifier) */
     final boolean readsWrites;
+    /** a write that reads none of its keys (-blind-writes): its values are appended at apply */
+    final boolean blindWrite;
     /** the phase to control, if any (one of PRE_ACCEPT, ACCEPT, COMMIT) */
     final @Nullable Phase phase;
     final Target target;
@@ -355,6 +357,7 @@ public class Plan
         this.keys = genes.keys;
         this.isWrite = genes.isWrite;
         this.readsWrites = genes.readsWrites;
+        this.blindWrite = genes.blind;
         this.phase = genes.phase;
         this.target = genes.target;
         this.shape = genes.shape;
@@ -502,7 +505,7 @@ public class Plan
     @Override
     public String toString()
     {
-        return "op" + op + Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : "W") : "R") + (lags ? " lags" : "") + (votes.isEmpty() ? "" : " votes " + votes) + (gates.isEmpty() ? "" : " gates " + gates)
+        return "op" + op + Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blindWrite ? "BW" : "W") : "R") + (lags ? " lags" : "") + (votes.isEmpty() ? "" : " votes " + votes) + (gates.isEmpty() ? "" : " gates " + gates)
                + (phase == null ? " uncontrolled" : " " + controlling + '/' + target + '/' + shape
                                                       + (stop ? " stop" + (leak > 0 ? " leaking " + leak : "") + ", recover after " + recoverAfter + (recoveryShape == RecoveryShape.NONE ? "" : " (" + recoveryShape + ")") + (otherCoordinator == OtherCoordinator.ANY ? "" : " " + otherCoordinator + " other coordinator")
                                                                 + " by " + recoverers + (recoverers > 1 ? " " + raceTrigger : "") + " coordinator " + coordinatorRole

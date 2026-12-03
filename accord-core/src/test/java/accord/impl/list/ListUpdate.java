@@ -40,10 +40,21 @@ import accord.utils.Timestamped;
 public class ListUpdate extends TreeMap<Key, Integer> implements Update
 {
     private final Function<? super CommandStore, AsyncExecutor> executor;
+    /**
+     * a blind write (Track A R52, the directed harness's -blind-writes; false elsewhere): its transaction reads none of
+     * the keys it writes, so each value is appended to the key's list at apply, at each replica (see {@link ListWrite#blind})
+     */
+    public final boolean blind;
 
     public ListUpdate(Function<? super CommandStore, AsyncExecutor> executor)
     {
+        this(executor, false);
+    }
+
+    public ListUpdate(Function<? super CommandStore, AsyncExecutor> executor, boolean blind)
+    {
         this.executor = executor;
+        this.blind = blind;
     }
 
     @Override
@@ -55,6 +66,13 @@ public class ListUpdate extends TreeMap<Key, Integer> implements Update
     @Override
     public ListWrite apply(Timestamp executeAt, Data read)
     {
+        if (blind)
+        {
+            ListWrite write = new ListWrite(executor, true);
+            for (Map.Entry<Key, Integer> e : entrySet())
+                write.put(e.getKey(), new int[] { e.getValue() });
+            return write;
+        }
         ListWrite write = new ListWrite(executor);
         Map<Key, Timestamped<int[]>> data = (ListData)read;
         for (Map.Entry<Key, Integer> e : entrySet())
@@ -69,7 +87,7 @@ public class ListUpdate extends TreeMap<Key, Integer> implements Update
     @Override
     public Update slice(Ranges ranges)
     {
-        ListUpdate result = new ListUpdate(executor);
+        ListUpdate result = new ListUpdate(executor, blind);
         for (Map.Entry<Key, Integer> e : entrySet())
         {
             if (ranges.contains(e.getKey()))
@@ -81,7 +99,7 @@ public class ListUpdate extends TreeMap<Key, Integer> implements Update
     @Override
     public Update intersecting(Participants<?> participants)
     {
-        ListUpdate result = new ListUpdate(executor);
+        ListUpdate result = new ListUpdate(executor, blind);
         for (Map.Entry<Key, Integer> e : entrySet())
         {
             if (participants.contains(e.getKey().toUnseekable()))
@@ -93,7 +111,7 @@ public class ListUpdate extends TreeMap<Key, Integer> implements Update
     @Override
     public Update merge(Update other)
     {
-        ListUpdate result = new ListUpdate(executor);
+        ListUpdate result = new ListUpdate(executor, blind);
         result.putAll(this);
         result.putAll((ListUpdate) other);
         return result;
