@@ -2011,6 +2011,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   requested-vs-achieved check fixed (>= 50% achieved, >= 30% among inferring, voids <= 30%, targeted rare >= 3x).
   **A fresh: building it** (off by default). Open for the user (still): privileged fast paths in controls.
 
+- **23:50, R55 merged (track-A `5c0f0324`/`b8687baa`, merge `b1daab91`; features `f3a54aa33336e2ba`, others identical;
+  tests pass incl. new RelationsTest; BurnTest unchanged):** the relation gene, three of R's values (LATE_BLIND_DECIDED
+  with spread, LATE_BLIND_ACCEPTED, EARLY_ABOVE_DEP), partner choice, four anchors, REACHED/UNREACHED cut heads, per-key
+  draws, focus and contrast, voids counted (~1.2 requests and ~0.5 voids per run at keys 1, voids mostly in 1-transaction
+  runs; the recovery's anchor reached ~58%). Not yet: the Z values (need a per-recipient hold, also BC's second
+  ingredient), BRIDGE, PRIVILEGED_BLIND. Gate list gains RelationsTest and WritesTest. **Queue 64** (one runner beside
+  62): MR controls on the 9 controls. R resumed: census requested-vs-achieved (A's Request b). A's 2x2 screen (c, ~60
+  CPU-h) after (a) and (b).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
