@@ -1888,6 +1888,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **Interim, queue 59 (M at -ops 1-4 vs 1-2, failures | per CPU-hour; `directedburn/bench/failrates-agg.py F58-failrates
   F59-failrates`):** discard 128 / 44.7 vs 66 / 42.4 (2x per run, equal per CPU-hour); recover-accept-skip-wait (5M) next.
 
+- **16:30, the user's direction** (PLAN section 2, 16:30; new section 7 "Track R: behavioural coverage"): blind writes;
+  a behavioural coverage audit (configuration options, workload, topology); per-coordinator fate structure (SHARED /
+  FINAL / FRESH, meta-randomised); steering towards oracle-defined relationships between conflicting transactions,
+  different per key. **A resumed**: blind writes and the fate structure as options, semantics first, then screen
+  Requests; into generation 6 if they do not lose. **R resumed** (new branch track-R3 from directed-burntest + its R-tail
+  notes): `R-coverage.md`, the audit and the relationship catalogue, proposals only.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
