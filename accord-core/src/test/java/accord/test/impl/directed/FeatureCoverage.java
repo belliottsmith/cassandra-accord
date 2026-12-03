@@ -59,6 +59,13 @@ public class FeatureCoverage
     static final String SCHEDULE = " -director schedule";
     static final String SCHEDULE_NARROW = Fingerprint.NARROW + SCHEDULE;
     static final String SCHEDULE_NARROW_2_KEYS = Fingerprint.NARROW_2_KEYS + SCHEDULE;
+    /**
+     * the features corpora's base (Track A generation 6): the legacy generation 5, whose defaults the corpora's claims
+     * were chosen against and which stays live (its reproducers replay) until the generation-6 retirements; the
+     * prefixes of the existing lines (the schedule director at its defaults) claim generation 6's
+     */
+    static final String SCHEDULE_LEGACY = SCHEDULE + " -schedule-defaults " + accord.test.impl.directed.schedule.Schedule.LEGACY_GENERATION;
+    static final String SCHEDULE_NARROW_LEGACY = Fingerprint.NARROW + SCHEDULE_LEGACY, SCHEDULE_NARROW_2_KEYS_LEGACY = Fingerprint.NARROW_2_KEYS + SCHEDULE_LEGACY;
 
     /** a corpus of runs and the features it claims */
     static final class Item
@@ -148,7 +155,7 @@ public class FeatureCoverage
     /** a corpus of the features lines: a guided search over schedules at 1 key with {@code extra} options */
     static Item featureSearch(String id, String extra, int runs, String... claims)
     {
-        return new Item(id, null, "instability", SCHEDULE_NARROW + extra, id.hashCode(), runs, claims).search();
+        return new Item(id, null, "instability", SCHEDULE_NARROW_LEGACY + extra, id.hashCode(), runs, claims).search();
     }
 
     /** a prefix of the existing line {@code competing:<config>} (the Scenario director with competing recoveries) */
@@ -160,29 +167,32 @@ public class FeatureCoverage
     /** a corpus of the features lines: the schedule director at 1 key with {@code extra} options */
     static Item feature(String id, String extra, int runs, String... claims)
     {
-        return new Item(id, null, "control", SCHEDULE_NARROW + extra, id.hashCode(), runs, claims);
+        return new Item(id, null, "control", SCHEDULE_NARROW_LEGACY + extra, id.hashCode(), runs, claims);
     }
 
     /** a corpus of the features lines: the schedule director at 2 keys with {@code extra} options */
     static Item feature2(String id, String extra, int runs, String... claims)
     {
-        return new Item(id, null, "control", SCHEDULE_NARROW_2_KEYS + extra, id.hashCode(), runs, claims);
+        return new Item(id, null, "control", SCHEDULE_NARROW_2_KEYS_LEGACY + extra, id.hashCode(), runs, claims);
     }
 
     static final List<Item> ITEMS = List.of(
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
-                 "coordinatorCrashChance", "secondRecoveryChance", "competingRecoveryChance", "firstRecoveryCrashChance", "waitingChance",
-                 "fateWeights", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "waiter=SHORT", "idle=TAIL", "placeAwayFromCoords=false", "faultChance", "maxFaults", "healChance", "targetWeights",
+                 "S.scheduleGeneration", "late=SEQUENCE", "placeCoord=LOW", "crashModel=RUN", "idle=JUMP", "seqFate=TOTAL", "seqClock=TAIL",
+                 "placeAwayFromCoords=true", "seqHeadRank=true", "neitherQuorum=true", "neitherHeadChances", "restSupersededDrop",
+                 "seqOlderFirst", "gapShares", "timeoutDelayWeights",
+                 "secondRecoveryChance", "competingRecoveryChance", "waitingChance",
+                 "fateWeights", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "faultChance", "maxFaults", "healChance", "targetWeights",
                  "localTimeoutChance", "crossRecoveryChance",
                  "cutLevelWeights", "preAcceptCutWeights",
-                 "preAcceptCutProfileWeights", "levelsCatchUpOwn=false", "crashReplyWeights", "modeWeights", "kindActivity",
-                 "catchUpPreAccept", "catchUpAccept", "catchUpCommit", "catchUpAux", "placeBeforeChance", "insideLevelWeights",
+                 "preAcceptCutProfileWeights", "crashReplyWeights", "kindActivity",
+                 "catchUpPreAccept", "catchUpAccept", "catchUpCommit", "catchUpAux", "placeBeforeChance",
                  "suspectChance", "recoveryAnchorWeights", "coordinatorAnchorWeights", "coordinatorAnchorProfileWeights",
-                 "anchorOtherChance", "cutHeadWeights", "supersededWeights", "suspectDeliverChance",
-                 "replyImmediateChance", "replyLevelWeights", "replyCatchUpWeights", "sources=IMPLEMENTATION",
+                 "anchorOtherChance", "cutHeadWeights", "suspectDeliverChance",
+                 "replyImmediateChance", "replyLevelWeights", "sources=IMPLEMENTATION",
                  "unplannedChance", "placeWeights", "entryWeights",
-                 "fetchChances", "fetchPhaseWeights", "faultAnchorWeights", "otherAnchorWeights", "faultLateChance", "tailActionChance",
+                 "fetchChances", "fetchPhaseWeights", "faultAnchorWeights", "faultLateChance", "tailActionChance",
                  "crashNodeChance", "coordinatorRoleWeights",
                  "voteChance", "voteCountWeights", "voteRoleWeights", "voteMaxRejectChance", "electorateChance",
                  "electorateGenes", "S.keys", "S.minOps", "S.maxOps", "S.rfs", "S.electorateChance", "S.voteChance",
@@ -191,8 +201,14 @@ public class FeatureCoverage
                  "suspectWeights", "coordinatorAnchorProfileChance", "faultRecoveryWeights", "recoveryYHeadWeights",
                  "voteRejectDrawChance", "S.gateChance"),
         scheduleKeys2("schedule-keys2-defaults", 100, "anchorAllChance", "invalidateHomeWeight", "perShardChance"),
-        scheduleGuided("schedule-guided", false, 150, "crashEndsCoordination=true"),
+        scheduleGuided("schedule-guided", false, 150),
         scheduleGuided("schedule-guided-arrivals", true, 150, "S.arrivalFeatures=true"),
+        // the legacy generation 5's defaults (live until generation 6's retirements: its reproducers replay)
+        feature("schedule-defaults-5", "", 40,
+                 "coordinatorCrashChance", "firstRecoveryCrashChance", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "waiter=SHORT", "idle=TAIL", "placeAwayFromCoords=false", "levelsCatchUpOwn=false", "modeWeights", "insideLevelWeights", "supersededWeights", "replyCatchUpWeights", "otherAnchorWeights"),
+        // (the generation-5 schedule-guided line's corpus: its seed, not a prefix of a line)
+        new Item("schedule-guided-5", null, "instability", SCHEDULE_NARROW_LEGACY, Fingerprint.SCHEDULE_GUIDED_SEED, 150, "crashEndsCoordination=true").search(),
+        feature("keys-range", " -keys 1-2 -keys-weights 1/3", 40, "S.minKeys", "S.keysWeights"),
 
         // the schedule director's off-by-default features under levels (the features line)
         feature("pair-timestamps", " -schedule-params pairTimestampChance=0.5", 100, "pairTimestampChance", "pairTimestampWeights"),

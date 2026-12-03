@@ -333,7 +333,8 @@ public class Genome
         genome.lineage = Long.toString(seed);
         genome.baseSeed = mixSeed(random.nextLong());
         genome.directorSeed = mixSeed(random.nextLong());
-        genome.keyCount = options.keys > 0 ? options.keys : 2 + random.nextInt(4);
+        // (a range of key counts is drawn from a stream of its own, so that the genome's other draws are as at a fixed count)
+        genome.keyCount = options.keys > 0 ? options.drawKeys(new DefaultRandom(mixSeed(seed ^ 0x4E15C0DEL))) : 2 + random.nextInt(4);
         int operations = options.drawOperations(random);
 
         float stopChance = 0.2f + random.nextFloat() * 0.4f;

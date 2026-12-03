@@ -607,7 +607,8 @@ public class DirectedBurn
     {
         RandomSource random = new DefaultRandom(seed);
         for (String args : new String[] { "-director schedule", "-keys 2 -director schedule",
-                                          "-director schedule -schedule-progress-log 1 -schedule-meta 1" })
+                                          "-director schedule -schedule-progress-log 1 -schedule-meta 1",
+                                          "-keys 1-2 -keys-weights 1/2 -director schedule -schedule-defaults 5" })
         {
             Genome genome = Genome.random(random.nextLong(), ScenarioOptions.fromArgs(args));
             String line = genome.options.toArgs() + " -genome " + genome.lineage;

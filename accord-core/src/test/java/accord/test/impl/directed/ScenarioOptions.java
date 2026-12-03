@@ -34,9 +34,41 @@ public class ScenarioOptions
      * values (R-simplify.md P7); the schedule options below mirror them as the command line's surface
      */
     static final accord.test.impl.directed.schedule.Schedule.Options SCHEDULE_DEFAULTS = new accord.test.impl.directed.schedule.Schedule.Options();
+    static
+    {
+        // (the command-line mirrors below are compared with SCHEDULE_DEFAULTS, the legacy generation's; a generation
+        //  that changed one of them would print and parse it wrongly)
+        accord.test.impl.directed.schedule.Schedule.Options g = accord.test.impl.directed.schedule.Schedule.Options.defaults(accord.test.impl.directed.schedule.Schedule.GENERATION), d = SCHEDULE_DEFAULTS;
+        if (g.faultChance != d.faultChance || g.localTimeoutChance != d.localTimeoutChance || g.metaChance != d.metaChance
+            || g.crossRecoveryChance != d.crossRecoveryChance || g.crashEndsCoordination != d.crashEndsCoordination
+            || g.unplannedChance != d.unplannedChance || g.progressLogChance != d.progressLogChance
+            || !Arrays.equals(g.placeWeights, d.placeWeights) || !Arrays.equals(g.entryWeights, d.entryWeights)
+            || g.invalidateHomeWeight != d.invalidateHomeWeight || !Arrays.equals(g.fetchChances, d.fetchChances)
+            || g.crashNodeChance != d.crashNodeChance || g.perShardChance != d.perShardChance || g.sources != d.sources
+            || g.voteChance != d.voteChance || g.electorateChance != d.electorateChance)
+            throw new AssertionError("generation " + accord.test.impl.directed.schedule.Schedule.GENERATION + " changes a schedule option mirrored on the command line");
+    }
 
-    /** if positive, the number of keys; otherwise random */
+    /**
+     * if positive, the number of keys (with {@link #minKeys} positive and below it, the range's top: a genome's count is
+     * drawn over minKeys..keys, uniformly or by {@link #keysWeights}, from a stream of its own; Track A generation 6:
+     * 2-key workloads in the benchmarks' mix); otherwise random
+     */
     public int keys = -1;
+    /** if positive and below {@link #keys}, the bottom of the range of the number of keys ({@code -keys 1-2}); otherwise unused */
+    public int minKeys = -1;
+    /** if non-null (with a range of keys), the relative weights of the key counts minKeys..keys ({@code -keys-weights w/w/...}) */
+    public @Nullable float[] keysWeights;
+
+    /**
+     * the benchmarks' workload (Track A generation 6), each part one line to switch: the transaction count (queue 59's
+     * verdict: {@code -ops 1-2} or {@code -ops 1-4}), the key count (2-key workloads in the mix: half the genomes), blind
+     * writes (empty while out; once queue 62 reads: {@code -blind-writes 0/0.2/0.5}, MB's)
+     */
+    public static final String BENCH_OPS = "-ops 1-2", BENCH_KEYS = "-keys 1-2", BENCH_BLIND_WRITES = "";
+    /** the benchmarks' shared options (ParallelBench, RarePanel, RelationCensus): the workload, then the topology */
+    public static final String BENCH_OPTIONS = (BENCH_KEYS + ' ' + BENCH_OPS + ' ' + BENCH_BLIND_WRITES).trim().replaceAll(" +", " ")
+                                               + " -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3";
     /** if positive, the range of the number of transactions; otherwise random */
     public int minOps = -1, maxOps = -1;
     /**
@@ -182,6 +214,12 @@ public class ScenarioOptions
      * printed when given
      */
     public String scheduleParams;
+    /**
+     * the schedule director's generation of defaults ({@code -schedule-defaults}, always printed for the schedule
+     * director): {@link accord.test.impl.directed.schedule.Schedule#GENERATION}, or the legacy generation 5 (its
+     * reproducers replay)
+     */
+    public int scheduleGeneration = accord.test.impl.directed.schedule.Schedule.GENERATION;
     /*
      * Track R's review round (plans/tracks/A-control.md, "R-review round"): each defaults to the behaviour judged
      * closer to the protocol or more consistent
@@ -218,7 +256,23 @@ public class ScenarioOptions
         switch (option)
         {
             default: return false;
-            case "-keys": keys = Integer.parseInt(value); break;
+            case "-keys":
+            {
+                String[] range = value.split("-");
+                keys = Integer.parseInt(range[range.length - 1]);
+                minKeys = range.length > 1 ? Integer.parseInt(range[0]) : -1;
+                if (minKeys > keys || (range.length > 1 && minKeys <= 0)) throw new IllegalArgumentException("-keys n|min-max: " + value);
+                if (minKeys == keys) minKeys = -1;
+                break;
+            }
+            case "-keys-weights":
+            {
+                String[] split = value.split("/");
+                keysWeights = new float[split.length];
+                for (int i = 0 ; i < split.length ; ++i)
+                    keysWeights[i] = Float.parseFloat(split[i]);
+                break;
+            }
             case "-ops":
             {
                 String[] range = value.split("-");
@@ -292,9 +346,13 @@ public class ScenarioOptions
             case "-schedule-crash-ends-coordination": scheduleCrashEndsCoordination = Boolean.parseBoolean(value); break;
             case "-schedule-params": scheduleParams = value; scheduleOptions(); break;
             case "-schedule-defaults":
-                if (Integer.parseInt(value) != accord.test.impl.directed.schedule.Schedule.GENERATION)
+            {
+                int generation = Integer.parseInt(value);
+                if (generation != accord.test.impl.directed.schedule.Schedule.GENERATION && generation != accord.test.impl.directed.schedule.Schedule.LEGACY_GENERATION)
                     throw new IllegalArgumentException(option + " " + value + ": " + accord.test.impl.directed.schedule.Schedule.RETIRED);
+                scheduleGeneration = generation;
                 break;
+            }
             case "-schedule-crash-node": scheduleCrashNodeChance = Float.parseFloat(value); break;
             case "-schedule-per-shard": schedulePerShardChance = Float.parseFloat(value); break;
             case "-schedule-sources": scheduleSources = accord.test.impl.directed.schedule.Schedule.SourceChoice.valueOf(value.toUpperCase()); break;
@@ -318,7 +376,7 @@ public class ScenarioOptions
 
     public accord.test.impl.directed.schedule.Schedule.Options scheduleOptions()
     {
-        accord.test.impl.directed.schedule.Schedule.Options scheduleOptions = new accord.test.impl.directed.schedule.Schedule.Options();
+        accord.test.impl.directed.schedule.Schedule.Options scheduleOptions = accord.test.impl.directed.schedule.Schedule.Options.defaults(scheduleGeneration);
         scheduleOptions.faultChance = scheduleFaultChance;
         scheduleOptions.localTimeoutChance = scheduleLocalTimeoutChance;
         scheduleOptions.metaChance = scheduleMetaChance;
@@ -361,6 +419,27 @@ public class ScenarioOptions
         for (int i = 0 ; i < values.length ; ++i)
             sb.append(i == 0 ? "" : "/").append(values[i]);
         return sb.toString();
+    }
+
+    /**
+     * the number of keys of a fresh genome: {@link #keys} if fixed; over a range, drawn from {@code random} (uniform
+     * unless {@link #keysWeights})
+     */
+    int drawKeys(accord.utils.RandomSource random)
+    {
+        if (minKeys <= 0 || minKeys >= keys) return keys;
+        if (keysWeights == null) return minKeys + random.nextInt(1 + keys - minKeys);
+        if (keysWeights.length != 1 + keys - minKeys)
+            throw new IllegalArgumentException("-keys-weights needs " + (1 + keys - minKeys) + " weights for -keys " + minKeys + '-' + keys);
+        double total = 0;
+        for (float w : keysWeights) total += w;
+        double u = random.nextDouble() * total;
+        for (int i = 0 ; i < keysWeights.length ; ++i)
+        {
+            u -= keysWeights[i];
+            if (u < 0) return minKeys + i;
+        }
+        return keys;
     }
 
     /** the number of transactions of a fresh genome, drawn from {@code random} (uniform over the range unless {@link #opsWeights}) */
@@ -423,7 +502,8 @@ public class ScenarioOptions
     public String toArgs()
     {
         StringBuilder sb = new StringBuilder();
-        if (keys > 0) sb.append(" -keys ").append(keys);
+        if (keys > 0) sb.append(" -keys ").append(minKeys > 0 ? minKeys + "-" : "").append(keys);
+        if (keysWeights != null) sb.append(" -keys-weights ").append(slashed(keysWeights));
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
         if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
         if (blindWrites != null) sb.append(" -blind-writes ").append(slashed(blindWrites));
@@ -450,7 +530,7 @@ public class ScenarioOptions
         if (hardOracles) sb.append(" -hard-oracles true");
         // (the schedule director's: its generation, then only what differs from its defaults, R-simplify.md P7)
         boolean schedule = director == DirectorKind.SCHEDULE;
-        if (schedule) sb.append(" -schedule-defaults ").append(accord.test.impl.directed.schedule.Schedule.GENERATION);
+        if (schedule) sb.append(" -schedule-defaults ").append(scheduleGeneration);
         if (schedule && scheduleFaultChance != SCHEDULE_DEFAULTS.faultChance) sb.append(" -schedule-faults ").append(scheduleFaultChance);
         if (schedule && scheduleLocalTimeoutChance != SCHEDULE_DEFAULTS.localTimeoutChance) sb.append(" -schedule-local-timeouts ").append(scheduleLocalTimeoutChance);
         if (scheduleMetaChance != SCHEDULE_DEFAULTS.metaChance) sb.append(" -schedule-meta ").append(scheduleMetaChance);
@@ -479,7 +559,7 @@ public class ScenarioOptions
     @Override
     public String toString()
     {
-        return (keys > 0 ? "keys=" + keys : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
+        return (keys > 0 ? "keys=" + (minKeys > 0 ? minKeys + "-" : "") + keys + (keysWeights != null ? ",keysWeights=" + slashed(keysWeights) : "") : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
                + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }

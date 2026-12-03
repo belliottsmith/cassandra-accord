@@ -52,8 +52,8 @@ import accord.topology.Shard;
  * narrow, a later recovery's Accept(b1) of T_E, and a quorum of its replies unwitnessed by T_L.
  * <p>
  * Usage: {@code RarePanel [-configs @control|name,name...] [-runs N | -seconds S] [-seed s] [-arms "name=params|name=params"]
- * [-details file] [shared options]}; shared options default to Request 14's ({@code -keys 1 -ops 1-2 -rf 5,5,5,7
- * -electorates 0.7 -votes 0.5 -gates 0.3}); {@code -conformance true} and {@code -director schedule} are always set.
+ * [-details file] [shared options]}; shared options default to the benchmarks'
+ * ({@link ScenarioOptions#BENCH_OPTIONS}); {@code -conformance true} and {@code -director schedule} are always set.
  * {@code -seconds} bounds each arm's run CPU time (the arms stop together, at the first to reach it).
  * <p>
  * An arm may override shared options after a {@code ;} ({@code name=params;-rf 9 -electorates 0.5}: Track A R48,
@@ -139,11 +139,13 @@ public final class RarePanel
         String configs = "@control", details = null, runLogFile = null;
         long runs = Long.MAX_VALUE, seed = 0x2A7E0000L;
         double seconds = Double.POSITIVE_INFINITY;
-        String armsText = "g5=";
+        String armsText = "g6=";
         StringBuilder shared = new StringBuilder();
         Map<String, String> sharedArgs = new LinkedHashMap<>();
-        sharedArgs.put("-keys", "1"); sharedArgs.put("-ops", "1-2"); sharedArgs.put("-rf", "5,5,5,7");
-        sharedArgs.put("-electorates", "0.7"); sharedArgs.put("-votes", "0.5"); sharedArgs.put("-gates", "0.3");
+        {
+            String[] bench = ScenarioOptions.BENCH_OPTIONS.split(" ");
+            for (int b = 0 ; b + 1 < bench.length ; b += 2) sharedArgs.put(bench[b], bench[b + 1]);
+        }
         for (int i = 0 ; i < args.length ; i += 2)
         {
             switch (args[i])

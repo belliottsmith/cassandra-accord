@@ -104,7 +104,33 @@ public class Schedule
     /** the message of every option, text line and token retired in the re-baselining (generation 5, A-control.md) */
     public static final String RETIRED = "retired in Track A's re-baselining (generation 5); replay at directed-burntest 321472c9, the last commit before it";
     /** the schedule generation (R-simplify.md P7): reproducers print it ({@code -schedule-defaults}), texts begin with it ({@code generation}) */
-    public static final int GENERATION = 5;
+    public static final int GENERATION = 6;
+    /**
+     * the generations whose defaults are kept (reproducers {@code -schedule-defaults <g>} replay at them; texts of either
+     * parse alike: a text is self-describing against the {@link Schedule} fields' initial values, which are generation
+     * 5's, so the text format did not change with generation 6)
+     */
+    public static final int LEGACY_GENERATION = 5;
+
+    /**
+     * generation 6's per-flow fate modes as laws (Track A R52): "" while out; flip in by this one line once the
+     * failing-run rates (queue 62) read: {@code "+fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5"} (MF's)
+     */
+    static final String GEN6_FATE_MODE_LAWS = "";
+    /** generation 6's per-run laws: M's crash laws and structure (Track A R51) and recSameNodeChance (~0.1), then the fate modes */
+    static final String GEN6_LAWS = "coordinatorCrashChance:0.2/0.55/0.9+firstRecoveryCrashChance:0/0.015/0.27+handoffCrashChance:0.5/0.75/1"
+                                    + "+recCrashSuccessorOnly:0.5+crossCrash:0.5+recSameNodeChance:0/0.1/0.2" + GEN6_FATE_MODE_LAWS;
+    /**
+     * generation 6's defaults as parameters over generation 5's (the field initialisers of {@link Options}): TJ (late
+     * SEQUENCE with TOTAL fates, idle JUMP, the tail after the schedule; placement LOW with S4bO's options, kept as
+     * screened: restSupersededDrop 0.6, seqOlderFirst 0.75, seqClock TAIL), RUN crashes with M's laws, G6 in every run
+     * (gapShares' G6 share 1 with timeoutDelayWeights 0/1, R45), electorateExcessWeights 1/1/2 (R48). It must not set
+     * the fields that {@code ScenarioOptions} mirrors as command-line options (checked by {@link Options#defaults})
+     */
+    public static final String GEN6 = "late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,"
+                                      + "neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25,seqOlderFirst=0.75,"
+                                      + "seqClock=TAIL,seqFate=TOTAL,idle=JUMP,crashModel=RUN,gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1,"
+                                      + "electorateExcessWeights=1/1/2,laws=" + GEN6_LAWS;
 
     /** whether replies are delivered as produced, or by reply levels (R-interleaving.md 4.1) */
     public enum Replies { IMMEDIATE, LEVELLED }
@@ -1215,6 +1241,17 @@ public class Schedule
          * {@code /} (the {@code -schedule-params} option), or by name for the vectors of {@link #VECTOR_VOCABULARY}.
          * Any public field of a primitive or float array type may be set.
          */
+        /**
+         * @return the defaults of {@code generation} ({@link #GENERATION} or {@link #LEGACY_GENERATION}; any other is
+         *         rejected as retired)
+         */
+        public static Options defaults(int generation)
+        {
+            if (generation == LEGACY_GENERATION) return new Options();
+            if (generation != GENERATION) throw new IllegalArgumentException("generation " + generation + ": " + RETIRED);
+            return new Options().set(GEN6);
+        }
+
         public Options set(String params)
         {
             for (String entry : params.split(","))
@@ -2411,7 +2448,7 @@ public class Schedule
                 {
                     default: throw new IllegalArgumentException("unknown line");
                     case "generation":
-                        if (generation || Integer.parseInt(tokens[1]) != GENERATION)
+                        if (generation || (Integer.parseInt(tokens[1]) != GENERATION && Integer.parseInt(tokens[1]) != LEGACY_GENERATION))
                             throw new IllegalArgumentException("generation " + tokens[1] + ": " + RETIRED);
                         generation = true;
                         break;

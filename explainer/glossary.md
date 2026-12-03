@@ -24,6 +24,12 @@ One deterministic simulation of a small cluster (3-9 nodes, a few shards, 1-3 tr
 replays it exactly. The clock is frozen except for timed work, so everything that happens is a director decision.
 **Randomised:** replication factor, nodes and shards from the base seed; with `config schedule` (the default) the
 schedule also draws the coordinators' roles and the electorates (proposal 8).
+**Generations:** the schedule director's defaults are a generation (`-schedule-defaults <g>`, printed in every
+reproducer). Generation 6 (the default; `Schedule.GEN6` over generation 5's field values) is late SEQUENCE with TOTAL
+fates and the tail only after the schedule (`idle=JUMP`), placement LOW with S4bO's options, RUN crashes with per-run
+laws (crash chances, the handoff/race structure, `recSameNodeChance`), G6 in every run and electorate excess 1/1/2;
+generation 5 (the legacy) replays its reproducers. The benchmarks' workload (`ScenarioOptions.BENCH_OPTIONS`) mixes
+1- and 2-key genomes (`-keys 1-2`).
 
 ## decision | Decision (a step of the viewer)
 - kind: concept
@@ -344,7 +350,7 @@ the round key.
 
 ## anchors | Anchors (starts relative to levels)
 - kind: gene
-- match: `levels anchor`, `levels anchor recovery`, `levels anchor fallback`
+- match: `levels anchor`, `levels anchor recovery`, `levels anchor fallback`, `rec same node as previous`
 - params: recoveryAnchorWeights, coordinatorAnchorWeights, anchorAllChance, anchorUnrelatedChance, anchorOtherChance, faultAnchorWeights, otherAnchorWeights, anchorOtherCoordChance, otherCoordAnchorWeights, recSameNodeChance
 - code: RoundEngine#anchorOf, RoundEngine#recoveryReady
 - design: R §4.4, §15, §16
@@ -356,7 +362,7 @@ when it can never be, else at quiescence), counted with why.
 A recovery's anchor may be on another transaction's recovery rounds (`anchorOtherChance`) or, at
 `anchorOtherCoordChance` (off by default), on another transaction Y's coordinator rounds (Y sharing a key with X; Y/PA
 sent, delivered ONE or QUORUM, replies QUORUM, Y/AC delivered ONE by `otherCoordAnchorWeights`): X's recovery while Y
-is mid-flight; void (the own draw) without such a Y. At `recSameNodeChance` (off by default) a transaction's later
+is mid-flight; void (the own draw) without such a Y. At `recSameNodeChance` (off in generation 5; generation 6 draws it per run, 0/0.1/0.2) a transaction's later
 planned recovery (index 2 on) starts at the previous recovery's node once that one has started there (as a progress
 log retries at its node; counted `rec same node as previous`, `... void`), else as placed.
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
