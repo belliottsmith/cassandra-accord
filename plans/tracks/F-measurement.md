@@ -1943,6 +1943,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   per replica across the recovery. BC now: whether ListStore satisfies dataStoreDetectsFutureReads (replica-execution's
   second site). Sighting: an empty block where a switch line was removed in Commands.commit (Decisions 19).
 
+- **17:45, A R53: generation 6 prepared on `track-A-gen6`** (`32d6ae53`, notes `35f778d0`; gates pass there: schedule
+  `7c5aa48f07b4fcbc`, features `1e4c14267184f18f`, Scenario/known-schedule unchanged, BurnTest unchanged): GEN6 = TJ + RUN
+  crashes with M's laws + G6 in every run + electorates 1/1/2; `-schedule-defaults 5` legacy; one-line switches for fate
+  modes, ops, keys mix (`-keys 1-2` per-genome draw; GuidedSearch crosses only equal key counts), blind writes;
+  `BENCH_OPTIONS` the one workload line. Fate modes in -> schedule `14820f487828c29d` and three FeatureCoverage claims +
+  OperatorEffect's ELECTORATE need re-picks. Caveat: G6-always and electorates 1/1/2 were not in the measured M arm (the
+  post-rebaselining checks cover them). A materialisation fix (`cbd9d846`: per-shard flag of a single-shard round, which
+  broke replay under neitherHeadChances+neitherQuorum; drawn runs unaffected) cherry-picked (`c77e3897`; gates pass).
+  A resumed: SPLIT fate mode (BC's pattern) as an option + MFS arm for queue 62; the ELECTORATE question.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
