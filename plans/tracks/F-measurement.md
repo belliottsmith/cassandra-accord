@@ -1978,6 +1978,20 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   sets them by reflection), not via a fault flag. Smoke clean; the fault activates, undetected in 60 s. **Queue 63**
   (after 60): Request 19 false positives (gate) then value. Sighting: UNSEEN names (as in PLAN section 5) on a group line.
 
+- **19:34, queue 59 done (M at -ops 1-4 vs 1-2, matched seeds, 5M each; failures | per CPU-hour):**
+  | fault | M 1-2 | M 1-4 |
+  |---|---|---|
+  | discard-preaccept-deps | 66 / 42.4 | 128 / 44.7 |
+  | recover-accept-skip-wait | 14 / 9.0 | 26 / 8.7 |
+  | privileged-skip-earlier-wait | 17 / 10.4 | 30 / 9.9 |
+  | privileged-coord-wp | 19 / 11.5 | 35 / 11.5 |
+  | medium-path-quorum | 9 / 5.8 | 27 / 9.4 |
+  | committed-no-wait | 3 / 2.0 | 9 / 3.2 |
+  Per run ~2x; **per CPU-hour equal** (pooled 14.5 vs 13.5 per CPU-h; runs cost ~1.8x); medium-path-quorum 1.6x per
+  CPU-h (p ~0.15) and committed-no-wait 1.6x (n.s.). **Verdict: `-ops 1-4`** (the user's interim choice): no loss per CPU
+  on the known faults, and it admits 3-4 transaction runs, which R's relationships need (intervening transactions, B9;
+  relationship classes 40-100x rarer at 1-2). Written to `bench/F62-workload.txt` ("-ops 1-4 3": 3 chunks per fault).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
