@@ -5,7 +5,7 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 ## Status
 
 - **2026-12-04 (the coordinator's task: the relation gene, the user's direction 3; checkpoint R55).** `track-A`
-  fast-forwarded to `directed-burntest` (2fea360f). Semantics first (Design, "The relation gene", `a1` notes commit),
+  fast-forwarded to `directed-burntest` (2fea360f). Semantics first (Design, "The relation gene", `6ed2ea1d`),
   then **built `5c0f0324` (off by default)**. Bench `bench/A-r55/` (`mr.params`, `sanity.sh` -> `AR-*.txt`,
   `inv-MR-k1.txt`, `inv1.txt`; requests `request-mr-controls.sh`, `request-screen.sh`).
   - **What is built:** class `Relations` (+ `RelationsTest`), hooks in `RoundEngine` (`resolvedAnchor`, `open`,
