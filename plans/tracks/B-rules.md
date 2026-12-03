@@ -1297,7 +1297,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Requests 17 and 18 (NP5_DEPS_PLUS; at the commit named in the Status, from a clean worktree; ~11 + ~6 CPU-hours).**
+**Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
 As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`
 detections, any NP5 reproducer kept): the four `BC-fp7` lines as `BC-fp8-*` with `-loop-seed 61` (`@control`, 2 x
 600s, schedule and Scenario, each also `-keys 2`, `-conformance true`). Request 18 (value): the three `BC-measure6`
