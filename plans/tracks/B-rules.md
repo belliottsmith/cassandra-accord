@@ -4,6 +4,24 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-04: the coordinator's task (the not-accept-precommitted search over the recovery-round seeds
+  on the near-miss genome `0x5EED1BC9`) done** (Results, "(c), round search"; `bench/BC-napsearch`; ~1.1 CPU-hours,
+  one core). New `FaultFunnels -search-schedule` (Decisions 19; measurement only; Fingerprints identical: Scenario
+  `3b97ed3b913d544d`, schedule `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`, features `d40cca4b04d9eb60`;
+  KnownDetections, DirectedHarness, DirectedBurn x2 pass). **Verdict: not reached; 0 of 1.06M variants reach step 5.**
+  The promise half is reachable by round genes alone: a shard-A replica that learns T only from the recovery's Apply
+  (the only promise-free source: BeginRecovery, Accept and Commit/Stable raise the promise to their ballot) and X = 7
+  PreCommitted with promise ZERO by fetching from it, in ~110k variants. But no variant both sends a NotAccept and
+  reaches the recovery's Apply: on this genome the only NotAccept is the original coordinator's ballot-0 proposal,
+  sent late only in the liveness tail (which runs only while the outcome is unknown, i.e. before any Apply) or early
+  (G6 timeout) before the recovery, which then invalidates. Settling needs a genome whose stale NotAccept comes from
+  an invalidation at b1 < b2 (Scenario's route). **For Track A:** the route needs per recipient **two fates in the
+  deciding recovery: one shared by its ballot rounds (BR, Accept, Commit/Stable), one for its Apply** (S = lost,
+  delivered; X = lost, lost; quorum = delivered, any), plus a per-recipient hold of the earlier NotAccept across the
+  recovery's rounds; SHARED cannot express S, FINAL expresses it only at ~p_lost^3 per replica (table in Results).
+  Requests 17/18 are queued (queue 60). **Next:** read Requests 17/18; optionally a round search seeded at a genome
+  with an invalidation-ballot NotAccept, if Track A's modes produce one.
+
 - **Checkpoint 2026-12-03 (16:00): the coordinator's 14:10 task (achievability funnels for the four TUNED faults
   the schedule director never detects) done** (Results, "Achievability funnels"; `bench/BC-funnels`; ~1.3 CPU-h,
   one core). New tools `FaultTrace` and `FaultFunnels` (measurement only). **Verdicts:**
@@ -352,6 +370,18 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    my filter (`grep -v 'h2_'`, case-sensitive in that command) let through the condition line of an `H2_02`
    switch (a ballot comparison on non-NotAccept Accepts). Nothing in this task uses it; HELDOUT2 results of later
    oracle work that touches Accept ballots should be read with that in mind.
+19. **Round search (2026-12-04).** `FaultFunnels -search-schedule F [-search-keys R] [-search-targets T]
+   [-search-salts S] [-search-steps N] [-search-seed s] [-search-restart K] [-search-out D] [-search-list true]`:
+   hill-climbing with neutral drift over the genes of one schedule's rounds on one genome (each step 1-2 changes:
+   a field stepped as `LEVELS_ROUND` does, `Mutations.mutateRound`, or 1 in 3 a fresh draw from the schedule's
+   distribution, `Mutations.redrawRound`; or a salt redrawn), scored by the probe (`Probe.score`, sub-goals per
+   fault) after per-recipient targets. Restarts from the base after K steps without a gain. Measurement only: the
+   `levelsRound` operator was split into `mutateRound` with identical draws, and `RoundEngine.openedRoundKeys` /
+   `computedKeyOf` only read keys the engine computed; Fingerprints identical. ~370 replays per CPU-second on this
+   genome. Not fault-specific steering of any generator: it is a construction tool for one reproducer question.
+   **Sighting (2026-12-04):** a filtered print of `Commands.commit` showed an empty block (`{ }`) where an
+   `activatedIf` line had been removed, in the StableFastPath-after-promise branch; no condition or effect visible.
+   Nothing here uses it.
 
 ## The rules
 
@@ -565,6 +595,70 @@ Y's fetch reaching only such replicas. To settle reachability by construction, e
 per-recipient fate override (a tool change for Track A), or one searches over the levels seeds of the recovery's
 rounds on this genome. Under the fault `-schedule-fetch-gate` plays no part.
 
+**(c), round search (the coordinator's task, 2026-12-04; `bench/BC-napsearch`, README there; one core, ~1.1
+CPU-hours).** Tool: `FaultFunnels -search-schedule F` (Decisions 19): a local search over the genes of the rounds
+whose keys match `-search-keys`, from the schedule's materialised form, on genome `-seed`; optional per-recipient
+targets and salt redraws. Probe sub-goals added to the not-accept-precommitted funnel (measurement only): **P** an
+Apply sent; **A** a replica knows the decision with promise ZERO; **B** a store PreCommitted with promise <= the
+NotAccept ballot (with or without a NotAccept in flight). *Reading the implementation first* (filtered): BeginRecovery,
+Accept and Commit/Stable all raise a replica's promise to their ballot (`Command.stable`: `Ballot.max(ballot,
+promised)`; `commit`: promised = ballot), and a fetch merges its sources' promises, so **the only fetch source that
+passes on no promise is a replica that learnt the decision from an Apply alone** (confirmed: in the variants below,
+replicas reaching A are PreApplied via Apply only). On this genome the stale NotAccept has ballot 0 (the original
+coordinator 6's), so X must end with promise ZERO: no recovery round at 102 may reach X, and X's fetch sources must
+all be Apply-only replicas of the other shard (a same-shard source gives deps too: Committed/Applied, not PreCommitted).
+
+| batch | start | keys searched | targets | variants | P | A | B | NotAccept sent (depth >= 2) | P and depth >= 2 | depth 5 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| t1-t6 | base, best-2210 (+G6, +pl) | T0's REC, then all T0 | none / X=6,S=2 | 64.5k | 50k | 43k | 0 | 13k | **0** | 0 |
+| r1, r5 | base-g6-pl, base | all T0 rounds, salts | none | 200k | 6.7k | 2.5k | 0 | 191k | **0** | 0 |
+| r2-r4 | base-g6-pl | all T0 rounds, salts | X=6/S=2, X=7/S=2, X=7/S=1 | 300k | 230k | 191k | 10.6k | 61k | **0** | 0 |
+| s1-s3 | to1 (6's PreAccept times out in round events: NotAccept(0) at call 14) | all T0 rounds, salts | X=7/S=2, X=7/S=1, none | 300k | 213k | 206k | 99k | 78k | **0** | 0 |
+| q1-q2 | to1, 6's PreAccept round frozen | REC, WAITING, COORD/AC (the NotAccept round) | none, X=7/S=2 | 200k | 0 | 0 | 0 | 200k | **0** | 0 |
+
+(targets: the recovery's BeginRecovery, Accept and Commit delivered to 3 and 5 and not to S or X, its Apply delivered
+to S and not to X; salts `plog:T0`, `unplanned:T0.HOME`, `unplanned:T0.WAITING`; G6 = `timeoutDelays`, pl =
+`progressLog`; counts rounded.) **Verdict: not reached on this genome; the fetch half is reachable, the stale
+NotAccept half excludes it.** (1) *The promise half is in the director's vocabulary:* with the targets met (round
+genes only), an Apply-only source exists (A) and X = 7 becomes PreCommitted with promise ZERO by fetching from it
+(B) in ~110k variants. (2) *But in ~1.06M variants a NotAccept was never sent in a run whose recovery reached Apply*
+(P), so step 5 is never reached. Traced why (`b2210.trace`, `to/to*.trace`, `q2best.trace`): on this genome the
+only NotAccept is the original coordinator's ballot-0 invalidation proposal, sent either **late**, by its Home
+progress-log run in the liveness tail, which runs only while the client's outcome is unknown (a recovery that
+reaches Apply completes the work and the run ends at once, ~call 70, before 6 times out); or **early** (when its
+PreAccept round times out in round events, G6), at call 14, before the recovery begins, when it is delivered to the
+recoverer (node 4) or its quorum, which then invalidates T (`q2best.trace`: CommitInvalidate at 44), or else wins
+the invalidation; in 200k variants of the NotAccept round's and the recovery's genes with the early timeout kept,
+the recovery never reached Apply. Neither is a missing capability: holding an early NotAccept to every replica of
+the recovery's quorum (and the recoverer) until they have promised 102, and to X until X's fetch is answered, is
+expressible; it is a conjunction the per-round draws do not reach locally. **What would settle it:** a genome where
+the stale NotAccept comes from an invalidation at b1 < b2 (Scenario's route) rather than the original coordinator's
+ballot 0, or a search seeded at a Scenario-like genome; I did not do that (no such schedule-director genome is
+known; the budget was this genome). Today's per-round fates make the route a product of ~10 per-recipient
+conditions; the precise pattern is below, for Track A.
+
+**The per-recipient fate pattern the route needs (for Track A's SHARED/FINAL modes).** Flows: N = the stale
+proposer's NotAccept round (ballot b1); R = the deciding recovery at b2 > b1 (rounds BeginRecovery, Accept,
+Commit/Stable: the *ballot rounds*, each raising the recipient's promise to b2; then Apply: ballot-free); F = X's
+Waiting fetch (Await, then CheckStatus rounds). Recipients, per shard (T spans shards A and B; N goes to the home
+shard B):
+
+| recipient | R's ballot rounds (BR, Accept, Commit/Stable) | R's Apply | N (NotAccept, b1) | F (X's fetch) |
+|---|---|---|---|---|
+| Q: a quorum per shard, incl. the recoverer's own store | delivered, replies heard | any | not delivered before R's BeginRecovery reaches it (dropped, or held past it) | its answers not heard by X before S's |
+| S: a replica of shard A only | **none delivered** (lost, or held past F's answer) | **delivered**, before F reaches S | (not a recipient) | F's CheckStatus to S delivered and answered first |
+| X: a replica of shard B outside Q | **none delivered** before N reaches X | none delivered before N reaches X | **held** until F has made X PreCommitted, then delivered | X's own flow |
+
+So per recipient *per flow*, R needs **two fates: one shared by its ballot rounds and an independent one for its
+final (Apply) round**, with S = (lost, delivered), X = (lost, lost), Q = (delivered, any). **SHARED** (one fate per
+recipient for all of R's rounds) cannot express S at all (it ties Apply to the ballot rounds). **FINAL** (a
+per-recipient final-round fate, intervening rounds random) expresses S's and X's Apply fates, but each still needs
+its three intervening ballot rounds all lost (~p_lost^3 each, ~p^6 jointly). The mode that expresses it is SHARED
+for the ballot rounds plus FINAL for the Apply, i.e. **(ballot-round fate, final-round fate) per recipient**. Across
+flows, N needs a per-recipient **hold of an earlier flow's request across a later flow's rounds** (held to Q until R's
+BeginRecovery, to X until after F), which neither mode addresses; and on genomes like this one, N must be sent early
+(G6 timeouts), as the late NotAccept only exists while the outcome is unknown, i.e. before any Apply.
+
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
 transactions (even when locally owned) until correctly implemented"; no test in that commit, no reproducer
@@ -592,7 +686,7 @@ failures although the switch fires in 5% of runs. So no current rule sees any of
 |---|---|---|---|
 | propose-no-mark-unstable | **yes** (a TJ reproducer exists; ~7e-9 per run) | an Accept round discovering an undecided earlier write (4-9%); then that write decided *before* the later transaction while a replica already holds the later one Stable without it (joint < 1e-5) | little mass (late recoveries of the earlier transaction); an oracle rule could see the switch at 1-5% of runs (Open question 9) |
 | replica-execution | **no: unreachable in this harness** | step 1: no blind write has an empty read (ListRead), and the second site needs a mode the configuration forbids | out of scope (harness data model); never genuinely detected |
-| not-accept-precommitted | **not shown** (0 in 14.6M; no schedule built) | a PreCommitted replica with a stale NotAccept in flight (~1e-4, as Scenario) that has *not* promised the deciding recovery's ballot (0/12; Scenario 2/2) | little mass: needs a replica absent from a whole recovery flow (per-flow, correlated absences); the fetch gate is not the binding step |
+| not-accept-precommitted | **not shown** (0 in 14.6M; no schedule built; round search on the near-miss genome: 0 of 1.06M variants, 2026-12-04) | a PreCommitted replica with a stale NotAccept in flight (~1e-4, as Scenario) that has *not* promised the deciding recovery's ballot (0/12; Scenario 2/2) | little mass: needs a replica absent from a whole recovery flow (per-flow, correlated absences); the fetch gate is not the binding step |
 | privileged-multi-key | **unknown** (no harm route known) | no failure after its plausible precondition (~1% of runs) | never genuinely detected; needs a route (the authors?) before any generator work |
 
 **General recommendations for Track A** (no fault-specific steering; each is a structural distribution change, to

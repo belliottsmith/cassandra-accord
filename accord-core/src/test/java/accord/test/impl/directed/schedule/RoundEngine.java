@@ -3305,6 +3305,24 @@ public class RoundEngine extends ScheduleDirector
         return wait ? Schedule.Fate.DELIVER : fate;
     }
 
+    /** (measurement; FaultFunnels' round search) the keys of the rounds opened so far, with their kinds, sorted; computes no key the engine has not */
+    public java.util.SortedMap<String, Levels.RoundKind> openedRoundKeys()
+    {
+        java.util.TreeMap<String, Levels.RoundKind> out = new java.util.TreeMap<>();
+        for (Round round : events.keySet())
+        {
+            String key = keys.get(round);
+            if (key != null) out.put(key, round.roundKind);
+        }
+        return out;
+    }
+
+    /** (measurement) the key of a round, if the engine has computed it, else null */
+    public @Nullable String computedKeyOf(Round round)
+    {
+        return keys.get(round);
+    }
+
     /**
      * @return the run's schedule with every keyed draw it used made explicit (step 8): the genes of each round opened
      *         (with its shards' own, if per shard), each flow's and fault's anchor, each recovery's suspect feature on or
