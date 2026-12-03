@@ -2000,6 +2000,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (`bench/R-census/census.txt`; e.g. arm a: recoveries with a quorum in 83% of runs, B1 ~4.5e-3 per run, B2 0.10, B3
   0.011). R resumed: first relation-gene categories from the census. Failing-run rates running (~12 h).
 
+- **23:20, R Part C merged (track-R3 `0ba73599`/`e8dd0ca4`, merge `2fea360f`; gates pass, Fingerprints identical):**
+  census fix (read-read pairs were counted: queue 62's B1/B3/B9 rows ~4-5x too high; at ops 1-4 B1 0.187 -> 0.035 per
+  run; TJ = M on every row); rows also for recoveries that must infer X's fast path (38% of recoveries). Rare relative to
+  potential (ops 1-4, inferring): B1 1.3%, B3 2.8%, C-rr-3a 0.9%, C-rec-8b 1-2% of awaits, B9 0.17% of runs. **Relation
+  gene** proposed: per planned recovery and shared key, values NONE / LATE_BLIND_DECIDED(one|some|all) /
+  LATE_BLIND_ACCEPTED / EARLY_ABOVE_DEP / EARLY_ABOVE_BLIND_DECIDES / EARLY_COMMITTED_BLIND / BRIDGE / PRIVILEGED_BLIND;
+  NONE mode 0.45, a focus chance 0.15, per-key contrast; needs partner choice, four anchor points (Accept at a quorum;
+  Commit at one/quorum-1/all), a cut-head family by another round's reach; est. +5-15% CPU per run. Marks for the
+  requested-vs-achieved check fixed (>= 50% achieved, >= 30% among inferring, voids <= 30%, targeted rare >= 3x).
+  **A fresh: building it** (off by default). Open for the user (still): privileged fast paths in controls.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
