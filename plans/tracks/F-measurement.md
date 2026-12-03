@@ -1819,6 +1819,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   12 / 10. All within noise: **no evidence of a crash-law deficit** on these two faults; the seed-81 hard-set
   differences (7 -> 4, 3 -> 0-2) were noise. Queue 57 gets its two extra runners now.
 
+- **08:42, queue 57 done (failing runs per 5M matched runs; failures | per CPU-hour):**
+  | fault | S4bO | TJ | TJC | W12 (=TJK) | S5 |
+  |---|---|---|---|---|---|
+  | discard-preaccept-deps | 72 / 41.6 | 70 / 44.6 | 43 / 26.8 | 45 / 28.6 | 70 / 44.2 |
+  | privileged-coord-wp | 25 / 15.6 | 24 / 16.4 | 17 / 11.4 | 17 / 11.6 | 15 / 10.2 |
+  | privileged-skip-earlier-wait | 22 / 13.5 | 24 / 16.2 | 13 / 8.6 | 14 / 9.4 | 17 / 11.4 |
+  | recover-accept-skip-wait | 24 / 14.9 | 24 / 16.3 | 15 / 10.0 | 13 / 8.8 | 19 / 12.8 |
+  **TOTAL + JUMP (TJ) = S4bO** (pooled 142 vs 143); **the RUN crash laws (TJC, W12) cost ~37%** (pooled 88-89 vs 142,
+  p < 0.001; discard 70 vs 43-45 alone p ~0.005); S5 (RUN reproducing LEGACY's structure: handoffs, correlated
+  coordinator crashes) restores discard (70) and part of the rest (121 pooled). The metric resolves what 8-trial hard sets
+  could not; queue 56's two faults showed no difference at their (lower) power. Queue 58 (arm M) running.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
