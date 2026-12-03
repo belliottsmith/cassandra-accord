@@ -1918,6 +1918,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   the user:** privileged fast paths in controls? 3+ transactions per run in benchmarks? R resumed: the census tool.
   Held-out sighting: one h2 config sets -keys 2 (name and option only).
 
+- **16:41, R52 merged (track-A `ccece169`, merge `90360de6`; Scenario/schedule/known-schedule identical, features
+  `db2959332feafd9c`; nine tests pass; BurnTest -s 1 956/0/41/2/1):** blind writes (`-blind-writes` law, own stream;
+  ListUpdate/ListWrite/ListStore append at apply) make replica-execution activate (15% of runs keys 1, 8% keys 2; no
+  failure in 2k); per-flow fate modes (`fateSharedShare`, `fateFinalShare`; FRESH the rest; SHARED: one flow key for all
+  rounds' genes; FINAL: the decision rounds share one key). Sanity clean on controls. Replica-execution's second site
+  needs fastWriteExecution MAY_BYPASS_SAFESTORE, which requires dataStoreDetectsFutureReads (no config sets it).
+  **Queue order now:** 59 -> 61 (A's Request 1: controls for M|MF|MB|MFB, AR 200k x 8 configs x keys 1/2 + ParallelBench
+  controls MF/MFB; gate) -> 62 (A's Requests 2-3, failing-run rates, ~70 CPU-h, workload from 59) -> 60 (BC's 17/18).
+  A fresh: generation 6 prepared on track-A-gen6 (workload one switch; fate modes and blind writes one line each).
+  R fresh: building RelationCensus.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.

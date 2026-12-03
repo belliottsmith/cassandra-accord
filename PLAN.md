@@ -346,7 +346,7 @@ and `BranchEventListener`. [P "Architecture"] describes the older layers in more
 - Plain `BurnTest -s 1` must be unchanged: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
 - **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest`, (since R26) `OperatorEffectTest` and (since 2026-11-30) `ParallelBenchHeldOutTest` and (since R51) `LawsTest`, and
   Fingerprint prints four lines (since 2026-11-27 18:30): Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`,
-  known-schedule `89c18d243ec7d15d`, **features `d40cca4b04d9eb60`** (since R51, 2026-12-02) (every live feature in an active setting;
+  known-schedule `89c18d243ec7d15d`, **features `db2959332feafd9c`** (since R52, 2026-12-03; R51's `d40cca4b04d9eb60`) (every live feature in an active setting;
   `FeatureCoverage`). Merges are also gated on the two held-out lines (section 2). A new option needs a glossary entry and a
   coverage claim in the same commit.
 - **Defaults (the user, 2026-11-23): make the behaviour we judge superior the default**, keeping the old behaviour as
