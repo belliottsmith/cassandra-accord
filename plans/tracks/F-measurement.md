@@ -1867,6 +1867,9 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   piercing the held-out veil (an agent that chooses what to share) is a last resort, once the tuned faults and other
   ideas are exhausted (PLAN section 2). BC fresh on the four funnels.
 
+- **14:40, coordinator handover:** `directedburn/agents/briefs/coordinator.md` rewritten (in-flight state, measurement
+  method, the generation-6 path after queue 59, lessons since 11-27). Running: queue 59 (M at -ops 1-4), BC (funnels).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
