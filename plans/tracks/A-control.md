@@ -2337,6 +2337,49 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
+### Fate structure per coordinator flow, and blind writes: semantics (2026-12-03 R52; written before coding)
+
+**What a recipient's fate is under SEQUENCE + TOTAL (today).** A round R (key `<flow>/<kind>#<n>`, e.g.
+`T0.REC1/BR#0`) draws its genes keyed by the levels seed and its key: the cut level and cut seed (u+1, u+4), the rest
+fate (u+3: DELIVER / DROP / FAIL), the delivery sequence (u+15.., 0-2 intermediate segments with reach levels and slot
+u's, then the rest's slot u), slow level (u+14), reply fate (u+11), timeout (u+12/13), and per-shard genes (u+10).
+Per recipient n of R, its **fate** is its place in that plan: CUT (delivered at R's event: ranked by the cut seed
+among R's members, heads first, top-k by the cut level per shard), SEGMENT i (delivered at segment i's slot: the next
+ranked recipients until the shard's reach meets segment i's level), or REST (at the rest's slot, R's rest fate:
+DELIVER, DROP = lost then, the sender times out later, FAIL = the sender is told then). So a recipient's fate is a
+function of (cut level, cut seed, sequence, rest fate) and its rank; every round draws these afresh (FRESH).
+
+**The modes (option `fateModeShares`-like fields `fateSharedShare`, `fateFinalShare`; FRESH = the remainder; 0/0, the
+default: every flow FRESH, nothing changes).** Each planned flow (coordinator, recovery and their invalidations: all
+rounds whose key has the flow's label) draws its mode once, keyed by the levels seed and its label (no stream draw):
+- **FRESH**: as today.
+- **SHARED**: every round of the flow draws its genes with the flow's key `<flow>/*` instead of its own: the same cut
+  seed (so the same rank of recipients: the same replicas are first and last in every round), the same rest fate,
+  the same sequence (segment levels and slot u's), cut level (FAST only where the kind allows it: other kinds pick
+  from their own weights with the same uniform, so levels agree where the weights do), slow level, reply fate and
+  timeout class. Per recipient this is one total fate reused by all the flow's rounds: e.g. with rest DROP, the
+  lowest-ranked replicas miss the whole recovery (BC's recommendation 1, a per-flow absence); with rest DELIVER and a
+  late segment, a replica hears every round of the flow late.
+- **FINAL**: the flow's decision rounds (kinds COMMIT and APPLY: Commit, Stable, Read, CommitInvalidate, Apply) draw
+  with `<flow>/final`, so each recipient has one fate for the flow's outcome (it learns the decision promptly, late, or
+  never from this flow, in every decision round alike); the intervening rounds (PreAccept, Accept, NotAccept,
+  BeginRecover/BeginInvalidate, others) draw FRESH per round.
+- Explicit round lines (mutations' materialisations) keep their own genes; materialising draws with the effective key,
+  so it does not change a round. Unplanned and tail rounds (keys without a planned flow's label) are FRESH.
+- Shares: per run by `laws` (e.g. `fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5`, the user: substantial mass
+  on the first two); if the two exceed 1 they are scaled to sum 1. Recorded in the schedule's text (`fateModes s f`).
+
+**Blind writes (option `-blind-writes v | lo/hi | lo/mode/hi`, ScenarioOptions; absent: none).** Per genome a share b
+drawn from the law, then each write transaction is blind with chance b; both from a stream of their own (seeded from
+the genome's seed), so turning the option on changes nothing else in the genome (matched comparisons). A blind write
+reads nothing (its `ListRead` has no keys: `read().keys()` is empty, and so does not intersect the written keys) and
+returns no values; its update appends its value to each key's list **at apply** on each replica (the replica's current
+list for the key, which Accord's per-key execution order makes the same at every replica), instead of the coordinator
+computing the new list from read data. The list store's strict-prefix merge and the verifier see ordinary append
+histories, so a replica that applies a blind write without an earlier conflicting write produces a divergent list, a
+genuine failure. Reapplying the same write (same executeAt) is a no-op. Caveat to check: bootstrap/epoch-change runs
+(data fetched while writes apply); measured on the epoch controls before requesting screens.
+
 ### Meta-randomisation by per-parameter laws: proposal (2026-12-02 R49; the user's (c); BUILT R51 as `Laws`, see Status R51)
 
 **Today.** Two separate per-run draws: (i) `Meta` (at `metaChance`, 0 by default): a selection model (DEFAULTS /
