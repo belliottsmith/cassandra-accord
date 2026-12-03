@@ -1953,6 +1953,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   broke replay under neitherHeadChances+neitherQuorum; drawn runs unaffected) cherry-picked (`c77e3897`; gates pass).
   A resumed: SPLIT fate mode (BC's pattern) as an option + MFS arm for queue 62; the ELECTORATE question.
 
+- **17:51, BC (notes `3a5951ac`, merged):** the list store satisfies dataStoreDetectsFutureReads (per-key latest-write
+  timestamps incl. unique HLC; ListData.validateReply rejects at/above the read's HLC); burn() already sets the flag in
+  half of runs, fast read/write execution from all three values, so controls exercise it. Never run: ReplicaExecution.ALL
+  with the flag on (both replica-execution configs force it off). **Note: today's `replica-execution-fixed` runs ALL with
+  the flag off, which Configure.validate permits only via a fault flag** (an invalid configuration as a control). BC
+  resumed: Request 19 built (a replica-execution-detects pair, the -fixed one into @control; ProtocolConfig fast
+  execution overrides), with blind writes in its checks.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
