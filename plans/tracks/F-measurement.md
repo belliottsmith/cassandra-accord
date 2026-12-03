@@ -1961,6 +1961,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   resumed: Request 19 built (a replica-execution-detects pair, the -fixed one into @control; ProtocolConfig fast
   execution overrides), with blind writes in its checks.
 
+- **18:40, R54 merged (track-A `c95495f8`, merge `a4d34d8e`; features `76f4ebcfcaf46118`, others identical; tests pass):**
+  fate mode SPLIT (`fateSplitShare`: ballot rounds PreAccept/BeginRecovery/BeginInvalidation/Accept/NotAccept/Commit/
+  Stable/CommitInvalidate share one fate per recipient, Apply another; auxiliary rounds fresh); arm MFS (shared
+  0.05/0.25/0.45, final 0.05/0.2/0.35, split 0.1/0.25/0.4). OperatorEffect's ELECTORATE near-inert at every setting
+  (1/90): it redraws one of 8 electorate genes, most unread; a fix (redraw read entries) for generation 6.
+  **Queue 62 written** (waits for 61 CLEAN and `bench/F62-workload.txt`): MFS controls (gate) + R's census, then
+  failing-run rates M|MF|MB[|MFS] keys 1 on five faults (committed-no-wait dropped: cannot resolve), MB on
+  replica-execution(-fixed) keys 2, and probes on not-accept-precommitted / privileged-multi-key keys 2. At -ops 1-4
+  3 chunks per fault (equal failures per CPU-hour; ~48 CPU-h), at 1-2 5 chunks. Queue 60 after 62.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
