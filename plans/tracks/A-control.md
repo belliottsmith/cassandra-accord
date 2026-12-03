@@ -4,6 +4,135 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-03 late (the coordinator's two tasks before queue 62, on `track-A`; checkpoint R54).** `track-A`
+  fast-forwarded to `directed-burntest` (c77e3897, with the materialisation fix cherry-picked); these notes now carry
+  R53's entry (the generation-6 side branch) too. Bench `bench/A-r54/` (`mfs.params`, `sanity.sh` -> `AR-*.txt`,
+  `AR10k-k*.txt`, `request-mfs-controls.sh`).
+  - **(1) Built (`c95495f8`; off by default): fate mode SPLIT**, option `fateSplitShare` (law-able like any float of
+    `Schedule.Options`). A SPLIT flow has two fates per recipient: **ballot rounds** (draw key `<flow>/ballot`):
+    PreAccept (PA), BeginRecovery and BeginInvalidation (BR), Accept and NotAccept (AC), Commit, Stable,
+    StableThenRead and CommitInvalidate (CM); **final rounds** (`<flow>/final`, independent): Apply (AP); all other
+    rounds (CheckStatus, Await, InformDurable, ... the AUX keys) FRESH. This follows BC's table (B-rules.md "(c), round
+    search": the rounds that raise the recipient's promise to the flow's ballot vs the ballot-free Apply), so it
+    differs from FINAL's set, which groups Commit/Stable with Apply. **Caveat:** CommitInvalidate carries no ballot
+    (`Commit.Invalidate`) but shares the CM key with Commit/Stable, so it sits in the ballot group; separating it needs
+    the round's full kind in `drawKey`, or a new key abbreviation (which would change every keyed draw: Fingerprints).
+    SPLIT's interval follows FINAL's in the mode draw, so adding a split share turns only FRESH flows into SPLIT ones
+    (SHARED/FINAL flows stay: matched to MF; LawsTest checks it). Text `fateModes s f [p]` (the third only if > 0).
+    LawsTest (keys, shared genes, shares, text), FeatureCoverage item `fate-split` (sensitive), glossary (fate entry).
+    **Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; features
+    76f4ebcfcaf46118** (the new item's lines). KnownDetections, DirectedHarness, DirectedBurnTest (twice),
+    FeatureCoverage, ExplainerSync, OperatorEffect, ParallelBenchHeldOutTest, LawsTest, LevelsTest, WritesTest pass;
+    BurnTest -s 1 956/0/41/2/1.
+  - **MFS** (`bench/A-r54/mfs.params`, on TJ's params): M's laws + `fateSharedShare:0.05/0.25/0.45+
+    fateFinalShare:0.05/0.2/0.35+fateSplitShare:0.1/0.25/0.4` (means 0.25/0.20/0.25, FRESH ~0.30; MF's means were
+    0.35/0.30 with FRESH 0.35; the sum exceeds 1 only near the three maxima, then scaled). Sanity (small): AR
+    `-failures true` 2,000 runs, MF|MFS matched, control and control-epochs at keys 1 and 2: 0 failed; MFS 10,000 runs
+    on control and medium-path-quorum-fixed, keys 1 and 2: 0 failed.
+  - **(2) OperatorEffect's ELECTORATE (0 of 180 children changed with the fate modes in): a test artefact of a
+    nearly inert operator, not a fate-mode bug.** ELECTORATE changed 1/90 (keys 1) and 0/90 (keys 2) at generation 5's
+    own defaults, 1/90 and 1/90 at gen-6's params without fate modes, 1/90 and 1/90 with MF's shares as fixed values,
+    0/90 and 0/90 with the fate-mode laws: the test needs only one change in 180, so it passes or fails by chance on
+    every generation. Cause: the operator redraws **one of the 8 electorate genes** (`electorateGenes` 8; a shard uses
+    entry `index % 8`), while the runs' 1-2 transactions touch one or two shards, so most edits hit genes no touched
+    shard reads; a redraw also gives no reduced electorate 30% of the time (`-electorates 0.7`), and a changed
+    electorate changes a run only when its cuts or fast path depend on which replicas are electors. Measured: with the
+    operator (temporarily) redrawing all 8 entries, 18/90 and 17/90 children change. **Proposal (not built; for
+    generation 6, as it changes the mutation stream):** draw the entry among those the run's shards read (the run can
+    record the entries it used, as the director already counts config genes), or redraw all entries. Until then the
+    gen-6 flip of the fate modes would need OperatorEffect to list ELECTORATE as weak (or the fix).
+  - **BC's second ingredient, noted for later (not built):** a per-recipient hold of an earlier flow's request across a
+    later flow's rounds (N's NotAccept held to the quorum Q until R's BeginRecovery reaches it, and to X until after
+    X's fetch F), plus an early N (G6 timeouts). A design note after queue 62.
+  - **Requests (to the coordinator), at `c95495f8`:** (a) MFS's control check before queue 62:
+    `bench/A-r54/request-mfs-controls.sh` (AR `-failures true` 200,000 runs on the 8 controls, keys 1 and 2, arm
+    MFS, seed 0x5EED0000, queue 61's options; ~2-3 CPU-h at 4 jobs). Clean = 16 summary lines, every failed count 0,
+    no FAIL lines. (Note for your scripts: AR pads the run count (`runs   2000`), so a pattern `runs [0-9]+` needs
+    `runs +[0-9]+` below 100,000 runs; at 200,000 it matches either way.) (b) Then add MFS (`M`'s TJ prefix +
+    `mfs.params`) to queue 62 as a fourth arm `M|MF|MB|MFS` on the keys-1 faults, and `M|MF|MB|MFS` on the keys-2
+    pair not-accept-precommitted and privileged-multi-key; same reading as for MF (does not lose vs M, Fisher p <
+    0.05 on matched counts). not-accept-precommitted's first failing runs under MFS are the point; reported either way.
+  - **Checkpoint R54.**
+
+- **2026-12-03 evening (the coordinator's task after R52's merge, 90360de6: prepare generation 6 on a side branch;
+  checkpoint R53).** `track-A` fast-forwarded to `directed-burntest` (e87c8c1f); branch **`track-A-gen6`** from it
+  (commits `32d6ae53`, `cbd9d846`, notes). Nothing on `track-A` itself changed. No bench directory (checks in /tmp).
+  - **Built (generation 6 the default; generation 5 kept as the legacy value, no retirements yet):**
+    - `Schedule.GENERATION = 6`, `LEGACY_GENERATION = 5`; `Options.defaults(g)`: generation 5 = the field
+      initialisers (unchanged), generation 6 = `Schedule.GEN6`, parameters over them: TJ as screened (late SEQUENCE,
+      seqFate TOTAL, idle JUMP, seqClock TAIL, placeCoord LOW, fateWeights 0.45/0.3/0.25, restSupersededDrop 0.6,
+      neitherHeadChances 0.2/0.5, neitherQuorum, seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25,
+      seqOlderFirst 0.75), crashModel RUN with M's laws (`GEN6_LAWS`, incl. recSameNodeChance 0/0.1/0.2), G6 in
+      every run (gapShares 0.5/0.5/0.5/1, timeoutDelayWeights 0/1), electorateExcessWeights 1/1/2.
+    - **One-line switches:** `Schedule.GEN6_FATE_MODE_LAWS` (`""`; in: MF's
+      `+fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5`); `ScenarioOptions.BENCH_OPS` (`-ops 1-2`; queue
+      59's verdict may make it `-ops 1-4`), `BENCH_KEYS` (`-keys 1-2`), `BENCH_BLIND_WRITES` (`""`; in: MB's
+      `-blind-writes 0/0.2/0.5`). `BENCH_OPTIONS` = workload + `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`,
+      used by ParallelBench (DEFAULT_OPTIONS), RarePanel and RelationCensus (their shared args; RarePanel's default
+      arm renamed `g6=`). ActivationRates and FaultBench configs take their options as given (unchanged).
+    - **Legacy:** `-schedule-defaults 5` replays generation 5 (reproducers print their generation; KnownDetections
+      pins 5); texts `generation 5` and `6` parse alike (a text is self-describing against the Schedule fields'
+      initial values, which are generation 5's, so the format is unchanged). A static check in ScenarioOptions fails
+      if a generation changes a schedule option mirrored on the command line.
+    - **Keys mix:** `-keys min-max` (+ `-keys-weights w/w`): a genome's key count drawn from a stream of its own
+      (genome seed), uniform by default (half the genomes 2-key at `1-2`); later options override (`-keys 2` fixes
+      it); GuidedSearch crosses only genomes with equal key counts (crossover throws otherwise).
+    - FeatureCoverage: its features corpora run at generation 5 (`SCHEDULE_NARROW_LEGACY`; their claims were chosen
+      against it and it stays live until the retirements); `schedule-defaults` (a prefix of the Fingerprint's
+      schedule line) claims generation 6's settings; new items `schedule-defaults-5` (generation 5's former default
+      claims), `schedule-guided-5` (crashEndsCoordination=true on generation 5's guided corpus), `keys-range`.
+      Glossary: the run entry's generations note; recSameNode's match prefix. parameters.md: a generation-6 note.
+  - **Bug found and fixed (`cbd9d846`; drawn runs unchanged): materialised schedules did not replay under
+    neitherHeadChances + neitherQuorum** (DirectedBurnTest.testLevelsMaterialised failed at generation 6 on a nanoTime
+    seed; reproduced at generation 5 with TJ's params, so latent in every TJ/M/S5 arm): a round drawn per shard on a
+    single-shard transaction materialised with an empty per-shard list, written as nothing, parsed as not per shard,
+    so its ALL cut took the shortcut that skips the rank heads and neitherQuorum's lowering. Text token
+    `shards=none`. After the fix 600 genomes replay materialised (400 at generation 6, 200 with fate modes and blind
+    writes). Only materialised/explicit texts (Reproducers' minimisation, round lines) were affected; bench counts
+    are not. (Could be cherry-picked to `track-A` alone.) `assertLevelsMaterialised` takes `-Dmaterialise.args` and
+    `-Dmaterialise.dump=true` for diagnosis.
+  - **Gates on `track-A-gen6` (at `cbd9d846`):** Scenario **3b97ed3b913d544d** (identical), known-schedule
+    **89c18d243ec7d15d** (identical: KnownDetections replays at generation 5), **schedule 7c5aa48f07b4fcbc**,
+    **features 1e4c14267184f18f** (over 3130 lines; was db2959332feafd9c over 2894). KnownDetections,
+    DirectedHarness, DirectedBurnTest (three times, --rerun), FeatureCoverage, ExplainerSync, OperatorEffect,
+    ParallelBenchHeldOutTest, LawsTest, LevelsTest, WritesTest pass; BurnTest -s 1 956/0/41/2/1.
+  - **Would-be values with the switches flipped (checked, then reverted):** fate modes in: schedule
+    **14820f487828c29d**, features unchanged (1e4c14267184f18f: the corpora run at generation 5), Scenario and
+    known-schedule identical; the tests then need small re-picks: FeatureCoverage claims insensitive in their 40/100
+    runs (schedule-defaults `seqClock=TAIL`, `crashNodeChance`; schedule-keys2-defaults `invalidateHomeWeight`, with
+    its read-check listing) and OperatorEffect's ELECTORATE changed none of 180 children (needs a look at the flip:
+    a corpus effect or an interaction of SHARED/FINAL fate keys with electorate edits). Blind writes and `-ops 1-4`
+    in: no Fingerprint change (bench tools only); ParallelBenchHeldOutTest passes; ParallelBench parsed them.
+  - **Accident:** a check of ParallelBench's printed options started a real ParallelBench run (no-args default, 3
+    workers) for 5 minutes (~15 CPU-min) before its timeout; killed by the timeout, output deleted. Not repeated.
+  - **To re-record at the final generation-6 defaults (after queue 62 and the flips; not done, as instructed):**
+    KnownDetections' 18 `SCHEDULE_DEFAULTS` entries (committed-no-wait, discard-preaccept-deps k1 and k2,
+    fast-quorum-medium-path, instability, medium-path-quorum, privileged-commit-fail-stable, privileged-coord-wp,
+    privileged-multi-key and -fixed (k2), privileged-skip-earlier-wait x3, propose-no-mark-unstable,
+    recover-accept-skip-wait x3, rejected-no-medium-path, stable-fast-ignore-promised), the CONFORMANCE entries built
+    on them, and any HARD/PINNED schedule entries; method as plan step 4 (FaultBench directed per fault at the
+    generation-6 commit, 2 x 300 s, then Reproducers `-nearby` and a control replay); then `KnownDetections.SCHEDULE`
+    to `-schedule-defaults 6`, the known-schedule baseline re-recorded, and the held-out lines re-established by U
+    and E. **Deferred with it (plan step 2, the retirements):** ROUND/catch-up/composition, seqFate RULES, idle
+    TAIL, Home-run genes, crashModel LEGACY/DOUBLING etc., with generation 5 then rejected (RETIRED6) and
+    FeatureCoverage's corpora moved to generation 6 (their claims re-picked).
+  - **Decisions:** (1) generation 6 = TJ's exact screened values, not the plan's unscreened step-0 changes
+    (`DELIVER_UNLESS_SUPERSEDED` was never built; restSupersededDrop 0.6 and seqOlderFirst 0.75 kept as in TJ/M, so
+    generation 6 is the arm queues 59/62 measure); (2) G6 in every run and electorateExcessWeights 1/1/2 in, per
+    the plan (R45 passed; R48), although queues 57-62's M arm ran without them; (3) generation 5 kept live rather than
+    retired, so old reproducers and KnownDetections replay ("legacy mappings as usual"; retirements later, one step);
+    (4) blind writes as a benchmark-workload switch, not a schedule default (a scenario option, printed by every
+    reproducer); (5) the key mix per genome (uniform 1-2), not per trial.
+  - **Requests (to the coordinator):** (a) after queue 62: say which switches flip (fate modes, blind writes) and
+    queue 59's ops; I flip them, re-pick the tests, and request the re-recording searches (~4-5 CPU-h as plan step
+    4) plus controls at the generation-6 commit (all 8, both modes, 2 x 120 s, `-liveness-detects true`, on
+    `BENCH_OPTIONS`). (b) Optionally cherry-pick `cbd9d846`'s materialisation fix to `directed-burntest` now
+    (behaviour-preserving: Fingerprints identical on generation 5).
+  - **Open:** M's arm (queues 61/62) lacks G6-every-run and electorates 1/1/2: if the coordinator wants generation 6
+    to equal the measured arm exactly, drop those two from `GEN6` (one line each). Meta.parse still reads generation
+    5's defaults for unprinted options (Meta is off at both generations; only a meta run at generation 6 would differ).
+  - **Checkpoint R53.**
+
 - **2026-12-03 (the coordinator's task after PLAN 2 "Update 2026-12-03 16:30": blind writes and per-flow fate modes
   as options; checkpoint R52).** Merged `directed-burntest` (fast-forward to 97768a76, containing 564b423c). Semantics
   written first (Design, "Fate structure per coordinator flow, and blind writes", `43788faf`). Bench `bench/A-r52/`

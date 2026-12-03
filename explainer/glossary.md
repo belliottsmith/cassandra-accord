@@ -154,7 +154,7 @@ cannot express is **void** (renormalised away or one step down); one not reachab
 ## fate | Fate of the rest
 - kind: gene
 - match: `levels fate`, `levels deferred`
-- params: fateWeights, fateSharedShare, fateFinalShare
+- params: fateWeights, fateSharedShare, fateFinalShare, fateSplitShare
 - code: RoundEngine#open, RoundEngine#fateOf, Schedule#drawKey
 - design: R §5 step 1
 - see: pending-set, cut
@@ -165,7 +165,10 @@ event); DROP drops now (the sender times out later); FAIL fails now (the sender 
 **Fate structure per flow** (Track A R52, off by default): each planned flow draws a mode, keyed by its label:
 FRESH (every round its own genes), SHARED (`fateSharedShare`: all the flow's rounds draw with the flow's key, so each
 recipient keeps one rank, sequence and rest fate across them, e.g. a replica misses a whole recovery) or FINAL
-(`fateFinalShare`: the flow's COMMIT and APPLY rounds share one key, the others FRESH); text `fateModes`. Blind
+(`fateFinalShare`: the flow's COMMIT and APPLY rounds share one key, the others FRESH) or SPLIT (`fateSplitShare`,
+R54: two fates per recipient, one shared by the ballot rounds PreAccept, BeginRecovery/BeginInvalidation,
+Accept/NotAccept and Commit/Stable/StableThenRead/CommitInvalidate, an independent one by Apply; others FRESH, e.g. a
+replica that misses a recovery's ballot rounds but receives its Apply); text `fateModes s f [p]`. Blind
 writes (scenario option `-blind-writes`: a share of writes read no keys, appended at apply) are a workload option.
 
 ## pending-set | Pending set
