@@ -2523,6 +2523,60 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
+### The relation gene (R-coverage.md Part C): semantics (2026-12-04 R55; written before coding)
+
+**Option and default.** Seven `Schedule.Options` floats, the weights of the non-NONE values (law-able, like any
+float): `relLateBlindDecided`, `relLateBlindAccepted`, `relEarlyAboveDep` (built), and `relFocusChance` (R's tapered
+tail, 0.15 in R's laws), `relContrast` (B10). All 0 by default: no gene is drawn, nothing is computed, Fingerprints
+identical. Text `relations w1/w2/w3 focus contrast` (only if a weight > 0); explicit genes `relation <label> <k>
+<VALUE>[/<spread>] <partner op>` (parsed, printed, override the draw; tools only). Absent = NONE (legacy).
+
+**Unit.** One gene per (planned recovery flow R of X = R's op, key index k of X's plan keys), drawn when the engine
+first needs an anchor (all genes of the run in one deterministic pass: flows in `schedule.flows` order, keys ascending),
+keyed by the levels seed and `relation:<R's label>:<k>` (no stream draw: matched arms). Coordinators carry none.
+
+**Weights per run.** NONE = 1 - sum, the non-NONE weights scaled down so NONE >= 0.2. Focus run (keyed
+`relation:focus`, chance `relFocusChance`): one non-NONE value, drawn by the weights, takes 0.6, NONE 0.3, the others
+share 0.1 (by weight). Contrast: for k > 0, if key k drew the same non-NONE value as an earlier key of the same R, with
+chance `relContrast` it redraws with that value's weight removed (counted).
+
+**Partner P (by order, key, kind).** Candidates: planned ops y != X whose plan keys contain X's key k and that
+conflict with X (either is a write: `TxnId.witnesses` either way; reads never conflict, so blind writes add none
+specially, they are writes); LATE values need y > X, EARLY values y < X (op order, which is issue order unless a
+coordinator anchor or TxnIdSkew reorders TxnIds; RelationCensus checks the TxnId order achieved). A keyed unit
+(`relation:<label>:<k>:partner`) picks among them in op order. No candidate: **void** (`relation void <VALUE> <why>`,
+the gene NONE, never another value).
+
+**Compilation (existing anchors plus the new points and head family).** New anchor points (`RELATION_ANCHORS`, the
+gene's own vocabulary; OTHER_COORD_ANCHORS unchanged so its weights' text keeps parsing): Y/AC d QUORUM, Y/CM d ONE,
+Y/CM d QUORUM_1, Y/CM d ALL (some shard, as levelMet's any-shard). New heads **H**: REACHED(T, phase) / UNREACHED(T,
+phase) = the members a round of T's of that phase (PA = PreAccept; AC = an Accept at T's latest ballot; CM = a decision
+round: Commit/Stable/Read/Apply; BR = a BeginRecovery/BeginInvalidation of T) has (not) been delivered to, from the
+engine's round records (`Roles`), evaluated at the round's event; ranked first in the shard(s) holding key k (all
+shards if unknown), before today's heads (anchor/Y/role heads still follow). A head with no member is counted empty.
+- **LATE_BLIND_DECIDED(spread)** (B1; L = partner > X; spread keyed ONE 0.4 / SOME 0.3 / ALL 0.3): L's coordinator
+  anchored at X/PA s NONE or X/PA d ONE (keyed coin); L's PreAccept (ballot 0) head UNREACHED(X, PA); R anchored at
+  L/CM d ONE (ONE), QUORUM_1 (SOME), ALL (ALL); R's BeginRecovery head: ONE = exactly one member in REACHED(L, CM)
+  (keyed among them) then UNREACHED(L, CM); SOME and ALL = REACHED(L, CM).
+- **LATE_BLIND_ACCEPTED** (B3; L > X): L's coordinator and PreAccept head as above; R anchored at L/AC d QUORUM; L's
+  Commit rounds (ballot 0) head UNREACHED(X, BR) (L's decision goes first outside R's Q); R's BeginRecovery head
+  REACHED(L, AC) and not REACHED(L, CM). (L denied its fast quorum is left to the existing draws: if L goes fast, R's
+  anchor is never met and falls back as today, counted.)
+- **EARLY_ABOVE_DEP** (B4a; E = partner < X; X is the later transaction here): X's coordinator anchored at E/PA s NONE;
+  E's PreAccept (ballot 0) head REACHED(X, PA) (E meets X first there: E's executeAt above t0(X), E's deps hold X); R
+  anchored at E/AC d ONE or E/AC d QUORUM (keyed coin); R's BeginRecovery head REACHED(E, AC).
+- **Not built (stop point, R's order):** EARLY_ABOVE_BLIND_DECIDES, EARLY_COMMITTED_BLIND (both need a third Z > L
+  whose PreAccept reaches E's replicas before E's own late PreAccept: a per-recipient hold of E's request across Z's
+  rounds, BC's second ingredient), BRIDGE (three transactions), PRIVILEGED_BLIND (coordinators are genome-level).
+- **Sharing.** A flow has one anchor: R's anchor and a coordinator's anchor are set by the first gene (pass order)
+  that names them; later genes keep only their heads (counted `relation anchor taken`). Anchors are always on an
+  earlier op (L on X, X on E), so no cycles. A coordinator anchor set by a gene replaces its keyed draw; explicit
+  anchor genes (text) still win.
+
+**Record.** `RoundEngine.relationRequests()`: per gene (R's label, X's op, k, key, value, spread, partner op, void
+reason or null, anchor and heads as set); counts `relation request/void/anchor/head ...` for the coverage report.
+RelationCensus (R) maps requests to recoveries for requested-vs-achieved.
+
 ### Fate structure per coordinator flow, and blind writes: semantics (2026-12-03 R52; written before coding)
 
 **What a recipient's fate is under SEQUENCE + TOTAL (today).** A round R (key `<flow>/<kind>#<n>`, e.g.
