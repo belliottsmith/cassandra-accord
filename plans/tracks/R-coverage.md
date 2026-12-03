@@ -37,7 +37,37 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
   (b) the same with `-ops 2-4`; (c) keys 2 of each; (d) arm M (`bench/A-r51/m.params`) on TJ at (a), if its config
   runs under the tool. About 4 x 15 CPU-minutes = 1 CPU-hour.
 
+- 2026-12-03, session 10: **checkpoint. `RelationCensus` built (b34b8e6c)**, measurement only, Fingerprints identical
+  (Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d, features d40cca4b04d9eb60;
+  a new class only, so the three tests and `BurnTest -s 1` were not rerun). Smoke checks below (about 4 CPU-minutes).
+  **Request pinned** (below, `bench/R-census/census.sh`). Next: read the Request's `census.txt`; then propose the
+  relation gene's first categories from the gaps it shows (B.4).
+
+## Census (b34b8e6c): what it counts, and smoke checks
+- Usage: `RelationCensus [-configs @control] [-runs N | -seconds S] [-seed s] [-arms "name=params[;overrides]|..."]
+  [shared options]` (shared default the benchmarks'). Matched seeds, arms interleaved; `-seconds` stops each arm
+  separately. Output on stdout with the runs' logs: `grep -A300 'RELATION-CENSUS final'`.
+- Hook: a `DirectedNetwork.Listener` added in `Result.onAttach`. R = (X, ballot, coordinator) from BeginRecovery
+  sends; a replica's state is read from its store owning X's key k when it sends RecoverOk (status, executeAt, deps
+  at k from `partialDeps().keyDeps.participants(t)`); Q = RecoverOk delivered before R's coordinator sends
+  Accept/NotAccept/Commit/Apply of X at that ballot or a higher BeginRecovery (else run end), plus the coordinator
+  (state read at the first delivered reply; no BeginRecovery is self-addressed: diagnostic row 0). Rows once per
+  (R, Y, k); predicates independent; unlabelled rows are the remaining states.
+- Changes from the design: B4a counts E accepted **or committed-not-stable** with L in its deps (the replicas'
+  WAIT_UNSTABLE_DEP rule tests ACCEPTED or COMMITTED); B5s is E stable..applied, committed-not-stable its own row.
+  With accepted only, B4a was 4 per 200 runs against WAIT_UNSTABLE_DEP 530 (ops 4-15); with committed, 682.
+- **Correction to A.1/B.1:** `@control` (RarePanel's and this tool's) is every CONTROL-group config, including
+  privileged ones (e.g. `privileged-multi-key-fixed`, `-keys 2`), so privileged branches and B6 are nonzero there
+  (ops 4-15: WAIT_PRIVILEGED 1907 per 200 runs). A.1's "never privileged" holds for the single config `control`.
+- Smoke (`@control`, ops 1-2 keys 1, 300 runs; ops 2-4, 300): recoveries with Q in 84% / 99% of runs; pairs (R,Y,k)
+  in 41-43% / 92%; B1 (both variants) 2 / 79 instances, B3 1 / 43, B4a 14 / 100, B7 100 / -; B9 0 at ops 1-2 (needs
+  three transactions). Arm M (TJ + laws) runs under the tool. ops 4-15 (200 runs): every category in 47-96% of runs,
+  except B4a 67%, B10 "differ" 12% (keys 1) / 92% (keys 2). Runs/s: 172 (ops 1-2), 109 (ops 2-4), 34 (ops 4-15).
+
 ## Decisions
+- Census classification reads the replicas' local command state (more exact than ProtocolModel's message phases);
+  the RECOVER_REPLY_* branches are only a rough cross-check (counted per reply and visited transaction, and the
+  replica's rule visits only some of them, stopping at the first reject).
 - "Explored" means: varied across runs of the benchmarks (`ParallelBench` DEFAULT_OPTIONS `-keys 1 -ops 1-2 -rf
   5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`, config-specific options added) or of A's screens (control, ops 4-15).
 - Relationships are between an earlier transaction E and a later conflicting L (TxnId order), seen at the replicas of a
@@ -163,8 +193,18 @@ transaction); C-rr-6 is unreachable on controls (no privileged paths); the await
   (A.2 row 1) and ops 2-4; marks: each category achieved in >= 50% of its requests; guards as A's usual.
 
 ## Requests
-None yet. After the census tool: a 4 x 120 s control run per arm (about 1 CPU-hour) to measure B1-B9 rates at the
-benchmarks' options and at ops 2-4.
+- **R-census (2026-12-03, ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3 **b34b8e6c**, built,
+  run `WT=<worktree> CP=<its classpath> bench/R-census/census.sh`. It runs `RelationCensus -configs @control
+  -seconds 600` with 6 matched arms: `a` (benchmark settings `-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes
+  0.5 -gates 0.3`), `b` (`-ops 2-4`), `a2`/`b2` (the same at `-keys 2`), `TJ` (`bench/A-r51/tj.params`) and `M`
+  (TJ + `m.params`) at `a`; 6 x 600 s = 1 CPU-hour of runs (plus start-up). Output `bench/R-census/census.txt`
+  (final block only, ~220 lines).
+
+## Requests (earlier)
+(Superseded by R-census above.) The command it runs, from `$WT/accord-core`, with `T`/`M` the contents of
+`bench/A-r51/{tj,m}.params`: `nice -n 10 java -cp "$CP" accord.test.impl.directed.RelationCensus -configs @control
+-seconds 600 -arms "a=|b=;-ops 2-4|a2=;-keys 2|b2=;-ops 2-4 -keys 2|TJ=$T|M=$T,$M" 2>/dev/null | grep -A300
+'RELATION-CENSUS final' > bench/R-census/census.txt`.
 
 ## Open questions
 - Should controls (and the benchmarks) use privileged fast paths (A.2 row 1)? It changes every control baseline.
