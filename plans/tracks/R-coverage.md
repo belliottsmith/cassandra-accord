@@ -14,6 +14,29 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
 - Held-out sighting: while listing `FaultBench`'s `-keys` options I saw that one `h2-*` config's options line sets
   `-keys 2` (its name and that option only). Not used; recorded here.
 
+- 2026-12-03, session 9 (cont.): **the coordinator asked for the relationship census (B.4) as a measurement tool**
+  (achieved B1-B10 per run and per key, from the oracle; off by default; Fingerprints identical), and the ~1 CPU-hour
+  run as a Request at a pinned commit (benchmark settings and `-ops 2-4`; arm M from `bench/A-r51/m.params` on TJ if
+  cheap). **Not started: this session's context was too long; a fresh session builds it from the design below.**
+- **Census design (for the next session):** a tool `RelationCensus` (pattern of `RarePanel`/`QuorumAudit`: control
+  configs, `-runs`/`-seconds`, `-arms`, matched seeds; prints per relation per key: instances, runs with one, per run
+  with Wilson 95%, per CPU-hour). Hook: a `DirectedNetwork.Listener` beside `ProtocolModel`, at each delivered
+  BeginRecovery reply of a recovery R of X (ballot > 0) and each other transaction Y sharing a key k with X: classify
+  from the oracle at the replicas of R's quorum Q (replies heard before R's next round; as QuorumAudit's Q):
+  order (X = E if t0(X) < t0(Y), else L); Y's phase per replica of Q (ProtocolModel phases: none / PA / AC / CM-stable /
+  applied / invalidated) and how many of Q know Y's decision (none / some / all); witnessing from the deps in Y's
+  replies (PreAcceptOk/AcceptOk/Commit deps contain X) or `Roles.witness`; E's accepted executeAt vs t0(L) (B8).
+  Map: B1 Y=L stable, not witnessing; B2 Y=L stable, witnessing; B3 Y=L accepted ts>t0, not witnessing; B4 Y=E
+  accepted ts'>t0(X) (with / without dep); B5 Y=E stable or invalidated; B6 privileged (fast path of Y) and Y's
+  coordinator's deps lack X; B7 a recovery of Y in flight with X undecided at its Q; B8 inversion; B9 a third Z on k
+  with E<Z<L, L witnessing Z, Z witnessing E, L not E; B10 per multi-key X: the set of distinct relations over its keys
+  (counted as "mixed" when >= 2). Count once per (R, Y, k); cross-check against the replicas' branch events
+  (`-Dr.replyBranches`). Keep it a separate tool (no director change), so Scenario/schedule Fingerprints are untouched.
+- **Request (to write once built):** from a clean worktree of the census commit, `RelationCensus -configs @control
+  -seconds 900` per arm: (a) benchmark settings `-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`;
+  (b) the same with `-ops 2-4`; (c) keys 2 of each; (d) arm M (`bench/A-r51/m.params`) on TJ at (a), if its config
+  runs under the tool. About 4 x 15 CPU-minutes = 1 CPU-hour.
+
 ## Decisions
 - "Explored" means: varied across runs of the benchmarks (`ParallelBench` DEFAULT_OPTIONS `-keys 1 -ops 1-2 -rf
   5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`, config-specific options added) or of A's screens (control, ops 4-15).
