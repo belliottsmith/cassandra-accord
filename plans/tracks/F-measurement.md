@@ -1992,6 +1992,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   on the known faults, and it admits 3-4 transaction runs, which R's relationships need (intervening transactions, B9;
   relationship classes 40-100x rarer at 1-2). Written to `bench/F62-workload.txt` ("-ops 1-4 3": 3 chunks per fault).
 
+- **21:56, queue 61 done: controls CLEAN** for M|MF|MB|MFB (ActivationRates 200k x 8 controls x keys 1/2: 64 lines, 0
+  failed; ParallelBench @control directed+guided 2 x 120 s, MF and MFB at keys 1/2: 0 bad of 32 trials each). Queue 62
+  started (-ops 1-4, 3 chunks): MFS controls + census, then the failing-run rates.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
