@@ -298,15 +298,13 @@ public abstract class AbstractCoordination<P extends Participants<?>, Result, Re
             return;
         }
 
-        // a final reply has already cleared any callback
-        if (expectingReply.get(toIndex))
+        if (!expectingReply.set(toIndex))
         {
             Object cancel = replyState[toIndex];
             if (cancel != null)
                 ((Cancellable) cancel).cancel();
         }
 
-        expectingReply.set(toIndex);
         boolean wasUnsafeToReply = unsafeToReply;
         unsafeToReply = true;
         try

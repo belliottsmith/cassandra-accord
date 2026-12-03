@@ -309,16 +309,7 @@ public class DefaultProgressLog implements ProgressLog, Consumer<SafeCommandStor
         if (isHomeDone(after))
         {
             // command is durable, so we don't need to coordinate it - whether we're the home shard or not
-            if (state != null)
-                state.setHomeDone(this);
-
-            // ... and we should be able to fetch its outcome if we need it
-            state = maybeFetch(safeStore, after, state);
-
-            if (state != null && state.maybeRemove(this))
-                state = null;
-
-            return state;
+            return HomeState.setHomeDoneAndMaybeFetchAndRemove(safeStore, after, this, state);
         }
 
         if (route == null)
@@ -348,7 +339,7 @@ public class DefaultProgressLog implements ProgressLog, Consumer<SafeCommandStor
         return state;
     }
 
-    TxnState maybeFetch(SafeCommandStore safeStore, Command after, TxnState state)
+    TxnState maybeFetch(SafeCommandStore safeStore, Command after, @Nullable TxnState state)
     {
         if (after.hasBeen(PreApplied))
             return state;

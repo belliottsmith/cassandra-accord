@@ -70,7 +70,7 @@ abstract class TopologyCollector<C, K, T, E extends Exception>
         }
 
         @Override
-        public Topologies one(ActiveEpoch e, Routables<?> unseekables) throws TopologyMismatch
+        public Topologies one(ActiveEpoch e, Routables<?> unseekables) throws TopologyIncompatible
         {
             return new Topologies.Single(sorter, e.get(selectShards).select(unseekables));
         }

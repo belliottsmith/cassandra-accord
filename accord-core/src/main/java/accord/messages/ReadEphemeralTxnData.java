@@ -125,7 +125,7 @@ public class ReadEphemeralTxnData extends ReadData
     @Override
     protected boolean mayFastExecute()
     {
-        return true;
+        return partialTxn != null;
     }
 
     @Override

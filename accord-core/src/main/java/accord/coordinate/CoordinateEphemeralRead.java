@@ -37,7 +37,7 @@ import accord.primitives.FullRoute;
 import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.topology.Topologies;
-import accord.topology.TopologyMismatch;
+import accord.topology.TopologyIncompatible;
 import accord.utils.Invariants;
 import accord.utils.SortedListMap;
 import accord.utils.async.AsyncChain;
@@ -160,7 +160,7 @@ public class CoordinateEphemeralRead extends AbstractCoordinatePreAccept<Result,
     }
 
     @Override
-    void onNewEpochTopologyMismatch(TopologyMismatch mismatch)
+    void onNewEpochTopologyMismatch(TopologyIncompatible mismatch)
     {
         finishOnFailure(mismatch);
     }

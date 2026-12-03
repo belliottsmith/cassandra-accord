@@ -3301,17 +3301,16 @@ public class BTree
             // a builder may be reset without being drained (e.g. if abandoned), so we must clear our count as well as
             // our buffers, or we would build a corrupt tree (with leading nulls) the next time we are used
             leaf().count = 0;
+            leaf().savedNextKey = null;
             leaf().clearSourceNode();
             if (leaf().savedBuffer != null && leaf().savedBuffer[0] != null)
             {
                 Arrays.fill(leaf().savedBuffer, null);
                 Arrays.fill(leaf().buffer, null);
-                leaf().savedNextKey = null;
             }
             else
             {
                 clearLeafBuffer(leaf().buffer);
-                leaf().savedNextKey = null;
             }
 
             BranchBuilder branch = leaf().parent;
@@ -3319,12 +3318,12 @@ public class BTree
             {
                 branch.count = 0;
                 branch.hasRightChild = false;
+                branch.savedNextKey = null;
                 branch.clearSourceNode();
                 if (branch.savedBuffer != null && branch.savedBuffer[0] != null)
                 {
                     Arrays.fill(branch.savedBuffer, null); // by definition full, if non-empty
                     Arrays.fill(branch.buffer, null);
-                    branch.savedNextKey = null;
                 }
                 else
                 {

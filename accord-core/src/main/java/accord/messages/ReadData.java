@@ -239,7 +239,7 @@ public abstract class ReadData extends AbstractRequest<Participants<?>, ReadData
     {
         stamp = node.currentStamp();
 
-        if (flags.contains(READY_TO_EXECUTE) && fastReadsMayBypassSafeStore(txnId) && partialTxn != null && executeAt != null && mayFastExecute() && (txnId.is(EphemeralRead) || flags.contains(HAS_UNIQUE_HLC)))
+        if (flags.contains(READY_TO_EXECUTE) && fastReadsMayBypassSafeStore(txnId) && executeAt != null && mayFastExecute() && (txnId.is(EphemeralRead) || flags.contains(HAS_UNIQUE_HLC)))
             return node.commandStores().mapReduceConsume(minEpoch(), executeAtEpoch, this.overrideWithSynchronousApply(this::applyFastRead));
 
         return node.commandStores().mapReduceConsume(minEpoch(), executeAtEpoch, this);

@@ -211,11 +211,8 @@ abstract class HomeState extends BaseTxnState
             {
                 if (tracing != null)
                     tracing.trace(safeStore.commandStore(), "DurableBefore records %s; terminating home state", min);
-                command = safeCommand.incidentalUpdate(command.updateDurability(command.durability().mergeMax(Durability.get(None, min, min, true))));
-                setHomeDone(owner);
-                // incidentalUpdate does not notify the progress log, so fetch the outcome here if we need it
-                owner.maybeFetch(safeStore, command, (TxnState) this);
-                maybeRemove(owner);
+                safeCommand.incidentalUpdate(command.updateDurability(command.durability().mergeMax(Durability.get(None, min, min, true))));
+                setHomeDoneAndMaybeFetchAndRemove(safeStore, command, owner, (TxnState) this);
                 return;
             }
         }
@@ -233,7 +230,7 @@ abstract class HomeState extends BaseTxnState
 
     static void recoverCallback(SafeCommandStore safeStore, SafeCommand safeCommand, DefaultProgressLog owner, TxnId txnId, @Nullable ProgressToken prevProgressToken, Outcome success, Throwable fail)
     {
-        HomeState state = owner.get(txnId);
+        TxnState state = owner.get(txnId);
         if (state == null)
             return;
 
@@ -267,7 +264,7 @@ abstract class HomeState extends BaseTxnState
                 {
                     if (tracing != null)
                         tracing.trace(safeStore.commandStore(), "Callback: progress token %s reports durable; marking home state done.", token);
-                    state.setHomeDoneAndMaybeRemove(owner);
+                    setHomeDoneAndMaybeFetchAndRemove(safeStore, command, owner, state);
                     if (token.outcome.compareTo(command.durability().allShardsOrInvalidated()) >= 0)
                     {
                         Durability newDurability = null;
@@ -318,10 +315,14 @@ abstract class HomeState extends BaseTxnState
         instance.clearPendingAndActive(Home, txnId);
     }
 
-    void setHomeDoneAndMaybeRemove(DefaultProgressLog instance)
+    static TxnState setHomeDoneAndMaybeFetchAndRemove(SafeCommandStore safeStore, @Nonnull Command after, DefaultProgressLog owner, @Nullable TxnState state)
     {
-        setHomeDone(instance);
-        maybeRemove(instance);
+        if (state != null)
+            state.setHomeDone(owner);
+        owner.maybeFetch(safeStore, after, state);
+        if (state != null)
+            state.maybeRemove(owner);
+        return state;
     }
 
     boolean isHomeDone()

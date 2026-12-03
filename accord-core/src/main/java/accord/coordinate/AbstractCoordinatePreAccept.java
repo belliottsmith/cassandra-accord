@@ -28,7 +28,7 @@ import accord.primitives.FullRoute;
 import accord.primitives.TxnId;
 import accord.topology.Topologies;
 import accord.topology.TopologyException;
-import accord.topology.TopologyMismatch;
+import accord.topology.TopologyIncompatible;
 
 /**
  * Abstract parent class for implementing preaccept-like operations where we may need to fetch additional replies
@@ -44,7 +44,7 @@ abstract class AbstractCoordinatePreAccept<Result, Reply extends accord.messages
         this.topologies = topologies;
     }
 
-    abstract void onNewEpochTopologyMismatch(TopologyMismatch mismatch);
+    abstract void onNewEpochTopologyMismatch(TopologyIncompatible mismatch);
     abstract void onPreAccepted();
     abstract long executeAtEpoch();
 
@@ -57,10 +57,10 @@ abstract class AbstractCoordinatePreAccept<Result, Reply extends accord.messages
 
     final void onPreAcceptedInNewEpoch(long latestEpoch)
     {
-        TopologyMismatch mismatch;
+        TopologyIncompatible mismatch;
         try
         {
-            mismatch = TopologyMismatch.checkForMismatch(latestEpoch, node.topology().active(), scope, txnId.kind());
+            mismatch = TopologyIncompatible.check(latestEpoch, node.topology().active(), scope, txnId.kind());
         }
         catch (TopologyException t)
         {

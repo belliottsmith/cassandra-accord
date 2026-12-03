@@ -60,7 +60,7 @@ import accord.topology.Shard;
 import accord.topology.Topologies;
 import accord.topology.Topology;
 import accord.topology.TopologyException;
-import accord.topology.TopologyMismatch;
+import accord.topology.TopologyIncompatible;
 import accord.utils.ArrayBuffers.BufferList;
 import accord.utils.Invariants;
 import accord.utils.Rethrowable;
@@ -673,7 +673,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 else
                 {
                     try { topologies = node.topology().active().forEpochAtLeast(participants, awaitId.epoch(), ALL); }
-                    catch (TopologyMismatch e) { throw new RuntimeException(e); }
+                    catch (TopologyIncompatible e) { throw new RuntimeException(e); }
                 }
                 requests.add(SynchronousRecoverAwait.awaitAny(node, executor, topologies, awaitId, awaitUntil, true, participants, recoverId));
             }

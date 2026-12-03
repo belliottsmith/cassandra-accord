@@ -537,19 +537,19 @@ public class ProtocolModifiers
 
             // the following reintroduce fixed bugs, to verify that a burn test detects them
             // a re-Accept at a later executeAt without a status change does not raise maxConflicts
-            boolean reacceptKeepsMaxConflicts;
+            boolean acceptMayNotAdvanceMaxConflicts;
             // recovery infers a fast path reject from a later privileged coordinator that is not a fast path elector in our epoch
             boolean recoverRejectsForNonElector;
             // recovery only waits on a later privileged coordinator's vote if the fast quorum includes every replica, not every elector
             boolean recoverCoordVoteWaitUsesRf;
             // LatestDeps keeps the left entry on a PreAccept-phase tie, so may drop DepsFromCoordinator depending on reply order
-            boolean latestDepsTieKeepsLeft;
+            boolean latestDepsTie;
             // Invalidate requires a promise from every shard even when a shard is final only by virtue of a truncated decision
-            boolean invalidateRequiresPromises;
+            boolean invalidateRequiresImpossiblePromises;
             // max conflicts are merged using epoch-major Timestamp.max, so the highest hlc may be dropped
-            boolean maxConflictEpochMajorMerge;
+            boolean maxConflictMergeNotMax;
             // CoordinateMaxConflict does not query the quorums of a newer epoch reported by a replica
-            boolean maxConflictIgnoresNewerEpoch;
+            boolean coordinateMaxConflictWithTopologyChange;
             // Persist treats an InsufficientEpochs Apply reply as final and resends untracked, so stops accounting for the replica
             boolean persistInsufficientEpochsIsFinal;
             // TopologyManager drains retired pending epochs without checking PendingEpochs is non-empty
@@ -591,13 +591,13 @@ public class ProtocolModifiers
             txnDiscardPreAcceptDeps = spec.txnDiscardPreAcceptDeps;
             syncPointInstability = spec.syncPointInstability;
             syncPointDiscardPreAcceptDeps = spec.syncPointDiscardPreAcceptDeps;
-            reacceptKeepsMaxConflicts = spec.reacceptKeepsMaxConflicts;
+            reacceptKeepsMaxConflicts = spec.acceptMayNotAdvanceMaxConflicts;
             recoverRejectsForNonElector = spec.recoverRejectsForNonElector;
             recoverCoordVoteWaitUsesRf = spec.recoverCoordVoteWaitUsesRf;
-            latestDepsTieKeepsLeft = spec.latestDepsTieKeepsLeft;
-            invalidateRequiresPromises = spec.invalidateRequiresPromises;
-            maxConflictEpochMajorMerge = spec.maxConflictEpochMajorMerge;
-            maxConflictIgnoresNewerEpoch = spec.maxConflictIgnoresNewerEpoch;
+            latestDepsTieKeepsLeft = spec.latestDepsTie;
+            invalidateRequiresPromises = spec.invalidateRequiresImpossiblePromises;
+            maxConflictEpochMajorMerge = spec.maxConflictMergeNotMax;
+            maxConflictIgnoresNewerEpoch = spec.coordinateMaxConflictWithTopologyChange;
             persistInsufficientEpochsIsFinal = spec.persistInsufficientEpochsIsFinal;
             retiredDrainIgnoresEmpty = spec.retiredDrainIgnoresEmpty;
             readyToExecuteSkipsNewest = spec.readyToExecuteSkipsNewest;
