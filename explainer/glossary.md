@@ -365,6 +365,27 @@ log retries at its node; counted `rec same node as previous`, `... void`), else 
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
 
+## relations | The relation gene (steering relationships between conflicting transactions)
+- kind: gene
+- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`
+- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relFocusChance, relContrast
+- code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
+- design: R-coverage.md Part C; A-control.md "The relation gene"
+- see: anchors, rank-heads
+
+Per planned recovery R of X and key k of X shared with a conflicting planned transaction (either a write), a value
+naming a relationship at R's quorum (off by default: all weights 0): LATE_BLIND_DECIDED (a later L, started at X's
+PreAccept, reaches first the replicas X's PreAccept has not; R starts once L's Commit is delivered to one,
+quorum-minus-one or all (its spread), its BeginRecovery ranking first one or all of L's deciders), LATE_BLIND_ACCEPTED
+(R at L's Accept delivered to a quorum; L's Commit first outside R's promises; R first at L's acceptors), and
+EARLY_ABOVE_DEP (an earlier E, X started at E's PreAccept, E's PreAccept first at X's voters; R at E's Accept delivered
+to one or a quorum, first at E's acceptors). The heads are knowledge-relative (REACHED/UNREACHED of another
+transaction's phase), ranked first in the shard holding the key; the partner is a keyed choice by order, key and
+kind, else the gene is void (counted, never replaced). A flow's anchor is set by the first gene naming it.
+**Randomised:** per gene, keyed by R's label and k: the value (NONE at least 0.2; a focus run, `relFocusChance`, gives
+one value 0.6), its spread and partner; a later key redraws without an earlier key's value at `relContrast`. Text
+`relations w/w/w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
+
 ## run-profiles | Run profiles (metarandomised weights)
 - kind: gene
 - params: preAcceptCutProfileWeights, coordinatorAnchorProfileChance, coordinatorAnchorProfileWeights

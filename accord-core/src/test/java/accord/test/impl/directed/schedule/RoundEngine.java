@@ -666,6 +666,7 @@ public class RoundEngine extends ScheduleDirector
                 String hit = recoveryReady(flow);
                 if (hit == null) continue;
                 Decision start = starts.directStart(simulation, flow);
+                if (start != null && relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum);
                 if (start != null && anchorOf(flow).recovered) counts.merge("levels anchor recovery other " + (hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached"), 1, Integer::sum);
                 if (start != null && schedule.anchorOtherCoordChance > 0) { Anchor drawn = anchor(schedule, flow.genes); if (drawn.other && !drawn.recovered && anchorOf(flow).op != flow.genes.op) counts.merge("levels anchor recovery other coord " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum); }
                 if (start != null) { counts.merge(hit, 1, Integer::sum); if (lastReleased) counts.merge("levels anchor reached through a release", 1, Integer::sum); return start; }
@@ -818,6 +819,7 @@ public class RoundEngine extends ScheduleDirector
                 if (start != null)
                 {
                     counts.merge("levels anchor recovery fallback quiescence", 1, Integer::sum);
+                    if (relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R fallback quiescence", 1, Integer::sum);
                     if (anchorOf(flow).recovered) counts.merge("levels anchor recovery other fallback quiescence", 1, Integer::sum);
                     counts.merge("levels anchor fallback quiescence why " + whyUnreached(anchorOf(flow), isSuspect(flow) ? "REC suspect" : "REC"), 1, Integer::sum);
                     return start;
@@ -1226,6 +1228,14 @@ public class RoundEngine extends ScheduleDirector
         {
             counts.merge("levels cut " + genes.cut, 1, Integer::sum);
             java.util.function.Predicate<Id> head = anchorHeads(round, skip);
+            if (Relations.on(schedule))
+            {
+                String rl = Roles.labelOf(round);
+                SFlow sf = flowOf(round.flow);
+                List<Id> recipients = new ArrayList<>();
+                for (InFlight m : requests) recipients.add(m.dst());
+                relationHeadsNow = rl == null || opOf(rl) < 0 ? null : relations().headsFor(round, sf == null ? null : sf.genes.label(), opOf(rl), recipients);
+            }
             String yRole = null;
             if (head == null)
             {
@@ -1233,6 +1243,7 @@ public class RoundEngine extends ScheduleDirector
                 if (y != null) { yRole = (String) y[0]; head = (java.util.function.Predicate<Id>) y[1]; }
             }
             cut = cutOf(round, requests, genes, head);
+            relationHeadsNow = null;
             if (yRole != null)
             {
                 boolean inCut = false;
@@ -2183,6 +2194,27 @@ public class RoundEngine extends ScheduleDirector
         point(Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.QUORUM));
 
     final Map<SFlow, Anchor> anchorOf = new IdentityHashMap<>();
+    /** the relation genes (null until first needed, and always while off: {@link Relations#on}) */
+    private @Nullable Relations relations;
+    /** the relation heads of the round whose cut is being drawn (see {@link #open}) */
+    private @Nullable Map<Integer, List<java.util.function.Predicate<Id>>> relationHeadsNow;
+
+    private Relations relations()
+    {
+        if (relations == null)
+        {
+            relations = new Relations(schedule, context, counts);
+            relations.rolesSupplier = () -> roles;
+            relations.compute();
+        }
+        return relations;
+    }
+
+    /** @return the run's relation genes as drawn (R-coverage.md C.6; empty while off) */
+    public List<Relations.Request> relationRequests()
+    {
+        return Relations.on(schedule) ? Collections.unmodifiableList(relations().requests) : List.of();
+    }
     /** the ops whose client submission has been delivered (under anchors) */
     final Set<Integer> submitted = new HashSet<>();
     /** whether the engine's last decision was a release of a pending message (to count anchors reached through one) */
@@ -2281,6 +2313,16 @@ public class RoundEngine extends ScheduleDirector
     /** @return the flow's anchor on a concrete transaction (keyed draws resolved by keys; a void other-transaction anchor replaced by its own draw) */
     private Anchor resolvedAnchor(SFlow flow, @Nullable Map<String, Integer> counts)
     {
+        if (Relations.on(schedule) && !schedule.anchorGenes.containsKey(flow.genes.label()))
+        {
+            // (an anchor the relation gene set: on the partner's coordinator rounds, or for a coordinator on an earlier op's)
+            Anchor set = relations().anchors.get(flow.genes.label());
+            if (set != null)
+            {
+                if (counts != null) counts.merge("relation anchor set " + flow.genes.type, 1, Integer::sum);
+                return set;
+            }
+        }
         Anchor drawn = anchor(schedule, flow.genes);
         if (drawn.other)
         {
@@ -3498,6 +3540,12 @@ public class RoundEngine extends ScheduleDirector
                 counts.merge("levels cut one other", 1, Integer::sum);
             }
             List<java.util.function.Predicate<Id>> heads = new ArrayList<>();
+            if (relationHeadsNow != null)
+            {
+                // (the relation gene's knowledge-relative heads, first, in the shard holding its key: Relations)
+                List<java.util.function.Predicate<Id>> rel = relationHeadsNow.containsKey(si) ? relationHeadsNow.get(si) : relationHeadsNow.get(-1);
+                if (rel != null) for (java.util.function.Predicate<Id> h : rel) heads.add(electors ? id -> h.test(id) && shard.isInFastPath(id) : h);
+            }
             if (head != null) heads.add(electors ? id -> head.test(id) && shard.isInFastPath(id) : head);
             java.util.function.Predicate<Id> role = cutHead(round, shard, si, members, self, op);
             if (role != null && schedule.neitherQuorum && round.ballot > 0 && lastCutHead.equals("NEITHER_COORD") && cutLevel != Levels.Level.NONE)
@@ -3769,6 +3817,9 @@ public class RoundEngine extends ScheduleDirector
         for (int i = weights.length - 1 ; i >= 0 ; --i) if (weights[i] > 0) return i;
         return 0;
     }
+
+    static double unitOf(long hash) { return unit(hash); }
+    static int pickOf(float[] weights, double u) { return pick(weights, u); }
 
     private static double unit(long hash)
     {

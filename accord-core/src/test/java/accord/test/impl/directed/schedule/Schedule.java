@@ -763,6 +763,16 @@ public class Schedule
          * (0, the default: none); see {@link Schedule#drawKey}
          */
         public float fateSplitShare = 0f;
+        /**
+         * the relation gene's weights (Track A R55, R-coverage.md Part C; A-control.md "The relation gene"): per planned
+         * recovery R of X and key k of X shared with a conflicting planned transaction, the chance of LATE_BLIND_DECIDED
+         * (B1: a later L decided at R's quorum without X), LATE_BLIND_ACCEPTED (B3: L accepted, undecided, without X) and
+         * EARLY_ABOVE_DEP (B4a: an earlier E accepted above X's TxnId, its deps holding X); NONE the rest (at least 0.2);
+         * all 0, the default: no gene (see {@code RoundEngine.relations})
+         */
+        public float relLateBlindDecided = 0f, relLateBlindAccepted = 0f, relEarlyAboveDep = 0f;
+        /** a focus run's chance (one value 0.6, NONE 0.3, the others 0.1) and the contrast chance between a recovery's keys (B10) */
+        public float relFocusChance = 0f, relContrast = 0f;
         /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
         public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
@@ -1310,6 +1320,8 @@ public class Schedule
             copy.fateSharedShare = fateSharedShare;
             copy.fateFinalShare = fateFinalShare;
             copy.fateSplitShare = fateSplitShare;
+            copy.relLateBlindDecided = relLateBlindDecided; copy.relLateBlindAccepted = relLateBlindAccepted; copy.relEarlyAboveDep = relEarlyAboveDep;
+            copy.relFocusChance = relFocusChance; copy.relContrast = relContrast;
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
@@ -1541,6 +1553,11 @@ public class Schedule
     public float recSameNodeChance;
     /** see {@link Options#fateSharedShare}, {@link Options#fateFinalShare}, {@link Options#fateSplitShare} (text {@code fateModes}) */
     public float fateSharedShare, fateFinalShare, fateSplitShare;
+    /** see {@link Options#relLateBlindDecided} (text {@code relations w/w/w focus contrast}); null if no weight is positive */
+    public @javax.annotation.Nullable float[] relationWeights;
+    public float relFocusChance, relContrast;
+    /** explicit relation genes by {@code <recovery label>:<key index>}: {@code <VALUE>[/<spread>] <partner op>} or {@code NONE} (text {@code relation <label> <k> ...}) */
+    public final java.util.TreeMap<String, String> relationGenes = new java.util.TreeMap<>();
 
     /** a planned flow's fate structure (see {@link #drawKey}) */
     public enum FateMode { FRESH, SHARED, FINAL, SPLIT }
@@ -1750,6 +1767,7 @@ public class Schedule
             schedule.fateSharedShare = options.fateSharedShare;
             schedule.fateFinalShare = options.fateFinalShare;
             schedule.fateSplitShare = options.fateSplitShare;
+            schedule.relationsFrom(options);
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -1873,6 +1891,7 @@ public class Schedule
             schedule.fateSharedShare = options.fateSharedShare;
             schedule.fateFinalShare = options.fateFinalShare;
             schedule.fateSplitShare = options.fateSplitShare;
+            schedule.relationsFrom(options);
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2334,6 +2353,12 @@ public class Schedule
             if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
             if (fateSharedShare > 0 || fateFinalShare > 0 || fateSplitShare > 0)
                 sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append(fateSplitShare > 0 ? " " + fateSplitShare : "").append('\n');
+            if (relationWeights != null) sb.append("relations ").append(floats(relationWeights)).append(' ').append(relFocusChance).append(' ').append(relContrast).append('\n');
+            for (java.util.Map.Entry<String, String> e : relationGenes.entrySet())
+            {
+                int colon = e.getKey().lastIndexOf(':');
+                sb.append("relation ").append(e.getKey(), 0, colon).append(' ').append(e.getKey().substring(colon + 1)).append(' ').append(e.getValue()).append('\n');
+            }
             if (anchorOtherCoordChance > 0) sb.append("otherCoordAnchors ").append(anchorOtherCoordChance).append(' ').append(floats(otherCoordAnchorWeights)).append('\n');
             if (fetchPhaseWeights != null) sb.append("fetchAnchors ").append(floats(fetchPhaseWeights)).append('\n');
             for (java.util.Map.Entry<String, String> e : anchorGenes.entrySet())
@@ -2665,6 +2690,8 @@ public class Schedule
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
                     case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
+                    case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); break;
+                    case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], tokens.length > 4 ? tokens[3] + ' ' + tokens[4] : tokens[3]); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":
@@ -2790,6 +2817,16 @@ public class Schedule
     /**
      * @return a deep copy of the schedule (e.g. to transform it, see {@link Relaxation})
      */
+    void relationsFrom(Options options)
+    {
+        float[] w = { options.relLateBlindDecided, options.relLateBlindAccepted, options.relEarlyAboveDep };
+        boolean any = false;
+        for (float f : w) any |= f > 0;
+        relationWeights = any ? w : null;
+        relFocusChance = any ? options.relFocusChance : 0;
+        relContrast = any ? options.relContrast : 0;
+    }
+
     public Schedule copy()
     {
         return parse(toText());
