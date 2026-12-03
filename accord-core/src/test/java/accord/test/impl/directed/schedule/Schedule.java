@@ -755,6 +755,14 @@ public class Schedule
         public float fateSharedShare = 0f;
         /** the share of planned flows whose decision rounds (COMMIT and APPLY kinds) draw with one flow key (FINAL); the rest FRESH (0, the default) */
         public float fateFinalShare = 0f;
+        /**
+         * the share of planned flows with two fates per recipient (SPLIT; Track A R54, BC's not-accept-precommitted
+         * pattern, B-rules.md "(c), round search"): one shared by the flow's ballot rounds (PreAccept, BeginRecovery and
+         * BeginInvalidation, Accept and NotAccept, Commit, Stable, StableThenRead and CommitInvalidate: the PA, BR, AC and
+         * CM keys) and an independent one for its Apply rounds (AP); the other rounds (CheckStatus, Await, ...) FRESH
+         * (0, the default: none); see {@link Schedule#drawKey}
+         */
+        public float fateSplitShare = 0f;
         /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
         public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
@@ -1301,6 +1309,7 @@ public class Schedule
             copy.handoffCrashChance = handoffCrashChance;
             copy.fateSharedShare = fateSharedShare;
             copy.fateFinalShare = fateFinalShare;
+            copy.fateSplitShare = fateSplitShare;
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
@@ -1530,30 +1539,34 @@ public class Schedule
     public float anchorOtherCoordChance;
     /** see {@link Options#recSameNodeChance} */
     public float recSameNodeChance;
-    /** see {@link Options#fateSharedShare}, {@link Options#fateFinalShare} (text {@code fateModes}) */
-    public float fateSharedShare, fateFinalShare;
+    /** see {@link Options#fateSharedShare}, {@link Options#fateFinalShare}, {@link Options#fateSplitShare} (text {@code fateModes}) */
+    public float fateSharedShare, fateFinalShare, fateSplitShare;
 
     /** a planned flow's fate structure (see {@link #drawKey}) */
-    public enum FateMode { FRESH, SHARED, FINAL }
+    public enum FateMode { FRESH, SHARED, FINAL, SPLIT }
 
     /** @return the fate mode of the planned flow with this label, keyed by the levels seed and the label (FRESH without shares) */
     public FateMode fateMode(String flowLabel)
     {
-        if (fateSharedShare <= 0 && fateFinalShare <= 0) return FateMode.FRESH;
-        float shared = fateSharedShare, fin = fateFinalShare, total = shared + fin;
-        if (total > 1) { shared /= total; fin /= total; }
+        if (fateSharedShare <= 0 && fateFinalShare <= 0 && fateSplitShare <= 0) return FateMode.FRESH;
+        float shared = fateSharedShare, fin = fateFinalShare, split = fateSplitShare, total = shared + fin + split;
+        if (total > 1) { shared /= total; fin /= total; split /= total; }
+        // (SPLIT's interval follows FINAL's, so that with no split share every flow's mode is as before: matched arms)
         double u = unitOf(mix(levelsSeed ^ mix(("fateMode:" + flowLabel).hashCode())));
-        return u < shared ? FateMode.SHARED : u < shared + fin ? FateMode.FINAL : FateMode.FRESH;
+        return u < shared ? FateMode.SHARED : u < shared + fin ? FateMode.FINAL : u < shared + fin + split ? FateMode.SPLIT : FateMode.FRESH;
     }
 
     /**
      * @return the key a round's keyed genes are drawn with (Track A R52; A-control.md, "Fate structure per coordinator
      *         flow"): its own under FRESH (and for keys of no planned flow); under SHARED the flow's {@code <flow>/*};
-     *         under FINAL {@code <flow>/final} for the COMMIT and APPLY kinds, its own otherwise
+     *         under FINAL {@code <flow>/final} for the COMMIT and APPLY kinds, its own otherwise; under SPLIT
+     *         {@code <flow>/ballot} for the ballot rounds (keys PA, BR, AC, CM: PreAccept, BeginRecovery/BeginInvalidation,
+     *         Accept/NotAccept, Commit/Stable/StableThenRead/CommitInvalidate) and {@code <flow>/final} for Apply (AP), its
+     *         own otherwise
      */
     public String drawKey(String key)
     {
-        if (fateSharedShare <= 0 && fateFinalShare <= 0) return key;
+        if (fateSharedShare <= 0 && fateFinalShare <= 0 && fateSplitShare <= 0) return key;
         int slash = key.lastIndexOf('/'), hash = key.lastIndexOf('#');
         if (slash <= 0 || hash < slash || key.indexOf(':') >= 0) return key;
         String flow = key.substring(0, slash);
@@ -1565,6 +1578,12 @@ public class Schedule
             {
                 Levels.RoundKind kind = Mutations.kindOfKey(key);
                 return kind == Levels.RoundKind.COMMIT || kind == Levels.RoundKind.APPLY ? flow + "/final" : key;
+            }
+            case SPLIT:
+            {
+                Levels.RoundKind kind = Mutations.kindOfKey(key);
+                if (kind == Levels.RoundKind.APPLY) return flow + "/final";
+                return kind == Levels.RoundKind.AUX ? key : flow + "/ballot";
             }
         }
     }
@@ -1730,6 +1749,7 @@ public class Schedule
             schedule.fateWeights = options.fateWeights.clone();
             schedule.fateSharedShare = options.fateSharedShare;
             schedule.fateFinalShare = options.fateFinalShare;
+            schedule.fateSplitShare = options.fateSplitShare;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -1852,6 +1872,7 @@ public class Schedule
             schedule.fateWeights = options.fateWeights.clone();
             schedule.fateSharedShare = options.fateSharedShare;
             schedule.fateFinalShare = options.fateFinalShare;
+            schedule.fateSplitShare = options.fateSplitShare;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2311,7 +2332,8 @@ public class Schedule
             if (faultAnchorWeights != null) sb.append("faultAnchors ").append(floats(faultAnchorWeights)).append('\n');
             if (otherAnchorWeights != null) sb.append("otherAnchors ").append(floats(otherAnchorWeights)).append('\n');
             if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
-            if (fateSharedShare > 0 || fateFinalShare > 0) sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append('\n');
+            if (fateSharedShare > 0 || fateFinalShare > 0 || fateSplitShare > 0)
+                sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append(fateSplitShare > 0 ? " " + fateSplitShare : "").append('\n');
             if (anchorOtherCoordChance > 0) sb.append("otherCoordAnchors ").append(anchorOtherCoordChance).append(' ').append(floats(otherCoordAnchorWeights)).append('\n');
             if (fetchPhaseWeights != null) sb.append("fetchAnchors ").append(floats(fetchPhaseWeights)).append('\n');
             for (java.util.Map.Entry<String, String> e : anchorGenes.entrySet())
@@ -2642,7 +2664,7 @@ public class Schedule
                     case "faultAnchors": schedule.faultAnchorWeights = parseFloats(tokens[1]); break;
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
-                    case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); break;
+                    case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":

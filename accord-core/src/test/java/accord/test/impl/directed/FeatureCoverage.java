@@ -219,6 +219,7 @@ public class FeatureCoverage
         feature("crash-handoff", " -schedule-params crashModel=RUN,recCrashSuccessorOnly=true,handoffCrashChance=0.8,secondRecoveryChance=1", 100, "handoffCrashChance"),
         feature("fate-shared", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateSharedShare=1", 40, "fateSharedShare"),
         feature("fate-final", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateFinalShare=1", 40, "fateFinalShare"),
+        feature("fate-split", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateSplitShare=1", 40, "fateSplitShare"),
         feature("blind-writes", " -blind-writes 0.2/0.6", 40, "S.blindWrites"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
