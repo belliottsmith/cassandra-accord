@@ -4,6 +4,24 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-03 (16:00): the coordinator's 14:10 task (achievability funnels for the four TUNED faults
+  the schedule director never detects) done** (Results, "Achievability funnels"; `bench/BC-funnels`; ~1.3 CPU-h,
+  one core). New tools `FaultTrace` and `FaultFunnels` (measurement only). **Verdicts:**
+  (a) **propose-no-mark-unstable: reachable** under the schedule director (F52-TJ-hard's genome under TJ replays at
+  head: agreement, attributed); rate ~7e-9 per run (1 in 152M recorded) vs Scenario 2.6e-6. Narrows at an Accept
+  round of L that discovers an undecided earlier E (4-9%), then jointly at "a replica holds L Stable without E" and
+  "E then decided before L" (each ~2e-4 per run; joint 0 in 120k). Scenario has 5-6x more "E decided before L after
+  L's activation". TJ = M at every step. (b) **replica-execution: unreachable in this harness** (ListRead's keys
+  always include the written keys, so `unsafeToExecute` is always true and both branches agree; the second site
+  needs MAY_BYPASS_SAFESTORE, forbidden with dataStoreDetectsFutureReads false). Its 3 "detections" were
+  unattributed (identical on replica-execution-fixed). (c) **not-accept-precommitted: not shown reachable**; the
+  binding step is not the fetch gate but the promise: a replica PreCommitted with a stale NotAccept in flight
+  (~1e-4 per run, as Scenario's 2e-4) must not have promised the deciding recovery's ballot: 0/12 under the
+  schedule director, 2/2 (both detected) under Scenario. Needs per-flow absences of a replica. (d)
+  **privileged-multi-key: never genuinely detected** (the 7 recorded are oracle false positives); no harm route
+  known; its plausible precondition occurs ~1% of runs without failure: undecided. No current conformance rule
+  sees (a), (c) or (d). **Sighting** (Decisions 18). **Next:** Request 16 (a KnownDetections entry for (a));
+  Open question 9 (an oracle rule for (a)'s first deviation).
 - **Checkpoint 2026-12-03 (12:00): Request 15 read** (Results, "Request 15 read"; `bench/BC-proxy`: `f57.py`,
   `run-s5.sh`; ~2 CPU-h, one core). (1) **Within the SEQUENCE family the panel predicts nothing**: its rows are flat
   (rec Q NEITHER 1.04-1.09x across S4bO/TJ/S5/TJC/W12; others within 10-25%) while failing-run rates move 1.6x with
@@ -321,6 +339,15 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    configurations reach Q3** (`medium-path-quorum-fixed`, `track-stable-fixed`, `privileged-multi-key-fixed`,
    `privileged-epochs-fixed`): Unoptimised `control` gave 0 in 173k runs, so a Q3-only screen should list those.
 
+18. **Achievability funnels (2026-12-03).** Per fault, a chain of observable steps from its switch and its
+   detecting reproducers (traced with `FaultTrace`), checked on each fault's reproducer (the probe must pass every
+   step there) before measuring. Chains are per transaction or pair; marginals separate the parts. Rates are
+   reported with the step factor, and a director contrast (Scenario) where it detects. The tools change nothing in
+   runs. **Sighting (2026-12-03):** printing `Commands.maybeRejectAccept` (for not-accept-precommitted's switch),
+   my filter (`grep -v 'h2_'`, case-sensitive in that command) let through the condition line of an `H2_02`
+   switch (a ballot comparison on non-NotAccept Accepts). Nothing in this task uses it; HELDOUT2 results of later
+   oracle work that touches Accept ballots should be read with that in mind.
+
 ## The rules
 
 Observability: **pkt** = from messages (`ProtocolModel`, the request/reply objects); **loc** = from a replica's local
@@ -385,6 +412,168 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Achievability funnels for the four undetected TUNED faults (the coordinator's 14:10 task, 2026-12-03; `bench/BC-funnels`)
+
+Tools (measurement only; nothing in generated runs changes): `FaultTrace` (a compact message/activation/feature
+trace of one reproducer, either director, with attribution) and `FaultFunnels` (per fault, the harm route's steps
+counted over fresh genomes per arm, as chains and marginals; `-failures true` prints failing seeds; `-examples K`
+the deepest passing seeds; `-director scenario` for contrast). Arms: TJ and M (`arms.txt`); shared `-rf 5,5,5,7
+-electorates 0.7 -votes 0.5 -gates 0.3`. Scripts `run1.sh`..`run6.sh` (one JVM at a time, `nice`).
+
+**First: the recorded history** (every `bench/*/trials.tsv`, by director and keys):
+
+| fault | schedule director | Scenario director | genuine? |
+|---|---|---|---|
+| propose-no-mark-unstable | 1 in 151.6M runs (keys 1; F52-TJ-hard), 0 in 8.0M (keys 2) | 4 in 1.54M (keys 1) | yes (all attributed) |
+| not-accept-precommitted | 0 in 14.6M (keys 2) | 18 in 66k (keys 2) | yes |
+| privileged-multi-key | 7 in 12.1M (keys 2) | none recorded | **no: all 7 are oracle false positives** (3 NP3 `BC-cases`, the `1de88bae` bug; 3 RR8 `BC-measure5-quick`, fixed in `d1174e86`; 1 ChosenValues `sched-lr-faults`, REFACTOR_PLAN) |
+| replica-execution | 0 activations in ~7M runs | 3 liveness in `liveness-replica` | **no: the same 3 genomes fail identically on replica-execution-fixed** (unattributed); 0 activations ever |
+
+So two of the four have never been genuinely detected by anything, and the per-run gap between the directors is
+~400x (propose-no-mark-unstable) and >1000x (not-accept-precommitted).
+
+**(a) propose-no-mark-unstable.** *Switch:* `Propose.trackStable` does not mark deps < txnId that the Accept round
+reported (not proposed in it) UNSTABLE. *Route* (`FaultTrace` of F52-TJ-hard's schedule-director detection,
+`pnmu-F52.trace`; the 4 Scenario ones are the same shape): E (a write) and L (a read), E < L. L's PreAccept quorum
+misses E at some replicas; E's PreAccept then reaches those after L (E bumped there: witnessedAt > L). L's Accept
+round (a recovery's slow Accept, after a medium-path Accept whose Commit was lost) gets E from AcceptOKs, so E
+enters L's committed deps as a *stable* dep. A replica X that had witnessed E at an executeAt after L's stores L
+Stable with deps lacking E and serves L's read without waiting for E. E's recovery then cannot exclude E's fast
+path (2 of its 3 replies at t0, and L's stable dep on E is no reject) and commits E at t0 < L. ReplicaAgreement:
+"L missing dependency E". The probe reproduces this chain on the F52 genome (all 8 steps, attributed).
+
+| step (chain; keys 1) | TJ 1-2 | M 1-2 | TJ 1-4 | M 1-4 |
+|---|---|---|---|---|
+| 1 conflicting pair E < L, E a write | 0.31 | 0.31 | 0.59 | 0.59 |
+| 2 an Accept round of L | 0.20 (0.64) | 0.20 | 0.47 (0.79) | 0.47 |
+| 3 activated in L's round | 8.9e-3 (**0.045**) | 8.6e-3 | 4.3e-2 (0.093) | 4.2e-2 |
+| 4 E undecided at the activation | 6.0e-3 (0.68) | 5.8e-3 | 3.3e-2 (0.77) | 3.3e-2 |
+| 5 a replica holds L Stable+ with deps lacking E | 1.7e-4 (**0.028**) | 1.7e-4 | 2.6e-3 (0.079) | 2.2e-3 |
+| 6 E decided before L (final) | 0 (**0/5**) | 0/5 | 0/79 | 1/65 (passed: see below) |
+| failed | 0 / 30k | 0 / 30k | 0 / 30k | 0 / 30k |
+
+(per run; step factors in brackets; `pnmu-1-2.txt`, `pnmu-1-4.txt`, 30k runs per arm.) Marginals per run (1-2):
+E undecided at activation and then decided before L, whatever the execution order, 1.7-2.0e-4; L Stable without E
+somewhere but E not decided before L, 1.7e-4. The harm needs both on the same pair; observed 0 in 120k runs
+(independence would give ~5e-6 per run at 1-2). At 1-4 step 5 over-counts (a dep may be elided legitimately,
+transitively; Open question 5): the one chain completed under M passed. **Where it narrows and why:** (i) step 3,
+an Accept round of L that *discovers* an earlier undecided E (4-9% of Accept rounds); (ii) steps 5-6 jointly: E must
+be witnessed after L at a replica of L's read (so E's own fast path fails) and yet be decided *before* L, which only
+a recovery of E can do, by not excluding E's fast path from a quorum holding enough t0 votes. These pull in
+opposite directions on E's PreAccept (late at L's replicas, early at E's recovery quorum), and E's recovery must
+come after L is Stable. A distribution with little mass there, not a capability gap: **reachable under the
+schedule director** (F52's genome under TJ is a schedule-director reproducer; replayed at head today: agreement,
+attributed). M and TJ do not differ at any step.
+*Contrast, the Scenario director* (`pnmu-scn-1-2.txt`, 20k runs, same probe): steps 1-5 alike (activation 1.2e-2,
+E undecided 5.8e-3, L Stable without E 1.5e-4), but **E undecided at activation and then decided before L: 1.0e-3
+per run, 5-6x TJ/M** (1.7-2.0e-4). Its recorded per-run rate is ~400x the schedule director's (2.6e-6 vs 6.6e-9),
+so beyond that marginal the two steps must also co-occur far more often under Scenario (its plans recover E
+after L as one story). **For Track A:** the mass to add is "a recovery of an earlier transaction that cannot
+exclude its fast path, *after* a later conflicting transaction is Stable" (recoveries started late relative to
+a conflicting transaction's commit, with quorums including the replicas the earlier one reached first).
+
+**(b) replica-execution: unreachable in this harness (out of scope), by construction.** *Switch:* two sites.
+(1) `ReadData.actionFor` answers OBSOLETE to a read of a write already PreApplied when it is safe to execute
+(`unsafeToExecute` false); activations are counted only here. `unsafeToExecute` is false only for a write whose
+`read().keys()` does not intersect the keys it executes, i.e. a blind write. The harness's `ListRead.keys()`
+always includes the written keys ("those including necessary for writes"; `Scenario` builds blind writes with
+`userReadKeys` empty but `keys` = all keys), so `unsafeToExecute` is always true and both branches return OBSOLETE:
+the fault and its fix behave identically here. Measured: 0 single-key writes with no read keys in 12k runs (TJ, M,
+1-2, 1-4; `re-*.txt`); 0 activations in ~7M recorded runs. (2) `Commands` (replica fast apply) skips
+`validateReply` under the fault, but only on the `fastWritesMayBypassSafeStore()` path, which
+`ProtocolModifiers` forbids unless `dataStoreDetectsFutureReads` (an invariant), and the configuration sets it false.
+So neither site can differ. Site (2) also has no activation count, so a detection through it would be reported as
+unattributed. The 3 "detections" were a liveness false positive of the time (failing identically without the
+fault). To make the fault reachable: a data model with genuine blind writes (a read with no keys), a harness change.
+
+**(c) not-accept-precommitted.** *Switch:* `Commands.maybeRejectAccept` lets a NotAccept through at a replica
+already PreCommitted (it then still faces the ballot check). *Route* (`nap-scen.trace`, KnownDetections' Scenario
+reproducer at keys 2; the probe reproduces all steps on it, attributed): a two-shard T; node 1's progress log finds
+no route and invalidates T at ballot b1 (BeginInvalidate reaches Y = node 7, which promises b1; the NotAccept(b1) to
+Y stays in flight); a recovery at b2 > b1 decides T from a quorum without Y (its BeginRecovery to Y never arrives)
+and its Commit to Y is lost; Y's Waiting fetch (Await, then CheckStatus answered for the *other* shard only) gives Y
+the executeAt without this shard's deps: PreCommitted (and no definition); then NotAccept(b1) arrives: promised b1
+<= b1, accepted, and `NotAcceptedWithoutDefinition` cannot be built for PreCommitted (invariant). Keys 2 are needed
+because a fetch within one shard returns the deps (Committed, not PreCommitted).
+
+| step (chain; keys 2) | TJ 1-2 | M 1-2 | TJ 1-4 | M 1-4 |
+|---|---|---|---|---|
+| 1 a transaction of 2 keys | 0.63 | 0.63 | 0.77 | 0.77 |
+| 2 NotAccept sent for it | 0.31 (0.49) | 0.31 | 0.53 (0.69) | 0.53 |
+| 3 decided while a NotAccept is in flight to a replica not yet PreCommitted | 0.22 (0.71) | 0.22 | 0.42 (0.79) | 0.41 |
+| 4 a store PreCommitted with a NotAccept in flight to it | 2.0e-4 (**9e-4**) | 1.5e-4 | 1.5e-4 (**4e-4**) | 1.0e-4 |
+| 5 ... and not promised beyond the NotAccept's ballot | **0/4** | 0/3 | 0/3 | 0/2 |
+| activated / failed | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+(`nap3-1-2.txt`, `nap-1-4.txt`, 20k runs per arm.) Off the chain: the switch fires at 1-2.5e-4 per run, always at
+a PreCommitted store that has **promised a higher ballot** than the NotAccept's, so the ballot check rejects it
+(harmless; this is the "activated 0.0005" ActivationRates shows). Any replica PreCommitted: 3.2% of runs (1-2),
+6.6% (1-4), always right after a CheckStatusOkFull (a fetch reply). Diagnostic arms at 1-2 (20k each): TJF
+(`fetchChances=1/1/1/1`) gave runs *identical* to TJ at every step, so that parameter does not reach the gate this
+way (or no Waiting fetch on these runs is gated): **the fetch gate is untested here, not exonerated**; TJR
+(`restSupersededDrop=0`) and TJFR: step 4 4/20k, step 5 0/4, as TJ. **Where it narrows and why:** not where Track
+U found it (the fetch gate, then all-or-nothing; since R-simplify P8 the gate is a per-phase chance and the
+PreCommitted state arises 3-7% of runs) but at steps 4-5: a replica must be PreCommitted while a stale NotAccept is
+in flight to it (~1e-4), *and* must not have promised the deciding recovery's ballot (0 of 12 instances in all
+arms). In the Scenario route Y promised only the invalidation's ballot because the deciding recovery's
+BeginRecovery to Y failed and its Commit to Y was lost, so Y learnt the decision only by fetching. Under the
+schedule director a PreCommitted replica has always seen a higher ballot. Candidate reason (not yet measured): the
+recovery's rounds reach every replica unless cut, and a cut replica is rarely also the one whose stale NotAccept
+survives and that fetches across shards. A distribution with little mass, plus the order of three independent
+fates on one replica; no capability seems missing (fail BeginRecovery to Y, drop the Commit to Y, hold the
+NotAccept, run Y's Waiting fetch). **Reachable under the schedule director: not shown.** I did not construct a
+schedule: Track U's (`bench/U-today/nogate/*.schedule`) no longer parses at head (`-schedule-slow` retired), and
+writing one in today's levels text is beyond this session. Today's schedule director: < 1 in 14.6M runs.
+*Contrast, the Scenario director* (`nap-scn-1-2.txt`, 10k runs): NotAccept rounds are rarer (0.11 per run vs
+0.31) and so is PreCommitted (1.0% vs 3.2%), but step 4 is the same (2e-4) and **step 5 passes 2/2** (both runs
+fail, attributed, at a store without the definition). So the discriminating step is exactly the promise: **the
+replica must have missed the deciding recovery entirely** (no BeginRecovery, Accept or Commit at its ballot
+delivered), yet hold the invalidation's promise, and then fetch. The schedule director draws each round's cut
+independently, so a replica that misses all of one flow's rounds while another flow's request to it stays in
+flight is a product of independent draws; Scenario makes it one decision (requests to a node failed while it is
+"away"). **For Track A:** per-flow (not per-round) absences of a replica: a recovery flow that never reaches one
+replica, correlated across its rounds, while that replica's earlier flows (an invalidation) keep a request in
+flight to it, and a fetch by that replica afterwards.
+
+**(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
+coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
+transactions (even when locally owned) until correctly implemented"; no test in that commit, no reproducer
+anywhere; the 7 recorded detections are oracle false positives, above). Steps measured (keys 2; `pmk-*.txt`):
+
+| step | TJ 1-2 | M 1-2 | TJ 1-4 | M 1-4 |
+|---|---|---|---|---|
+| a transaction of 2 keys | 0.63 | 0.63 | 0.77 | 0.77 |
+| activated (a privileged multi-key TxnId; its keys in 2 command stores at the coordinator) | 0.25 | 0.25 | 0.36 | 0.36 |
+| it commits on the (privileged) fast path | 8.1e-3 | 7.6e-3 | 1.6e-2 | 1.6e-2 |
+| a recovery of it or of a conflicting transaction begins before it is Stable everywhere | 6.8e-3 | 6.8e-3 | 1.4e-2 | 1.35e-2 |
+| failed | 0 / 10k | 0 / 10k | 0 / 10k | 0 / 10k |
+
+The plausible precondition (a recovery that must reason about a privileged multi-key fast path) occurs ~1% of runs,
+~20,000 per CPU-hour, with no failure in 40k runs or 12M recorded. Either the harm needs a condition not named
+here, or it is unreachable in our scope (one epoch, no topology change). Verdict: **undecided**; the fault's
+switch fires constantly, so it is not an activation problem. Without a route, no schedule can be built.
+With `-conformance true` (`conf-k2.txt`, keys 2, -ops 1-4, 10k runs per arm, TJ and M): 0 failures on
+privileged-multi-key and on not-accept-precommitted; on propose-no-mark-unstable (`conf-k1.txt`, keys 1): 0
+failures although the switch fires in 5% of runs. So no current rule sees any of the three faults' first deviation.
+
+**Per-fault verdicts (for the user):**
+
+| fault | reachable under the schedule director? | where its funnel narrows | kind |
+|---|---|---|---|
+| propose-no-mark-unstable | **yes** (a TJ reproducer exists; ~7e-9 per run) | an Accept round discovering an undecided earlier write (4-9%); then that write decided *before* the later transaction while a replica already holds the later one Stable without it (joint < 1e-5) | little mass (late recoveries of the earlier transaction); an oracle rule could see the switch at 1-5% of runs (Open question 9) |
+| replica-execution | **no: unreachable in this harness** | step 1: no blind write has an empty read (ListRead), and the second site needs a mode the configuration forbids | out of scope (harness data model); never genuinely detected |
+| not-accept-precommitted | **not shown** (0 in 14.6M; no schedule built) | a PreCommitted replica with a stale NotAccept in flight (~1e-4, as Scenario) that has *not* promised the deciding recovery's ballot (0/12; Scenario 2/2) | little mass: needs a replica absent from a whole recovery flow (per-flow, correlated absences); the fetch gate is not the binding step |
+| privileged-multi-key | **unknown** (no harm route known) | no failure after its plausible precondition (~1% of runs) | never genuinely detected; needs a route (the authors?) before any generator work |
+
+**General recommendations for Track A** (no fault-specific steering; each is a structural distribution change, to
+be screened like any other): (1) *per-flow absences*: let a replica be absent from all rounds of one flow (a
+recovery or invalidation that never reaches it), correlated across that flow's rounds, rather than per-round cuts
+only; (2) *late recoveries relative to conflicting commits*: recoveries of an earlier transaction started after a
+later conflicting one is Stable (both faults' Scenario routes have that order); (3) *keys 2 in the benchmarks*:
+not-accept-precommitted needs two shards and privileged-multi-key multi-key transactions, so both are invisible at
+keys 1 (the user's agreed keys-2 benchmarks cover this); (4) the history table above should replace "N detections ever" in the stock-take: two of
+the four have no genuine detection at all.
 
 - Commit `34d003dc`: `RecoveryConformance` (RR1, RR3, RR4, RR5, RD0, RD1, RD2, RD3), hooks, `-conformance`,
   FaultBench classification. Fingerprints identical.
@@ -1079,6 +1268,12 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
+**Request 16 (a schedule-director KnownDetections entry for propose-no-mark-unstable; tiny).** Add to
+`SCHEDULE_DEFAULTS` (or a TJ-pinned list): `new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params <TJ>",
+"70231900926515766", "agreement")` with TJ's string as in `bench/BC-funnels/arms.txt` (if TJ becomes the default,
+without the pin). Replayed at `track-BC` head today: agreement, attributed (`bench/BC-funnels/pnmu-F52.trace`). I did
+not edit KnownDetections (the task allowed tools only).
+
 **Request 15 (proxy validation within the SEQUENCE family; optional; at `14848fe3` or later).** The hard sets give at
 most 8 events per arm and fault; a 1.3x difference needs ~100. Failing runs per run do not stop at the first, so
 `ActivationRates`' `failed` column on fresh genomes gives ~3x more events per CPU than trials for the fast faults. Per
@@ -1495,3 +1690,9 @@ use the baseline's exact arguments plus `-conformance true`.)
      `DependencyElision.ALWAYS` a fast commit reaching fq + |Q| - n replicas could be elided and a recovery quorum of
      the others would invalidate a committed transaction. Suggest documenting that the default is load-bearing, or
      asserting it."
+9. **An oracle rule for propose-no-mark-unstable's first deviation?** The switch fires in 1-5% of runs (it is a
+   Commit whose deps carry, as stable, a dep < txnId that the Accept round reported but its proposal lacked), and
+   harm follows ~1e-8..1e-6 per run. A message-level rule ("a dep < txnId first reported by AcceptOKs is proposed
+   UNSTABLE in the Commit") would detect it at the switch, ~10^4-10^6x sooner. Needs: whether the paper's
+   pseudocode or proofs state it (the stable/unstable distinction may be implementation-only: then its provenance
+   is FAULT_MOTIVATED, and it should be judged as RA2 was). Not started; for the coordinator to decide.
