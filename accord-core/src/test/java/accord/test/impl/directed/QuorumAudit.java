@@ -178,7 +178,8 @@ public class QuorumAudit
                 String name = b.name();
                 if (!(name.startsWith("RECOVER_REJECT_") || name.equals("RECOVER_INFERRED_FAST_PATH") || name.equals("RECOVER_PROPOSE_TXNID")
                       || name.equals("RECOVER_COORD_REJECT_NOT_ELECTOR") || name.equals("RECOVER_RELIES_ON_COORD_VOTE") || name.startsWith("RECOVER_FOUND_")
-                      || name.startsWith("RECOVER_AWAITED_") || name.equals("RECOVER_AWAIT_SIMPLE") || name.equals("RECOVER_AWAIT_COORD_REJECTS")))
+                      || name.startsWith("RECOVER_AWAITED_") || name.equals("RECOVER_AWAIT_SIMPLE") || name.equals("RECOVER_AWAIT_COORD_REJECTS")
+                      || (Boolean.getBoolean("r.replyBranches") && (name.startsWith("RECOVER_REPLY_") || name.startsWith("RECOVER_AWAIT_REPLY_")))))
                     continue;
                 branches.append(' ').append(name).append('=').append(Coverage.BRANCHES[b.ordinal()] - branchesBefore[b.ordinal()]);
             }
