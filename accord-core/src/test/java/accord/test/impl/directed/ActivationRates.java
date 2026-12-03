@@ -28,13 +28,16 @@ import java.util.Map;
  * {@code seed + i}): the share of runs that activate the configuration's faults, that fail (any non-passed outcome),
  * and that fail after activating. A diagnosis of the generator for reading ablations (how often a mechanism reaches a
  * fault's switch, and how often that harms), never a steering input. Usage: {@code ActivationRates -configs a,b -arms
- * "A=params|B=params" -runs N [shared ScenarioOptions args]}; per configuration the arms run interleaved per seed.
+ * "A=params|B=params" -runs N [-failures true] [shared ScenarioOptions args]}; per configuration the arms run interleaved
+ * per seed. {@code -failures true} prints each failing run (seed, outcome) with its attribution (the same genome passes
+ * without the faults: {@link FaultBench#unattributed}); measurement only, the counts are unchanged.
  */
 public final class ActivationRates
 {
     public static void main(String[] args) throws Exception
     {
         String configs = null, armsText = "base=";
+        boolean failures = false;
         int runs = 1000;
         long seed = 0x5EED0000L;
         StringBuilder shared = new StringBuilder();
@@ -46,6 +49,7 @@ public final class ActivationRates
                 case "-arms": armsText = args[i + 1]; break;
                 case "-runs": runs = Integer.parseInt(args[i + 1]); break;
                 case "-seed": seed = Long.decode(args[i + 1]); break;
+                case "-failures": failures = Boolean.parseBoolean(args[i + 1]); break;
                 default: shared.append(' ').append(args[i]).append(' ').append(args[i + 1]);
             }
         }
@@ -63,6 +67,7 @@ public final class ActivationRates
             for (String params : arms.values())
                 options.add(ScenarioOptions.fromArgs(shared + (cfg.options == null ? "" : " " + cfg.options) + " -director schedule" + (params.isEmpty() ? "" : " -schedule-params " + params)));
             long[][] n = new long[arms.size()][4];
+            List<String> armNames = new ArrayList<>(arms.keySet());
             double[] cpu = new double[arms.size()];
             for (int i = 0 ; i < runs ; ++i)
             {
@@ -79,6 +84,13 @@ public final class ActivationRates
                     if (activated) n[a][1]++;
                     if (failed) n[a][2]++;
                     if (activated && failed) n[a][3]++;
+                    if (failed && failures)
+                    {
+                        // (Track BC, proxy validation) each failing run: its seed, outcome, and attribution (FaultBench.unattributed: the same genome without the faults)
+                        String why = FaultBench.unattributed(cfg, genome, before);
+                        System.out.printf("FAIL %s %s seed 0x%X activated %s outcome %s attributed %s%n", name, armNames.get(a), seed + i, activated, outcome,
+                                          why == null ? "yes" : "no (" + why + ")");
+                    }
                     cpu[a] += r.cpuNanos / 1e9;
                 }
             }

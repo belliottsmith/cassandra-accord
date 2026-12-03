@@ -4,6 +4,20 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-03 (12:00): Request 15 read** (Results, "Request 15 read"; `bench/BC-proxy`: `f57.py`,
+  `run-s5.sh`; ~2 CPU-h, one core). (1) **Within the SEQUENCE family the panel predicts nothing**: its rows are flat
+  (rec Q NEITHER 1.04-1.09x across S4bO/TJ/S5/TJC/W12; others within 10-25%) while failing-run rates move 1.6x with
+  the crash law (pooled over 4 faults S4bO 143, TJ 142, S5 121, TJC 88, W12 89 per 20M runs); discard's rates differ
+  (p 0.005) and rec Q NEITHER is rejected for it; recoveries per run do not explain the effect either. Verdicts
+  updated: the panel is a proxy for large structural contrasts only. (2) **Failing-run rates should be the main
+  metric**, recorded per seed and analysed as matched pairs (close arms fail on the same genomes), attributed, per
+  CPU-hour from the same process, pooled with a fault x arm check; resolution table in Results (independent Poisson:
+  1.3x needs ~19M runs per arm for discard, ~57M for the 4e-6 faults, ~38M per arm pooled over 4; 5M resolves ~1.45x
+  pooled). Blind spot: faults below ~1e-6 per run. (3) 20 failing runs on 200k matched seeds x 5 arms x 4 faults: all
+  activated and attributed; 5 seeds fail in two arms. New `ActivationRates -failures true` (prints each failing seed,
+  outcome, attribution; counts unchanged). **Next:** a paired analysis once a queue records seeds; candidate route rows
+  for the crash-law effect (recoveries at two or more ballots per transaction; crashed first recovery followed by
+  another), if the coordinator wants the panel to see it.
 - **Checkpoint 2026-12-02 (22:15): the coordinator's 18:30 task done: RarePanel/ActivationRates validated against
   the hard sets** (Results, "Proxy validation"; `bench/BC-proxy`; ~2.6 CPU-hours, one core, a second for 10 min).
   **Verdicts (9 hard TUNED faults, 12 arms):** predicted: **discard-preaccept-deps** and **medium-path-quorum** by
@@ -840,6 +854,70 @@ all passed, ~1.3 CPU-h; ActivationRates `act.out`: 9 hard configs x 12 arms x 15
   changes (it over-states them ~2x per CPU-hour; privileged-coord-wp not at all); not yet within the SEQUENCE family.
   Why rows over-state the workload: not investigated (hypothesis: more transactions add situations per run faster
   than they add failing runs, e.g. the checkers' detection per situation falls with concurrency).
+
+### Request 15 read: failing-run rates within the SEQUENCE family (queue 57, `bench/F57-failrates`; 2026-12-03)
+
+Data: ActivationRates `failed` on fresh matched genomes (the hard sets' `directed` mode also draws fresh random
+genomes, so this is the same per-run quantity), 5 x 1M runs per fault and arm, arms S4bO, TJ, S5, TJC, W12. Per 10^6
+runs: discard 14.4 / 14.0 / 14.0 / 8.6 / 9.0; privileged-coord-wp 5.0 / 4.8 / 3.0 / 3.4 / 3.4;
+privileged-skip-earlier-wait 4.4 / 4.8 / 3.4 / 2.6 / 2.8; recover-accept-skip-wait 4.8 / 4.8 / 3.8 / 3.0 / 2.6.
+Agreement with the hard sets' per-run rates: discard S4bO 17.9 hard vs 14.4, TJC 8.1 vs 8.6, W12 10.6 vs 9.0;
+privileged-coord-wp TJC 6.0 vs 3.4, W12 7.0 vs 3.4 (hard 8 detections where 4-4.5 expected, p ~0.05-0.1: noise, or
+the hard sets' older commits; TJC here is my DOUBLING approximation). Panel for S5: `run-s5.sh` (RarePanel, seeds
+matched to `run-panel.sh`, 250k runs, all passed; `panel-s5-agg.json`); `f57.py`.
+- **The panel rows are flat within the family**: rec Q NEITHER 92-103 per 10^3 runs in every arm (spread 1.04-1.09x),
+  RA F5-F7, C-stbl-c(-bc), WP, inv Q NEITHER within +-10-25%, while failures move 1.6x (TJ -> TJC/W12, the RUN crash
+  laws) and S5 recovers discard fully (14.0) and the others partly. Only C-rec-8c moves notably (priv: S4bO 5.71, TJ
+  4.45, S5 4.24, TJC 3.14, W12 3.70), and it does not follow S5's recovery.
+- **Verdicts within SEQUENCE** (4 arms with panel data, S4bO/TJ/TJC/W12, plus S5 descriptively): discard's failures
+  differ (het p 0.005): **rec Q NEITHER does not predict them** (b = 1 rejected, dev p 0.014; the row is flat);
+  exploratory best rows (RA F7 [safe], WP, C-stbl-c-bc, C-rec-9; p ~7e-4 to 9e-4 each, of ~80 rows: not significant
+  after correction) all order the arms as S4bO > TJ > W12 > TJC at 1.2-1.7x spreads, i.e. b > 1. The other three faults:
+  arms differ at p 0.14-0.43 per fault even at 5M runs per arm (undecidable per fault), but **pooled the pattern is
+  clear**: failures per arm summed over the 4 faults S4bO 143, TJ 142, S5 121, TJC 88, W12 89 (per 20M runs;
+  TJ/TJC 1.61x, z ~3.5), and no panel row follows it. **Recoveries per run do not explain it either** (hard-set
+  branch counters on the fault configs: RECOVERY_STARTED 1.42-1.62 per run, W12 1.59 ~ S4bO 1.62; RECOVER_PROPOSE_TXNID
+  0.29-0.37): the crash law changes how crashes combine within a run, not how many recovery situations a run has.
+- **So the panel cannot rank the generation-6 crash-law arms**; only failing-run rates can. Candidate route rows for
+  this effect (not built; needs director/oracle code): per transaction, recoveries at two or more ballots in a run
+  (successive or competing), and a first recovery crashed and followed by another (the RUN laws make recovery crashes
+  rare: recCrashMode 0.015; S5's recCrashSuccessorOnly/recCrashLow restore part of that).
+
+**(2) Failing-run rates as the main decision metric: yes, with four conditions.** They measure the hard sets' own
+quantity (failures per fresh random genome; `directed` mode draws the same), use the whole budget (trials stop at the
+first detection, so for the fast faults ~3x more events per CPU-hour), and have no proxy gap; the panel, validated
+only for large structural contrasts (g5 vs SEQUENCE) and flat within the family, stays a diagnostic. Conditions:
+(a) **record the failing seeds** (`ActivationRates -failures true`, this checkpoint) and **analyse matched arms as
+pairs**: close arms fail on the same genomes (discard, 200k seeds: 3 of S4bO's 4 failures are also TJ's), so the
+information is in the discordant seeds, and a paired (conditional binomial on discordant seeds) test resolves close
+arms far better than the independent-Poisson figures below; (b) count attributed failures (all were, below);
+(c) per CPU-hour from the runs/s measured in the same interleaved process (load-matched); (d) pool over faults with a
+common arm factor but test the fault x arm interaction, and remember the coverage: it measures only faults that fail
+at >= ~1e-6 per run (4 today); recover-await-committed, fast-quorum-medium-path, propose-no-mark-unstable and
+committed-no-wait (~1e-7 to 1e-6) are invisible to it at any affordable size, and tuning the generator on 4 TUNED
+faults needs the held-out groups as the guard against fitting them.
+**Resolution** (independent Poisson; events per arm for a ratio r at 95% two-sided, 80% power: 15.7 / ln(r)^2 =
+r 1.2: 472, 1.3: 228, 1.5: 96, 2: 33; at -ops 1-2, 1M runs ~ 0.32 CPU-h per arm):
+
+| per fault and arm | rate per run | 1.2x | 1.3x | 1.5x | 2x |
+|---|---|---|---|---|---|
+| discard-preaccept-deps | ~1.2e-5 | 39M runs (12.6 CPU-h) | 19M (6.1) | 8M (2.6) | 2.8M (0.9) |
+| privileged-coord-wp, -skip-earlier-wait, recover-accept-skip-wait | ~4e-6 | 118M (38) | 57M (18) | 24M (7.7) | 8.3M (2.6) |
+| the 4 pooled (common arm factor), per fault | sum ~2.4e-5 | 20M (x4 faults: 25 CPU-h per arm) | 9.5M (12) | 4M (5.1) | 1.4M (1.8) |
+
+Queue 57's 5M runs per fault and arm resolve ~2.4x per slow fault, ~1.65x for discard and ~1.45x pooled (the
+observed TJ/TJC 1.61x pooled is just past it). Paired analysis on recorded seeds should cut these several-fold for
+close arms (to be measured on the next such queue: the share of concordant failures sets the gain).
+**(3) The failing runs' outcomes** (`run-s5.sh`'s second part: ActivationRates -failures true, 4 faults x 5 arms x 200k
+seeds = queue 57 chunk 0's first 200k, deterministic: discard's counts 4/2/2/3/5 are consistent with chunk 0's 20/6/8/21/20):
+20 failures (discard 16, privileged-skip-earlier-wait 3, recover-accept-skip-wait 1, privileged-coord-wp 0; 5 seeds
+fail in two arms: S4bO and TJ share 3 of discard's, TJC and S5 one, and one of privileged-skip-earlier-wait's);
+all failures activated their fault, **all attributed** (the same genome passes without the fault); outcomes
+agreement 12, invariant 6, verifier 2 (hard sets: 1 unattributed of 423 detections, F52-TJ's medium-path-quorum:
+"not activated, but passes without them (nondeterminism?)"). So no bias from unattributed failures at this size;
+the `failed` count does include any non-passed outcome, so a fault-independent failure mode (e.g. the old
+`control-epochs` bootstrap exception) would add the same count to every fault of a config: record attribution as
+standard (`-failures true` costs one replay per failure).
 
 ### RarePanel and Open question 3's funnel (`bench/BC-panel2`, at `673a9570`, 2026-11-30 16:20-19:10)
 
