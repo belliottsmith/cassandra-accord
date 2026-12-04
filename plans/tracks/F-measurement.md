@@ -2100,6 +2100,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   BENCH_OPS/KEYS/BLIND_WRITES; gen-6 schedule `851b5b51ea80e2be`, features `893ce7e5ba35810d` (switches off). Waiting for
   queues 62 (~12:00), 69, 70 to choose the switches.
 
+- **06:35, queue timing:** queue 62's 4-arm chunks at ops 1-4 take ~3.2 h each (contention with queue 69 and agents);
+  dropped the keys-2 probes (not-accept-precommitted, privileged-multi-key) from queue 62's job file and from queue 70
+  (BC: nap's funnel unchanged under holds/SPLIT; 0 in 14.6M; low value per CPU). Queue 62 now ~14:00, then 70 (~12 h).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
