@@ -37,6 +37,7 @@ import accord.local.Node;
 import accord.local.Node.Id;
 import accord.messages.Accept;
 import accord.messages.Apply;
+import accord.messages.BeginInvalidation;
 import accord.messages.BeginRecovery;
 import accord.messages.Commit;
 import accord.messages.PreAccept;
@@ -101,6 +102,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
         "   L's kind does not witness E's",
         "B1 L decided at part of Q_k, not witnessing E",
         "B1 L decided at all of Q_k, not witnessing E",
+        "B1 L decided at exactly one of Q_k, not witnessing E",
         "B2 L decided at Q_k, witnessing E",
         "B3 L accepted ts>t0(E), not witnessing E, undecided at Q_k",
         "   L accepted, witnessing E, undecided at Q_k",
@@ -125,6 +127,12 @@ public final class RelationCensus implements DirectedNetwork.Listener
         "B10 relations differ across keys",
         "self-addressed BeginRecovery (diagnostic)",
     };
+
+    static final boolean DEBUG = Boolean.getBoolean("census.debug");
+    static int debugged;
+    static final String B1_ONE = "B1 L decided at exactly one of Q_k, not witnessing E", B1_PART = "B1 L decided at part of Q_k, not witnessing E",
+        B1_ALL = "B1 L decided at all of Q_k, not witnessing E", B3 = "B3 L accepted ts>t0(E), not witnessing E, undecided at Q_k",
+        B4A = "B4a E accepted or committed (unstable) ts'>t0(L), deps hold L";
 
     /** a transaction's state at one replica's store, for one key */
     static final class St
@@ -156,6 +164,12 @@ public final class RelationCensus implements DirectedNetwork.Listener
         final FullRoute<?> route;
         final long firstSeq;
         boolean closed;
+        /** the ballot's index among the transaction's ballots in first-seen order (as {@code Rounds} labels flows: REC1, REC2, ...) */
+        int ballotIndex;
+        /** whether its quorum was classified (non-empty), and whether it had to infer X's fast path there */
+        boolean classified, inferringQ;
+        /** per (other transaction, key), the rows counted for it */
+        final Map<List<Object>, Set<String>> pairRows = new HashMap<>();
         final Set<Long> requests = new HashSet<>();
         /** per replica, per key, the states it answered with (once its reply was sent) */
         final Map<Id, Map<RoutingKey, Map<TxnId, St>>> answered = new HashMap<>();
@@ -181,6 +195,8 @@ public final class RelationCensus implements DirectedNetwork.Listener
     /** (coordinator, request id) of BeginRecovery requests, to their recovery */
     final Map<List<Object>, Recovery> byRequest = new HashMap<>();
     long seq;
+    /** per transaction, its ballots' indices in first-seen order (see {@link Recovery#ballotIndex}) */
+    final Map<TxnId, Map<Ballot, Integer>> ballotIndices = new HashMap<>();
 
     RelationCensus(Map<Id, Node> nodes)
     {
@@ -231,6 +247,15 @@ public final class RelationCensus implements DirectedNetwork.Listener
         TxnId txnId = request.primaryTxnId();
         if (txnId == null) return;
         if (request instanceof PreAccept) keysOf.computeIfAbsent(txnId, t -> keys(((PreAccept) request).route));
+        {
+            Ballot b = request instanceof BeginRecovery ? ((BeginRecovery) request).ballot
+                     : request instanceof BeginInvalidation ? ((BeginInvalidation) request).ballot : ballotOf(request);
+            if (b != null && !b.equals(Ballot.ZERO))
+            {
+                Map<Ballot, Integer> indices = ballotIndices.computeIfAbsent(txnId, t -> new HashMap<>());
+                indices.computeIfAbsent(b, ignore -> indices.size() + 1);
+            }
+        }
         if (request instanceof BeginRecovery)
         {
             BeginRecovery br = (BeginRecovery) request;
@@ -240,6 +265,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
                 if (!r.closed && r.txnId.equals(txnId) && r.coordinator.equals(message.src()) && r.ballot.compareTo(br.ballot) < 0) close(r);
             Recovery r = byKey.computeIfAbsent(List.of(txnId, br.ballot, message.src()), k -> {
                 Recovery nr = new Recovery(txnId, br.ballot, message.src(), br.route, seq);
+                nr.ballotIndex = ballotIndices.get(txnId).get(br.ballot);
                 recoveries.add(nr);
                 return nr;
             });
@@ -326,6 +352,8 @@ public final class RelationCensus implements DirectedNetwork.Listener
                 St xs = s.get(r.txnId);
                 if (xs != null && xs.knownBeyondPreAccept()) inferring = false;
             }
+        r.classified = true;
+        r.inferringQ = inferring;
         count("recoveries with Q");
         TxnId x = r.txnId;
         Map<RoutingKey, Set<String>> perKey = new TreeMap<>();
@@ -420,6 +448,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
         else if (xEarlier)
         {
             if (decidedNotWitnessing) rows.add(decided == members ? "B1 L decided at all of Q_k, not witnessing E" : "B1 L decided at part of Q_k, not witnessing E");
+            if (decidedNotWitnessing && decided == 1 && members > 1) rows.add(B1_ONE);
             else if (anyDecided && !decidedUnknown) rows.add("B2 L decided at Q_k, witnessing E");
             if (!anyDecided)
             {
@@ -472,6 +501,7 @@ public final class RelationCensus implements DirectedNetwork.Listener
         }
         if (bridge && lWitnessesE) rows.add("B9 bridge E<Z<L: L witnesses Z not E, Z witnesses E");
         for (String row : rows) count(row);
+        r.pairRows.put(List.of(y, k), rows);
         Set<String> labels = new TreeSet<>();
         for (String row : rows) if (row.startsWith("B")) labels.add(row.substring(0, row.indexOf(' ')));
         return labels;
@@ -494,6 +524,8 @@ public final class RelationCensus implements DirectedNetwork.Listener
         long runs, cpuNanos;
         final Map<String, Long> counts = new TreeMap<>(), runsWith = new TreeMap<>(), outcomes = new TreeMap<>();
         final long[] branches = new long[accord.api.BranchEventListener.Branch.values().length];
+        /** the relation genes' requested-vs-achieved counts, keyed "<value> | <stat>" (see {@link #relations}) */
+        final Map<String, Long> rel = new TreeMap<>();
 
         Arm(String name, String params, List<ScenarioOptions> options)
         {
@@ -589,10 +621,129 @@ public final class RelationCensus implements DirectedNetwork.Listener
         arm.cpuNanos += r.cpuNanos;
         if (census[0] == null) return;
         census[0].finish();
+        relations(arm, r, census[0]);
         for (Map.Entry<String, Long> e : census[0].run.entrySet())
         {
             arm.counts.merge(e.getKey(), e.getValue(), Long::sum);
             arm.runsWith.merge(e.getKey(), 1L, Long::sum);
+        }
+    }
+
+    /** @return the census row a gene's value asks for at (R, partner, key) */
+    static String target(accord.test.impl.directed.schedule.Relations.Request q)
+    {
+        switch (q.value)
+        {
+            case LATE_BLIND_DECIDED: return "ONE".equals(q.spread) ? B1_ONE : "ALL".equals(q.spread) ? B1_ALL : B1_PART;
+            case LATE_BLIND_ACCEPTED: return B3;
+            case EARLY_ABOVE_DEP: return B4A;
+            default: return null;
+        }
+    }
+
+    /** @return the planned recovery's classified BeginRecovery round (its first ballot by its parts flows), or null */
+    @Nullable Recovery recoveryOf(@Nullable List<accord.test.impl.directed.schedule.Flow> flows, TxnId x)
+    {
+        if (flows == null || x == null) return null;
+        for (accord.test.impl.directed.schedule.Flow f : flows)
+        {
+            if (f.ballot() <= 0 || f.node == null) continue;
+            for (Recovery r : recoveries)
+                if (r.classified && r.txnId.equals(x) && r.ballotIndex == f.ballot() && r.coordinator.equals(f.node)) return r;
+        }
+        return null;
+    }
+
+    /** why {@link #recoveryOf} found none (diagnostic) */
+    String whyNoRecovery(@Nullable List<accord.test.impl.directed.schedule.Flow> flows, TxnId x)
+    {
+        if (flows == null || flows.isEmpty()) return "R began no flow";
+        boolean ballot = false, sameIndex = false, unclassified = false, invalidation = false;
+        for (accord.test.impl.directed.schedule.Flow f : flows)
+        {
+            if (f.ballot() <= 0) continue;
+            ballot = true;
+            if (f.label(9).contains(".INV")) invalidation = true;
+            for (Recovery r : recoveries)
+                if (r.txnId.equals(x) && r.ballotIndex == f.ballot())
+                {
+                    sameIndex = true;
+                    if (r.coordinator.equals(f.node) && !r.classified) unclassified = true;
+                }
+        }
+        if (DEBUG && ballot && !sameIndex && debugged++ < 6)
+        {
+            StringBuilder sb = new StringBuilder("DEBUG-NOREC flows");
+            for (accord.test.impl.directed.schedule.Flow f : flows) sb.append(' ').append(f.label(9)).append('/').append(f.node).append('/').append(f.ballot());
+            sb.append(" recoveries of X:");
+            for (Recovery r : recoveries) if (r.txnId.equals(x)) sb.append(' ').append(r.ballotIndex).append('@').append(r.coordinator).append(r.classified ? "c" : "u");
+            sb.append(" indices ").append(ballotIndices.get(x));
+            System.out.println(sb);
+        }
+        return !ballot ? "R's flow sent no ballot" : unclassified ? "no RecoverOk heard before its next round" : sameIndex ? "ballot index at another node"
+               : invalidation ? "R became an invalidation (BeginInvalidation)" : "R sent no BeginRecovery (only other rounds at its ballot)";
+    }
+
+    /**
+     * The relation genes' requested vs achieved (R-coverage.md C.6), per non-NONE value: requests, voids (by reason),
+     * the partner's TxnId order against the requested one (LATE: partner above X), how R started (its anchor reached or
+     * a fallback), whether R's BeginRecovery had a classified quorum, whether the partner was seen at Q_k, the target
+     * row at (R, partner, key) achieved, achieved where R had to infer X's fast path, achieved with another partner on the
+     * key, and, when missed, the first row seen for the partner (what R's quorum saw instead).
+     */
+    static void relations(Arm arm, DirectedBurn.Result r, RelationCensus census)
+    {
+        if (!(r.director instanceof accord.test.impl.directed.schedule.RoundEngine)) return;
+        accord.test.impl.directed.schedule.RoundEngine engine = (accord.test.impl.directed.schedule.RoundEngine) r.director;
+        List<accord.test.impl.directed.schedule.Relations.Request> requests = engine.relationRequests();
+        if (requests.isEmpty()) return;
+        accord.test.impl.directed.schedule.ScheduleContext context = engine.context();
+        Map<String, List<accord.test.impl.directed.schedule.Flow>> planned = engine.plannedPartsFlows();
+        Map<String, Long> out = arm.rel;
+        java.util.function.Consumer<String> inc = key -> out.merge(key, 1L, Long::sum);
+        for (accord.test.impl.directed.schedule.Relations.Request q : requests)
+        {
+            if (q.value == accord.test.impl.directed.schedule.Relations.Value.NONE) { inc.accept("NONE | genes"); continue; }
+            String v = q.value + (q.spread != null ? "/" + q.spread : "");
+            inc.accept(v + " | a requests");
+            if (q.voidReason != null) { inc.accept(v + " | b void"); inc.accept(v + " | b void: " + q.voidReason); continue; }
+            TxnId x = context.txnId(q.x), y = context.txnId(q.partner);
+            if (x == null || y == null) { inc.accept(v + " | c X or partner never issued"); continue; }
+            boolean late = q.value != accord.test.impl.directed.schedule.Relations.Value.EARLY_ABOVE_DEP;
+            inc.accept(v + " | c partner TxnId order " + ((y.compareTo(x) > 0) == late ? "as requested" : "inverted"));
+            String start = engine.relationStarts.get(q.label);
+            inc.accept(v + " | d R started: " + (start == null ? "not started (or by another path)" : start) + (q.anchor == null ? " (anchor set by another gene)" : ""));
+            Recovery rec = census.recoveryOf(planned.get(q.label), x);
+            if (rec == null) { inc.accept(v + " | e R without a classified quorum: " + census.whyNoRecovery(planned.get(q.label), x)); continue; }
+            inc.accept(v + " | e R with a quorum");
+            if (rec.inferringQ) inc.accept(v + " | e R with a quorum, inferring");
+            RoutingKey k = accord.impl.PrefixedIntHashKey.key(0, q.key, accord.burn.BurnTestBase.hash(q.key)).toUnseekable();
+            Set<String> rows = rec.pairRows.get(List.of(y, k));
+            String target = target(q);
+            boolean achieved = rows != null && rows.contains(target);
+            if (rows == null) inc.accept(v + " | f partner not seen at Q_k");
+            if (achieved)
+            {
+                inc.accept(v + " | g ACHIEVED");
+                if (rec.inferringQ) inc.accept(v + " | g ACHIEVED, inferring");
+                inc.accept(v + " | g ACHIEVED, partner TxnId order " + ((y.compareTo(x) > 0) == late ? "as requested" : "inverted"));
+            }
+            else
+            {
+                boolean other = false;
+                for (Map.Entry<List<Object>, Set<String>> e : rec.pairRows.entrySet())
+                    if (e.getKey().get(1).equals(k) && !e.getKey().get(0).equals(y) && e.getValue().contains(target)) other = true;
+                if (other) inc.accept(v + " | h achieved with another partner only");
+                if (rows != null && q.value == accord.test.impl.directed.schedule.Relations.Value.LATE_BLIND_DECIDED
+                    && (rows.contains(B1_PART) || rows.contains(B1_ALL))) inc.accept(v + " | h B1 at another spread");
+                if (rows != null)
+                {
+                    String seen = "(none of the rows)";
+                    for (String row : ROWS)
+                        if (rows.contains(row) && !row.startsWith("pairs")) { seen = row.trim(); break; }
+                    inc.accept(v + " | i missed, partner seen as: " + seen);
+                }
+            }
         }
     }
 
@@ -620,6 +771,24 @@ public final class RelationCensus implements DirectedNetwork.Listener
                 if ((b.name().startsWith("RECOVER_REPLY_") || b.name().startsWith("RECOVER_AWAIT_REPLY_")) && arm.branches[b.ordinal()] > 0)
                     branches.append(' ').append(b.name().substring("RECOVER_".length())).append('=').append(arm.branches[b.ordinal()]);
             System.out.println(branches);
+            if (!arm.rel.isEmpty())
+            {
+                System.out.printf("  relation genes, requested vs achieved (per run; achieved: of non-void requests, Wilson 95%%):%n");
+                Set<String> values = new TreeSet<>();
+                for (String key : arm.rel.keySet()) if (!key.startsWith("NONE")) values.add(key.substring(0, key.indexOf(" | ")));
+                for (String v : values)
+                {
+                    long req = arm.rel.getOrDefault(v + " | a requests", 0L), nonVoid = req - arm.rel.getOrDefault(v + " | b void", 0L);
+                    long ach = arm.rel.getOrDefault(v + " | g ACHIEVED", 0L), inf = arm.rel.getOrDefault(v + " | e R with a quorum, inferring", 0L);
+                    long achInf = arm.rel.getOrDefault(v + " | g ACHIEVED, inferring", 0L);
+                    double[] w = RarePanel.wilson(ach, nonVoid), wi = RarePanel.wilson(achInf, inf);
+                    System.out.printf("  %-26s requests %.3f/run, non-void %d, ACHIEVED %d = %.1f%% [%.1f,%.1f]; at inferring R %d of %d = %.1f%% [%.1f,%.1f]%n",
+                                      v, (double) req / Math.max(1, arm.runs), nonVoid, ach, 100.0 * ach / Math.max(1, nonVoid), 100 * w[0], 100 * w[1],
+                                      achInf, inf, 100.0 * achInf / Math.max(1, inf), 100 * wi[0], 100 * wi[1]);
+                }
+                for (Map.Entry<String, Long> e : arm.rel.entrySet())
+                    System.out.printf("    %9d  %s%n", e.getValue(), e.getKey());
+            }
         }
     }
 }
