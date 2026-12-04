@@ -50,6 +50,14 @@ public class ScenarioOptions
      * {@code -blind-writes v|lo/hi|lo/mode/hi}); each write is blind with that share; null: none
      */
     public @Nullable float[] blindWrites;
+    /**
+     * if non-null, the law of a genome's chance that each data-store operation of its transactions is delayed outside
+     * the command store's queue ({@link TimedDataStore}, Track BC proposal 20; text {@code -data-latency v|lo/hi|lo/mode/hi});
+     * null: none (every operation a task on the store's queue, as before)
+     */
+    public @Nullable float[] dataLatency;
+    /** with {@link #dataLatency}, the law of a genome's maximum delay in milliseconds (text {@code -data-latency-ms}); null: 100 */
+    public @Nullable float[] dataLatencyMillis;
     /** if non-null, the replication factors to pick between (repeats weight the choice) */
     public @Nullable int[] rfs;
     /** the probability per shard that its fast path electorate is shrunk to a random subset of its replicas */
@@ -235,6 +243,12 @@ public class ScenarioOptions
                 if (split.length > 3) throw new IllegalArgumentException("-blind-writes v|lo/hi|lo/mode/hi: " + value);
                 break;
             }
+            case "-data-latency":
+                dataLatency = parseLaw("-data-latency", value);
+                break;
+            case "-data-latency-ms":
+                dataLatencyMillis = parseLaw("-data-latency-ms", value);
+                break;
             case "-ops-weights":
             {
                 String[] split = value.split("/");
@@ -355,6 +369,17 @@ public class ScenarioOptions
         return this;
     }
 
+    /** a law {@code v|lo/hi|lo/mode/hi} (see {@link Genome#fromLaw}) */
+    private static float[] parseLaw(String option, String value)
+    {
+        String[] split = value.split("/");
+        if (split.length > 3) throw new IllegalArgumentException(option + " v|lo/hi|lo/mode/hi: " + value);
+        float[] law = new float[split.length];
+        for (int i = 0 ; i < split.length ; ++i)
+            law[i] = Float.parseFloat(split[i]);
+        return law;
+    }
+
     private static String slashed(float[] values)
     {
         StringBuilder sb = new StringBuilder();
@@ -427,6 +452,8 @@ public class ScenarioOptions
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
         if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
         if (blindWrites != null) sb.append(" -blind-writes ").append(slashed(blindWrites));
+        if (dataLatency != null) sb.append(" -data-latency ").append(slashed(dataLatency));
+        if (dataLatencyMillis != null) sb.append(" -data-latency-ms ").append(slashed(dataLatencyMillis));
         if (rfs != null) sb.append(" -rf ").append(Arrays.stream(rfs).mapToObj(Integer::toString).collect(Collectors.joining(",")));
         if (electorateChance > 0) sb.append(" -electorates ").append(electorateChance);
         if (voteChance > 0) sb.append(" -votes ").append(voteChance);
@@ -480,7 +507,7 @@ public class ScenarioOptions
     public String toString()
     {
         return (keys > 0 ? "keys=" + keys : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
-               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
+               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (dataLatency != null ? ",dataLatency=" + slashed(dataLatency) : "") + (dataLatencyMillis != null ? ",dataLatencyMillis=" + slashed(dataLatencyMillis) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }
 }
