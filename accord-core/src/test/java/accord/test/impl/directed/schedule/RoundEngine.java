@@ -3727,8 +3727,15 @@ public class RoundEngine extends ScheduleDirector
         }
         {
             for (SFlow flow : flows)
+            {
+                // (R63: an anchor the relation gene set is left to it: the materialised text keeps its relations line, which
+                //  compiles it again; written as an explicit gene, the replay's relation found it taken and lost its starts,
+                //  holds' scope and crash exemption)
+                if (Relations.on(schedule) && !schedule.anchorGenes.containsKey(flow.genes.label()) && relations().anchors.containsKey(flow.genes.label()))
+                    continue;
                 if (flow.genes.type != Schedule.FlowType.COORD || flow.genes.op > 0)
                     m.anchorGenes.putIfAbsent(flow.genes.label(), (anchorOf.containsKey(flow) ? anchorOf.get(flow) : resolvedAnchor(flow, null)).spec());
+            }
             int index = 0;
             for (Step part : faults)
                 if (part.kind == StepKind.NODE_FAULT && part.fault != null)

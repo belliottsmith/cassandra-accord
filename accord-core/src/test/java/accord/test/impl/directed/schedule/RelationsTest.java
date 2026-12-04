@@ -161,6 +161,19 @@ public class RelationsTest
         Assertions.assertEquals(0.3, all / (double) n, 0.08);
     }
 
+    /** the relation gene's runs replay from their materialised schedules (R63: its anchors were written as explicit genes, so the replay found them taken) */
+    @Test
+    public void materialisedReplays()
+    {
+        accord.test.impl.directed.DirectedBurn.configure();
+        String params = "late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,neitherQuorum=true,seqHeadRank=true,"
+                        + "placeAwayFromCoords=true,homeCoordChance=0.25,seqOlderFirst=0.75,seqClock=TAIL,seqFate=TOTAL,idle=JUMP,crashModel=RUN,holdChance=0.3,"
+                        + "laws=coordinatorCrashChance:0.2/0.55/0.9+recCrashSuccessorOnly:0.5+crossCrash:0.5+fateSharedShare:0.1/0.35/0.6"
+                        + "+relLateBlindDecided:0.1/0.3/0.5+relLateBlindAccepted:0.05/0.2/0.3+relEarlyAboveDep:0.05/0.15/0.3+relEarlyAboveBlindDecides:0.05/0.1/0.2"
+                        + "+relBridge:0.05/0.1/0.2+relPrivilegedBlind:0/0.05/0.1";
+        accord.test.impl.directed.DirectedBurn.assertLevelsMaterialised(Long.getLong("relations.materialise.seed", 1L), "-keys 1 -ops 2-3 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 60 -director schedule -schedule-params " + params, 24);
+    }
+
     @Test
     public void explicitGene()
     {
