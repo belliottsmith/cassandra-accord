@@ -82,6 +82,12 @@ final class Starts
             int row = (flow.knowledge == null ? Schedule.StartKnowledge.WITNESS : flow.knowledge).ordinal();
             flow.entry = Schedule.entryOf(java.util.Arrays.copyOfRange(d.schedule.entryWeights, 4 * row, 4 * row + 4), flow.genes.entryDraw);
         }
+        if (flow.genes.entryPoint == null && flow.genes.type == Schedule.FlowType.REC && d.relationStart(flow) != null && flow.entry != Schedule.Entry.RECOVER)
+        {
+            // (R57: a relation gene's recovery recovers, started where X is known)
+            d.counts.merge("relation start entry RECOVER (drawn " + flow.entry + ")", 1, Integer::sum);
+            flow.entry = Schedule.Entry.RECOVER;
+        }
         boolean maybe = flow.isMaybe();
         Schedule.RecoveryStart via = maybe ? Schedule.RecoveryStart.PREPARE : flow.via();
         // (Recover needs the transaction's definition: the client's, which the harness knows once it is issued)
@@ -160,6 +166,8 @@ final class Starts
                 if (id.id == flow.genes.node && !d.isolated.containsKey(id)) return id;
             return null;
         }
+        Id relation = d.relationStart(flow);
+        if (relation != null) return relation;
         if (d.schedule.recSameNodeChance > 0 && flow.genes.type == Schedule.FlowType.REC && flow.genes.index >= 2
             && Schedule.unitOf(Schedule.mix(d.schedule.levelsSeed ^ Schedule.mix(("recSameNode:" + flow.genes.label()).hashCode()))) < d.schedule.recSameNodeChance)
         {
