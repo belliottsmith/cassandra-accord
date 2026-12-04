@@ -61,11 +61,12 @@ public class ScenarioOptions
     public @Nullable float[] keysWeights;
 
     /**
-     * the benchmarks' workload (Track A generation 6), each part one line to switch: the transaction count (queue 59's
-     * verdict: {@code -ops 1-2} or {@code -ops 1-4}), the key count (2-key workloads in the mix: half the genomes), blind
-     * writes (empty while out; once queue 62 reads: {@code -blind-writes 0/0.2/0.5}, MB's)
+     * the benchmarks' workload (Track A generation 6), each part one line to switch: the transaction count ({@code -ops
+     * 1-4}, queue 59's verdict, decided 2026-12-05; was {@code -ops 1-2}), the key count (2-key workloads in the mix: half
+     * the genomes), blind writes (MB's law {@code -blind-writes 0/0.2/0.5}, queue 62 read MB = M at keys 1, decided
+     * 2026-12-05; {@code ""} = none)
      */
-    public static final String BENCH_OPS = "-ops 1-2", BENCH_KEYS = "-keys 1-2", BENCH_BLIND_WRITES = "";
+    public static final String BENCH_OPS = "-ops 1-4", BENCH_KEYS = "-keys 1-2", BENCH_BLIND_WRITES = "-blind-writes 0/0.2/0.5";
     /** the benchmarks' shared options (ParallelBench, RarePanel, RelationCensus): the workload, then the topology */
     public static final String BENCH_OPTIONS = (BENCH_KEYS + ' ' + BENCH_OPS + ' ' + BENCH_BLIND_WRITES).trim().replaceAll(" +", " ")
                                                + " -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3";

@@ -30,7 +30,7 @@ fates and the tail only after the schedule (`idle=JUMP`), placement LOW with S4b
 laws (crash chances, the handoff/race structure, `recSameNodeChance`), G6 in every run and electorate excess 1/1/2
 (and `electorateEdit=READ`: the ELECTORATE mutation redraws an entry the run's shards read, not one of all 8);
 generation 5 (the legacy) replays its reproducers. The benchmarks' workload (`ScenarioOptions.BENCH_OPTIONS`) mixes
-1- and 2-key genomes (`-keys 1-2`).
+1- and 2-key genomes (`-keys 1-2`), 1-4 transactions (`-ops 1-4`) and blind writes (`-blind-writes 0/0.2/0.5`).
 
 ## decision | Decision (a step of the viewer)
 - kind: concept
