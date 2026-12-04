@@ -2182,6 +2182,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (MS's law); FINAL/SPLIT stay options (off); holds off (not screened for failures); blind writes on. Counts are small:
   the post-rebaselining hard set, powered @unseen and failing-run checks are the guard.
 
+- **18:47, A R64: generation 6 = MRS on track-A-gen6 `b1cf8e4d`** (merged with directed-burntest; residual re-fits; all
+  tests, BurnTest unchanged). Would-be Fingerprints: Scenario `3b97ed3b913d544d`, **schedule `0e94702cd5b4de5b`**,
+  known-schedule `89c18d243ec7d15d` (KnownDetections still pins generation 5), **features `abd6c24e006b3bc3`**.
+  KnownDetections keeps its short workload (keys 1, ops 1-2; agreed). **Queue 73**: (1) re-recording searches now
+  (2 jobs, beside queue 60), (2) gen-6 controls after queue 60, (3) quick, hard 8 x 600 s, @unseen 16 x 600 s per config,
+  @heldout2 12 x 120 s per config if (2) clean. Queues 63 and 72 now follow 73.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
