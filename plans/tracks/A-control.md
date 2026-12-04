@@ -4,6 +4,43 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 later (the coordinator's task after R59's merge 9962726d: cut the extra witnessing misses from the
+  releases before quiescence; checkpoint R60).** Fast-forwarded to 59579b9f. BC's not-accept-precommitted proposals
+  (per-hold release after the target's fetch, the SPLIT ballot coupling, invalidation holders) NOT built, per the
+  coordinator (taken to the user as too close to single-fault steering).
+  **Built `48074d9a`** (Fingerprints Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule
+  89c18d243ec7d15d identical; **features adcc8aa258e5375a**; KnownDetections, DirectedHarness, DirectedBurnTest x2,
+  RelationsTest, ExplainerSync, LawsTest, FeatureCoverageTest pass; BurnTest -s 1 956/0/41/2/1; sanity MR|MRN 0
+  failed on control/control-epochs keys 1/2, `bench/A-r60/AR-*.txt`).
+  - **Measured first (the trace now counts L's Accept repliers and how X's held PreAccept was released; Inventory
+    control 3,000 runs, `bench/A-r60/inv-trace.txt`):** of LATE_BLIND_DECIDED genes traced (5.6% of runs), L's voter
+    knew X at L's **Accept** as **X's node** in 1.7% of runs (~30%): L's Accept to X's node is not held and its reply
+    adds deps. X's PreAccept released before quiescence reached L's Accept voters in only 0.5% of runs. So R59's B2
+    rise was mostly not the release order. Release order alone (prelim `prelim.txt`, v3 OLDEST | OWN_FIRST |
+    OWN_ONLY): no change in ACHIEVED (SOME 13.1/13.3/13.4%).
+  - **(1) Compilation 4 (`relVersion` default 4; 3 kept):** the LATE values and BRIDGE also hold **L's Accept** from
+    the recipients X's PreAccept has reached until L has decided (hold `:LA`, kind ACCEPT, same anchor/scope as L's
+    PreAccept hold).
+  - **(2) `relQuiesceHolds`** (OLDEST = R59's, texts without the token; **OWN_FIRST, the default**; OWN_ONLY; text
+    token `quiesce=<value>`): before a quiescence start, first the holds of the flow the release anchor waits on (its
+    own messages), then the others; OWN_ONLY keeps the others through the quiescence start (the final "nothing else
+    can happen" release still frees them). Counted `hold released before quiescence starts own|other`.
+  - **Prelim (RelationCensus 40 s per arm, @control, ops 1-4, `prelim2.txt`), ACHIEVED of non-void, v3 | v4 OLDEST |
+    v4 OWN_FIRST | v4 OWN_ONLY:** LATE_BLIND_DECIDED ONE 8.7 | **11.6** | 11.9 | 11.9%, SOME 13.1 | **17.0** | 17.0 |
+    17.2%, ALL 12.9 | 14.1 | 14.7 | 15.4%; LATE_BLIND_ACCEPTED 20.3 | 19.5 | 19.5 | 19.0%; EARLY_ABOVE_DEP 10.1 | 10.5 |
+    10.3 | 9.0%. B2 misses (SOME) 169 | 137 | 144 | 128. So compilation 4 is the gain (ONE/SOME CIs separate);
+    the release order is null at this power. Inventory at v4 (`inv-trace4.txt`): "AC: X's PreAccept released before
+    quiescence" 0.6% of runs (OLDEST) -> ~0.0% (OWN_FIRST, OWN_ONLY); AC: X's node 1.7 -> 0.4-0.5%. OWN_FIRST made the
+    default on mechanism (it removes that witnessing path and keeps R59's other releases); OWN_ONLY not chosen (no
+    measured gain, EARLY_ABOVE_DEP 9.0% the lowest, R inferring more often but achieving less: 20.4% vs 24-26%).
+  - **Remaining largest witnessing source:** L's PreAccept voter is X's node (1.3-1.6% of runs at v4, ~25% of traced):
+    L's PreAccept hold to X's reach released before quiescence (L needs that vote: inherent), or reaching X's node
+    before X's own local PreAccept has (the hold's scope is `voted(X)` at L's event). Not built: holding L's PreAccept
+    to X's node by node rather than by X's reach (`onlyNode`) would cover the second case.
+  - **Request (h):** `bench/A-r60/request-relcheck.sh` at `48074d9a` (R's relcheck, 300 s per arm, arms off | MR (v4,
+    OWN_FIRST) | MR3 (relVersion=3, OLDEST: R59) | MRN (OWN_ONLY); ~20 CPU-min, one JVM -> `bench/A-r60/relcheck.txt`).
+    (d)/(e) still wait. **Checkpoint R60.**
+
 - **2026-12-05 (the coordinator's decision on R58's question; checkpoint R59).** Fast-forwarded to f8e5ef17.
   **Built `bbe9eefc`: compilation 3** (`relVersion` default 3; 2 and 1 kept; Fingerprints Scenario/schedule/
   known-schedule identical, features 62aaa59fe2399d21; gates pass; BurnTest 956/0/41/2/1; sanity MR|MRC 0 failed on
