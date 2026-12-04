@@ -2057,6 +2057,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   by any flow (oracle-defined) first; exempting the partner's coordinator from the crash draw for such genes as an
   option, measured. Queue 66: relcheck at R58 after queue 65's R57 run. Open for R: why E's accepted deps lack X (B4b).
 
+- **02:01, R59 merged (track-A `bbe9eefc`/`2ef143ef`; features `62aaa59fe2399d21`; tests pass) and BC's hold funnel
+  (`4a09f723`, merge `9962726d`):** compilation 3 (default): R anchored on L's Accept/decision by any flow; live relation
+  holds released before a quiescence start; `relPartnerNoCrash` (off; arm MRC). Achieved ~unchanged (LATE_BLIND_DECIDED
+  8.4/13.1/12.7%, MRC 9.5/15.5/14.7%; LATE_BLIND_ACCEPTED 20.6%; EARLY_ABOVE_DEP 10.1%); anchor reached 72% (passes),
+  but releasing holds before quiescence let X reach L's voters (misses 107 -> 186). Queue 67: relcheck (g) after 66.
+  **BC on not-accept-precommitted with the hold and SPLIT (1M runs, keys 2):** step 4 unchanged in every arm (~1.3e-4),
+  step 5 0: a met hold delivers the NotAccept right after BeginRecovery reaches the replica (just promised: rejected);
+  hold and SPLIT fates are independent per replica; 95% of holds are the original coordinator's. BC proposes a per-hold
+  release after the target's fetch, coupling a recipient's lost SPLIT ballot fate with it, and invalidation holders.
+  **Coordinator: not built** (too close to single-fault steering); for the user. BC's funnel probe bug fixed (a
+  ClassCastException in its hook made two spurious failures; earlier counts unaffected).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
