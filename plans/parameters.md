@@ -10,8 +10,10 @@ updates this file.
   TAIL, placeCoord LOW, fateWeights 0.45/0.3/0.25, restSupersededDrop 0.6, neitherHeadChances 0.2/0.5, neitherQuorum,
   seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25, seqOlderFirst 0.75, crashModel RUN with M's laws
   (coordinatorCrashChance 0.2/0.55/0.9, firstRecoveryCrashChance 0/0.015/0.27, handoffCrashChance 0.5/0.75/1,
-  recCrashSuccessorOnly 0.5, crossCrash 0.5, recSameNodeChance 0/0.1/0.2), gapShares 0.5/0.5/0.5/1 with
-  timeoutDelayWeights 0/1, electorateExcessWeights 1/1/2). `-schedule-defaults 5` replays generation 5 (the table
+  recCrashSuccessorOnly 0.5, crossCrash 0.5, recSameNodeChance 0/0.1/0.2; since queue 70 also fateSharedShare
+  0.1/0.35/0.6 and the relation gene's relLateBlindDecided 0.05/0.15/0.3, relLateBlindAccepted 0.02/0.1/0.2,
+  relEarlyAboveDep 0.02/0.07/0.15, relFocusChance 0.15, relContrast 0/0.3/0.6), gapShares 0.5/0.5/0.5/1 with
+  timeoutDelayWeights 0/1, electorateExcessWeights 1/1/2, electorateEdit READ). `-schedule-defaults 5` replays generation 5 (the table
   below); texts of both parse alike. The benchmarks' workload is `ScenarioOptions.BENCH_OPTIONS` (`-keys 1-2 -ops 1-4
   -blind-writes 0/0.2/0.5` with the topology), one line each for the transaction count, the key mix and blind writes.
 - **Generation 5 (Track A's re-baselining, 2026-11-27).** The defaults below are generation 5, the only generation:

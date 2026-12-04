@@ -197,12 +197,14 @@ public class FeatureCoverage
                  "voteChance", "voteCountWeights", "voteRoleWeights", "electorateChance",
                  "electorateGenes", "S.keys", "S.minOps", "S.maxOps", "S.rfs", "S.electorateChance", "S.voteChance",
                  "S.singleRecovery=true", "S.director=SCHEDULE", "S.arrivalFeatures=false"),
+        // (R64, generation 6 with SHARED and the relation gene: seqClock=TAIL is left to seq-clock-tail (insensitive in these
+        //  200 runs: under idle=JUMP a segment's slot rarely waits on the tail) and recoveryYHeadWeights to recovery-y-heads)
         // (R63: seqClock, placeAwayFromCoords, coordinatorAnchorProfileWeights, tailActionChance, crashNodeChance and
         //  voteMaxRejectChance moved here from schedule-defaults' 40 runs, insensitive there with generation 6's pending
         //  fate-mode or relation laws)
         schedule("schedule-defaults-line", 200,
-                 "seqClock=TAIL", "placeAwayFromCoords=true", "coordinatorAnchorProfileWeights", "tailActionChance", "crashNodeChance",
-                 "voteMaxRejectChance", "suspectWeights", "coordinatorAnchorProfileChance", "faultRecoveryWeights", "recoveryYHeadWeights",
+                 "placeAwayFromCoords=true", "coordinatorAnchorProfileWeights", "tailActionChance", "crashNodeChance",
+                 "voteMaxRejectChance", "suspectWeights", "coordinatorAnchorProfileChance", "faultRecoveryWeights",
                  "voteRejectDrawChance", "S.gateChance"),
         scheduleKeys2("schedule-keys2-defaults", 100, "anchorAllChance", "invalidateHomeWeight", "perShardChance"),
         scheduleGuided("schedule-guided", false, 150),
@@ -255,6 +257,7 @@ public class FeatureCoverage
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),
         feature("idle-jump", " -schedule-params late=SEQUENCE,seqFate=TOTAL,idle=JUMP", 40, "idle=JUMP"),
         feature("seq-clock-tail", " -schedule-params late=SEQUENCE,seqClock=TAIL", 40, "seqClock=TAIL"),
+        feature("recovery-y-heads", " -ops 2-3 -schedule-params recoveryYHeadWeights=0.3/0", 60, "recoveryYHeadWeights"),
         feature("place-away", " -schedule-params placeAwayFromCoords=true", 100, "placeAwayFromCoords=true"),
         feature("home-coord", " -schedule-params homeCoordChance=0.5", 200, "homeCoordChance"),
         feature("neither-quorum", " -schedule-params neitherHeadChances=0.2/0.5,neitherQuorum=true", 40, "neitherQuorum=true"),

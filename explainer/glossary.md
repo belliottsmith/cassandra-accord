@@ -27,7 +27,8 @@ schedule also draws the coordinators' roles and the electorates (proposal 8).
 **Generations:** the schedule director's defaults are a generation (`-schedule-defaults <g>`, printed in every
 reproducer). Generation 6 (the default; `Schedule.GEN6` over generation 5's field values) is late SEQUENCE with TOTAL
 fates and the tail only after the schedule (`idle=JUMP`), placement LOW with S4bO's options, RUN crashes with per-run
-laws (crash chances, the handoff/race structure, `recSameNodeChance`), G6 in every run and electorate excess 1/1/2
+laws (crash chances, the handoff/race structure, `recSameNodeChance`, the SHARED fate mode `fateSharedShare`
+0.1/0.35/0.6 and the relation gene's MR weights), G6 in every run and electorate excess 1/1/2
 (and `electorateEdit=READ`: the ELECTORATE mutation redraws an entry the run's shards read, not one of all 8);
 generation 5 (the legacy) replays its reproducers. The benchmarks' workload (`ScenarioOptions.BENCH_OPTIONS`) mixes
 1- and 2-key genomes (`-keys 1-2`), 1-4 transactions (`-ops 1-4`) and blind writes (`-blind-writes 0/0.2/0.5`).
@@ -391,7 +392,7 @@ unmet and its message rejoins the pending set; while live no other rule releases
 
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene
-- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation trace`, `relation crash exempt`
+- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation NONE`, `relation trace`, `relation crash exempt`
 - params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast, relVersion, relQuiesceHolds, relPartnerNoCrash
 - code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
 - design: R-coverage.md Part C; A-control.md "The relation gene"

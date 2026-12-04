@@ -113,18 +113,18 @@ public class Schedule
     public static final int LEGACY_GENERATION = 5;
 
     /**
-     * generation 6's per-flow fate modes as laws (Track A R52): "" while out; flip in by this one line once the
-     * failing-run rates (queue 62) read: {@code "+fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5"} (MF's), or
-     * SHARED only, {@code "+fateSharedShare:0.1/0.35/0.6"} (MS's, the screen's queue 70)
+     * generation 6's per-flow fate modes as laws (Track A R52): SHARED only, MS's {@code "+fateSharedShare:0.1/0.35/0.6"},
+     * in since queue 70 (2026-12-05: MRS passed the screen, pooled +10% vs M; MF's FINAL too trended negative in queue
+     * 62 and stays an option); {@code ""} = out
      */
-    static final String GEN6_FATE_MODE_LAWS = "";
+    static final String GEN6_FATE_MODE_LAWS = "+fateSharedShare:0.1/0.35/0.6";
     /**
-     * generation 6's relation gene (Track A R55-R60, compilation 4, relQuiesceHolds OWN_FIRST, both its defaults): ""
-     * while out; flip in by this one line once its screen (queue 70) reads: MR's laws
+     * generation 6's relation gene (Track A R55-R60, compilation 4, relQuiesceHolds OWN_FIRST, both its defaults): MR's
+     * laws, in since queue 70 (with SHARED: MRS passed; MR alone lost privileged-coord-wp, p 0.03); {@code ""} = out
      * {@code "+relLateBlindDecided:0.05/0.15/0.3+relLateBlindAccepted:0.02/0.1/0.2+relEarlyAboveDep:0.02/0.07/0.15+relFocusChance:0.15+relContrast:0/0.3/0.6"},
      * or MRZ's (MR's and {@code "+relEarlyAboveBlindDecides:0.02/0.08/0.2+relEarlyCommittedBlind:0.01/0.06/0.15+relBridge:0.01/0.05/0.12+relPrivilegedBlind:0/0.04/0.1"})
      */
-    static final String GEN6_RELATION_LAWS = "";
+    static final String GEN6_RELATION_LAWS = "+relLateBlindDecided:0.05/0.15/0.3+relLateBlindAccepted:0.02/0.1/0.2+relEarlyAboveDep:0.02/0.07/0.15+relFocusChance:0.15+relContrast:0/0.3/0.6";
     /** generation 6's hold across a recovery (Track A R56, MH's): "" while out; in: {@code "holdChance=0.5,"} */
     static final String GEN6_HOLDS = "";
     /** generation 6's ELECTORATE mutation (R54's finding): an entry the run's shards read; one line to switch off ({@code ""}) */
