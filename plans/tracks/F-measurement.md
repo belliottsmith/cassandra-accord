@@ -2020,6 +2020,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   62): MR controls on the 9 controls. R resumed: census requested-vs-achieved (A's Request b). A's 2x2 screen (c, ~60
   CPU-h) after (a) and (b).
 
+- **00:16, R's requested-vs-achieved census merged (track-R3 `4f0878dc`/`7d96ddef`, merge `2be85597`; gates pass, 11
+  tests):** the R55 gene achieves about the base rate: LATE_BLIND_DECIDED 0.7-1.0% of non-void requests (off 1.3%),
+  LATE_BLIND_ACCEPTED 4.0% (2.8%), EARLY_ABOVE_DEP 7.4% (6.5%); per run B1 +6%, B3 +28%, B4a +19% (focus runs +12/41/34%):
+  far below the 3x mark. Losses: 44% void (no later conflicting transaction: workload), 16% TxnId order inverted, anchor
+  reached 51%, 37% of non-void requests without a recovery quorum (R becomes an invalidation: its start node lacks X's
+  PreAccept, which the compilation holds back), and L's deps combine its whole PreAccept quorum (at rf 5 at most two
+  replicas outside X's reach). R's proposals (D.3): a cross-flow hold (X's requests to unreached replicas wait until L's
+  PreAccept quorum replied), start R where X is known, a longer fallback for relation anchors, re-resolve partners by
+  TxnId. **A's 2x2 screen (c) held** until the gene passes R's marks (D.4); A is building the hold now. R-relcheck run
+  deferred to A's next compilation.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
