@@ -2131,6 +2131,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   held-out lines; then gen-6 controls on all 9 controls. Replica-execution (A's reading): its first site's window may
   never open with instant data-store operations. **BC fresh:** a funnel to settle that (1 core).
 
+- **14:05, BC's replica-execution funnel merged (track-BC `5d972024`, merge `16988f6f`; gates pass):** 330k runs, 0
+  failures. Site 1 harmless by construction (a blind write's read reads no key: the fault only turns OK into Redundant;
+  423/426 activations still got an OK elsewhere, 3 resolved by polling). Site 2 (replica skipping the future-write check)
+  only in replica-execution-detects: the check never found a future write (0 in 150k): data operations are tasks on the
+  store's FIFO queue, later conflicting writes wait locally, and the one bypassing path goes only to replicas reporting
+  all deps applied. **Proposal 20 (approved): a timed data store** (data reads/writes with simulated latency, not bound
+  to the store's FIFO order), off by default; BC building it, then controls and the replica-execution-detects pair.
+  Sighting: an H2_22 switch name on a CommandsForKey line (Decision 20).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
