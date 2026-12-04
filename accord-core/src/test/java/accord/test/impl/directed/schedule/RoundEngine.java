@@ -808,6 +808,20 @@ public class RoundEngine extends ScheduleDirector
             return redecide(simulation, choices);
         // (a flow whose anchor is never reached starts at quiescence, counted: heals first, then held coordinators in their
         //  order, then recoveries)
+        if (schedule.relVersion >= 3 && !heldBy.isEmpty() && !simulation.isWorkComplete())
+        {
+            // (R59: before any quiescence start, a relation hold (one released by an anchor) still live is released, oldest
+            //  first: its flow may need the held message to progress, and a recovery started now would preempt it)
+            for (Map.Entry<InFlight, Relations.Hold> e : heldBy.entrySet())
+            {
+                InFlight m = e.getKey();
+                if (e.getValue().releaseAnchor == null || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                heldBy.remove(m);
+                pendingSet.remove(m);
+                counts.merge("hold released before quiescence starts", 1, Integer::sum);
+                return released(true, count(deliver(m, "levels release hold quiescence", null)));
+            }
+        }
         if (faultsAndHeals(simulation, true))
             return redecide(simulation, choices);
         {
@@ -2048,6 +2062,12 @@ public class RoundEngine extends ScheduleDirector
          * (text {@code T?<unit>o}); if there is none, the anchor is void and the recovery's own draw applies
          */
         boolean other;
+        /**
+         * (R59, the relation gene's compilation 3) the point on the transaction's rounds of the kind by any flow, as the
+         * oracle sees its decision: a COMMIT point also counts Apply deliveries, and it can no longer be reached only once
+         * the transaction is complete (text: kind suffix {@code *})
+         */
+        boolean anyFlow;
 
         Anchor(int op, @Nullable Levels.RoundKind kind, char side, Levels.Level level, boolean all, int shard)
         {
@@ -2066,6 +2086,7 @@ public class RoundEngine extends ScheduleDirector
             Anchor a = new Anchor(op, kind, side, level, all, shard, opUnit, unrelated);
             a.recovered = recovered && (kind == Levels.RoundKind.ACCEPT || kind == Levels.RoundKind.COMMIT);
             a.other = other;
+            a.anyFlow = anyFlow;
             return a;
         }
 
@@ -2134,7 +2155,7 @@ public class RoundEngine extends ScheduleDirector
 
         String spec()
         {
-            return (isDrawnByKeys() ? "T?" + opUnit + (other ? "o" : unrelated ? "u" : "") : "T" + op) + '/' + (kind == null ? "END" : KINDS[kind.ordinal()] + (recovered ? "+" : "")) + ':' + side + ':' + level + ':' + (shard >= 0 ? "s" + shard : all ? "all" : "any");
+            return (isDrawnByKeys() ? "T?" + opUnit + (other ? "o" : unrelated ? "u" : "") : "T" + op) + '/' + (kind == null ? "END" : KINDS[kind.ordinal()] + (recovered ? "+" : "") + (anyFlow ? "*" : "")) + ':' + side + ':' + level + ':' + (shard >= 0 ? "s" + shard : all ? "all" : "any");
         }
 
         static Anchor parse(String spec)
@@ -2142,8 +2163,10 @@ public class RoundEngine extends ScheduleDirector
             int slash = spec.indexOf('/');
             String[] f = spec.substring(slash + 1).split(":");
             Levels.RoundKind kind = null;
-            boolean recovered = f[0].endsWith("+");
-            String k = recovered ? f[0].substring(0, f[0].length() - 1) : f[0];
+            boolean anyFlow = f[0].endsWith("*");
+            String k0 = anyFlow ? f[0].substring(0, f[0].length() - 1) : f[0];
+            boolean recovered = k0.endsWith("+");
+            String k = recovered ? k0.substring(0, k0.length() - 1) : k0;
             for (int i = 0 ; i < KINDS.length ; ++i) if (KINDS[i].equals(k)) kind = Levels.RoundKind.values()[i];
             int shard = f[3].startsWith("s") ? Integer.parseInt(f[3].substring(1)) : -1;
             String op = spec.substring(1, slash);
@@ -2155,7 +2178,9 @@ public class RoundEngine extends ScheduleDirector
                 a.other = other;
                 return a;
             }
-            return new Anchor(Integer.parseInt(op), kind, f[1].charAt(0), Levels.REACH.parse(f[2]), f[3].equals("all"), shard).recovered(recovered);
+            Anchor a = new Anchor(Integer.parseInt(op), kind, f[1].charAt(0), Levels.REACH.parse(f[2]), f[3].equals("all"), shard).recovered(recovered);
+            a.anyFlow = anyFlow;
+            return a;
         }
     }
 
@@ -2391,6 +2416,25 @@ public class RoundEngine extends ScheduleDirector
         }
     }
 
+    private final Set<String> crashExempted = new HashSet<>();
+
+    /**
+     * (R59, option relPartnerNoCrash) @return true if the flow is a coordinator whose transaction a relation gene needs
+     *         decided (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E), so its crash is not enacted
+     */
+    private boolean crashExempt(SFlow flow)
+    {
+        if (!schedule.relPartnerNoCrash || relations == null || flow.genes.type != Schedule.FlowType.COORD) return false;
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.anchor == null || r.partner != flow.genes.op) continue;
+            if (r.value != Relations.Value.LATE_BLIND_DECIDED && r.value != Relations.Value.BRIDGE && r.value != Relations.Value.EARLY_COMMITTED_BLIND) continue;
+            if (crashExempted.add(flow.genes.label())) counts.merge("relation crash exempt " + r.value, 1, Integer::sum);
+            return true;
+        }
+        return false;
+    }
+
     /** the recoveries whose relation partner's TxnId order has been checked */
     private final Set<String> relationOrderChecked = new HashSet<>();
 
@@ -2421,7 +2465,7 @@ public class RoundEngine extends ScheduleDirector
                 }
             }
         }
-        if (!anchor.recovered && (anchor.kind == Levels.RoundKind.ACCEPT || anchor.kind == Levels.RoundKind.COMMIT) && reached(anchor, "x") == null && never(anchor, null))
+        if (!anchor.recovered && !anchor.anyFlow && (anchor.kind == Levels.RoundKind.ACCEPT || anchor.kind == Levels.RoundKind.COMMIT) && reached(anchor, "x") == null && never(anchor, null))
         {
             for (SFlow f : flows)
             {
@@ -2625,6 +2669,8 @@ public class RoundEngine extends ScheduleDirector
             rounds = roundsOf(label, kind, anchor.recovered);
             fallback = true;
         }
+        if (anchor.anyFlow && kind == Levels.RoundKind.COMMIT)
+            rounds.addAll(roundsOf(label, Levels.RoundKind.APPLY));
         if (!levelMet(x, kind, rounds, anchor.side, anchor.level, anchor.all, anchor.shard))
             return null;
         return what + (fallback ? " reached (kind fallback)" : " reached");
@@ -2782,7 +2828,7 @@ public class RoundEngine extends ScheduleDirector
                 if (flow.genes.type == Schedule.FlowType.REC && flow.genes.op == x && !flow.crashed) live = true;
             ended = context.isComplete(x) || !live;
         }
-        else ended = (coordinator != null && coordinator.crashed) || context.isComplete(x);
+        else ended = anchor.anyFlow ? context.isComplete(x) : (coordinator != null && coordinator.crashed) || context.isComplete(x);
         if (!ended)
             return false;
         String label = "T" + x;
@@ -3222,7 +3268,7 @@ public class RoundEngine extends ScheduleDirector
     private void crashBefore(Round round)
     {
         SFlow flow = flowOf(round.flow);
-        if (flow == null || flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done)
+        if (flow == null || flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done || crashExempt(flow))
             return;
         int slot = slotOf(flow, round);
         if (slot < flow.genes.crashAfter)
@@ -3332,7 +3378,7 @@ public class RoundEngine extends ScheduleDirector
         for (Map.Entry<SFlow, Round> e : lastRoundOf.entrySet())
         {
             SFlow flow = e.getKey();
-            if (flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done) continue;
+            if (flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done || crashExempt(flow)) continue;
             if (busy == null)
             {
                 busy = Collections.newSetFromMap(new IdentityHashMap<>());

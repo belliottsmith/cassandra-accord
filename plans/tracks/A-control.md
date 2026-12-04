@@ -4,6 +4,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 (the coordinator's decision on R58's question; checkpoint R59).** Fast-forwarded to f8e5ef17.
+  **Built `bbe9eefc`: compilation 3** (`relVersion` default 3; 2 and 1 kept; Fingerprints Scenario/schedule/
+  known-schedule identical, features 62aaa59fe2399d21; gates pass; BurnTest 956/0/41/2/1; sanity MR|MRC 0 failed on
+  control/control-epochs keys 1/2, `bench/A-r59/AR-*.txt`).
+  - **(1) R anchored on the partner's decision by any flow** (the oracle's view): an `anyFlow` anchor (text kind
+    suffix `*`) counts every flow's rounds of the kind (the engine's rounds of a label already span flows and
+    ballots), a decision also by Apply deliveries, and is unreachable only once the partner is complete (no
+    early fallback on its coordinator's crash); the R57 "follow" is unused under it. Measured alone (prelim
+    `bench/A-r59/prelim.txt`): little change (SOME reached 64%, quiescence 32%), because the quiescence starts came
+    from **L stalled on the relation holds** (L's PreAccept to X's reach, X's PreAccept to all, held until L decides;
+    with fates dropping others L needed a held recipient), and R's quiescence start preempted the holds' release.
+    **Fix:** a live relation hold (released by an anchor) is released, oldest first, before any quiescence start.
+    Then (`prelim2.txt`): SOME reached **72%** (D.4 mark 3a, >= 70%, passes), quiescence 24%; but B2 misses rose
+    107 -> 186 (X's early-released PreAccept reaches L's voters before L decides). ACHIEVED: LATE_BLIND_DECIDED
+    ONE/SOME/ALL 8.4/13.1/12.7%, LATE_BLIND_ACCEPTED 20.6%, EARLY_ABOVE_DEP 10.1%.
+  - **(2) `relPartnerNoCrash`** (boolean, off by default; text sixth token `noPartnerCrash`): the coordinator of a
+    partner whose decision a gene needs (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E) does not
+    crash (live and dead crash paths; counted `relation crash exempt <value>`). Buys (MRC vs MR, matched, 40 s):
+    LATE_BLIND_DECIDED 9.5/15.5/14.7% (+1-2 points), reached 74%; the cost (fewer crash structures in those runs) is
+    for the relcheck and the screen to show.
+  - **Where it stands against D.4:** mark 1 (>= 50% achieved) fails for every value (best 20%); 3a now passes
+    (SOME); 3b passed at R57 (quorum ~90%); 4 passed for B1 part at R58 (3.4x). The largest remaining misses for
+    SOME: B2 (L witnessing X: the trade-off of releasing the holds before quiescence) and "none of the rows" (174).
+  - **Request (g):** `bench/A-r59/request-relcheck.sh` at `bbe9eefc` (R's relcheck, 300 s per arm, arms off | MR |
+    MRF | MRC; ~20 CPU-min, one JVM -> `bench/A-r59/relcheck.txt`). (d)/(e) still wait. **Checkpoint R59.**
+
 - **2026-12-04 late night (the coordinator's four short checks after R57's merge 46785016; checkpoint R58).**
   Fast-forwarded to 46785016. **Built `b4f68959`** (compilation 2 refined; Fingerprints Scenario/schedule/
   known-schedule identical, features 32f6e4dffbc20b15; all gates pass; BurnTest 956/0/41/2/1; MRZ sanity 0 failed).
