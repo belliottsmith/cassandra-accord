@@ -48,6 +48,13 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
   must infer X's fast path; queue 62's B1/B3/B9 rows were inflated 4-5x by read-read pairs). Fast-forwarded to
   directed-burntest cab6428a first. Next: A builds C.4 (heads H, anchor points, partner P) behind an option; I can
   extend RelationCensus for C.6's requested-vs-achieved check once the director records the genes; fix B6's deps gap.
+- 2026-12-04, session 12: **checkpoint. A's Request (b) prepared.** Fast-forwarded to directed-burntest b1daab91
+  (R55). `RelationCensus` extended with requested vs achieved (4f0878dc; Fingerprints identical; KnownDetections,
+  DirectedHarness, DirectedBurnTest pass). Preliminary (6 CPU-minutes): **the gene achieves its relations at about
+  the base rate** (LATE_BLIND_DECIDED 0.7-1.0%, LATE_BLIND_ACCEPTED 4%, EARLY_ABOVE_DEP 7.4% of non-void requests;
+  per-run gains +6% to +67%): Part D, with the diagnosis (blindness needs a cross-flow hold; R's start where X is
+  known; anchor reach; partner by TxnId order). Request R-relcheck pinned (below). Next: read `relcheck.txt`; review
+  A's next compilation (the hold) with the same check.
 
 ## Census (b34b8e6c): what it counts, and smoke checks
 - Usage: `RelationCensus [-configs @control] [-runs N | -seconds S] [-seed s] [-arms "name=params[;overrides]|..."]
@@ -320,7 +327,85 @@ Missing in all: H (one new head family), four anchor points, P. No new rules tha
   contrast need keys >= 2, which the benchmarks lack (A.2's keys distribution is the prerequisite of B10).
 - B7 needs no value (crossRecoveryChance 1 makes it common).
 
+## Part D. The relation gene as built (R55): requested vs achieved (2026-12-04, session 12)
+
+### D.1 The check (4f0878dc, measurement only)
+`RelationCensus` with the gene on prints, per arm, a block "relation genes, requested vs achieved": per value (and
+LATE_BLIND_DECIDED's spread) requests per run, non-void, **ACHIEVED** (Wilson 95%) of the non-void requests and at
+inferring R (X at most pre-accepted at all of Q), then counts keyed `<value> | <stat>`: voids by reason; the partner's
+TxnId order (requested: LATE partner above X, EARLY below); how R started (`RoundEngine.relationStarts`: reached,
+fallback early, suspect level, fallback quiescence; "(anchor set by another gene)"); R's BeginRecovery quorum (planned
+flow -> `ScheduleDirector.plannedPartsFlows()` -> parts flow's ballot index and node -> the census's recovery; else
+why: invalidation, no BeginRecovery, no RecoverOk before its next round, no ballot); partner not seen at Q_k; achieved
+(and its TxnId order); achieved with another partner only; for LATE_BLIND_DECIDED a B1 at another spread; and when
+missed, the first census row seen for the partner. Targets: LATE_BLIND_DECIDED ONE -> B1 at exactly one decided member
+of Q_k (new row), SOME -> B1 at part, ALL -> B1 at all; LATE_BLIND_ACCEPTED -> B3; EARLY_ABOVE_DEP -> B4a. A planned
+recovery is matched at its first ballot only (a retry at a higher ballot is not followed).
+
+### D.2 Preliminary (about 6 CPU-minutes, `bench/R-relcheck/{smoke,prelim}.txt`; @control, ops 1-4, keys 1, TJ base)
+| value | requests/run | void | ACHIEVED of non-void | at inferring R | off-arm base rate (Part C, INF share of potential) |
+|---|---|---|---|---|---|
+| LATE_BLIND_DECIDED ONE / SOME / ALL | 0.23 / 0.17 / 0.17 | 44% | 0.7% / 1.0% / 0.9% | 2.0% / 3.0% / 1.6% | B1 1.3% |
+| LATE_BLIND_ACCEPTED | 0.37 | 45% | 4.0% [3.4, 4.6] | 8.9% | B3 2.8% |
+| EARLY_ABOVE_DEP | 0.28 | 44% | 7.4% [6.6, 8.3] | 11.1% | B4a 6.5% |
+Per-run rate of the target rows against the off arm (matched seeds, 40 s per arm, ~15,500 runs each; instances):
+B1 840 vs 793 (+6%; MRF +12%), B3 1,000 vs 780 (+28%; MRF +41%), B4a 3,278 vs 2,750 (+19%; MRF +34%); at inferring R:
+B1 +12%, B3 +67%, B4a +35%. Runs/s alike (off 383, MR 388, MRF 401). **So the gene, as built, achieves its relation
+at about the base rate per request: far below the 50% mark, and the per-run gains (6-67%) are far below 3x.**
+Where it is lost (MR, LATE_BLIND_DECIDED/SOME, 3,903 requests; similar for the other values):
+- **void 44%** (no later conflicting transaction on the key: runs of one transaction, about a quarter at ops 1-4, and
+  read-read pairs);
+- **partner TxnId order inverted 16%** (EARLY_ABOVE_DEP 14%; those achieve nothing);
+- **R's anchor reached 51%**, fallback early 36%, at quiescence 11% (R starts before L's Commit reaches Q);
+- **R without a quorum 37% of non-void:** mostly R became an invalidation (its start node lacked X's route: the blind
+  compilation keeps X's PreAccept from L's quorum, so a start node there does not know X; 247 of 2,178), no RecoverOk
+  before its next round (48), no ballot (45);
+- among the rest, the partner as seen at Q_k: **B2 (L decided, witnessing E) 402**, L pre-accepted only 253, no row
+  185, L accepted witnessing 132, B7/B4/B5 rows (order inverted) ~200; B1 achieved 22 (+12 at another spread).
+- EARLY_ABOVE_DEP's largest miss is **B4b**: E accepted above t0(L) **without** L in its deps at Q_k (600 vs 268
+  achieved): E's PreAccept head REACHED(X, PA) makes E's executeAt exceed t0(X), but the accepted deps at Q_k lack X.
+  Open: whether E's bump comes from replies that did not include X in deps (e.g. a reply from a replica that knew X
+  only at another key, or the medium path), or the census reads the accepted deps wrong (an AcceptedSlow command's
+  stored partialDeps); a short check of E's PreAcceptOk deps would tell.
+
+### D.3 Diagnosis (for A; general, not fault-specific)
+- **Blindness needs a hold, not a head.** L's PreAccept head UNREACHED(X, PA) ranks the replicas not yet reached by X
+  first, but L's deps are the union over its PreAccept quorum: one voter that has X makes L witness X. At rf 5 (slow
+  quorum 3) at most rf - q = 2 replicas can be outside X's reach, and X's PreAccept rest keeps arriving under SEQUENCE
+  while L's round runs. L stays blind only if X's PreAccept is held from L's voters until L's PreAccept replies are in
+  (a per-recipient hold across another flow's round: the ingredient A's stop point already names for the EARLY_*
+  values). Proposal: one general **cross-flow hold** ("X's requests to UNREACHED(X, PA) members wait for L's round
+  R/PA to reach QUORUM of replies"), used by LATE_* and later by EARLY_ABOVE_BLIND_DECIDES.
+- **R's start where X is known.** With X's PreAccept withheld, a start node outside REACHED(X, PA) invalidates
+  instead of recovering (20% of the requests' Rs). The gene should place R's start in REACHED(X, PA) (A's recovery
+  placement by role, with the relation as a constraint), or accept invalidation as its own outcome.
+- **Anchor reach 51%:** R falls back early before L's Commit. Under the gene the fallback could wait longer for its
+  relation anchor (a relation-specific fallback horizon), counted.
+- **Order inverted 14-16%:** TxnIdSkew (or a coordinator anchor) inverts op order; the partner should be chosen by
+  TxnId order when both are issued (A's decision 2 chose op order because TxnIds are not issued at drawing time; the
+  partner could be re-resolved when R's anchor resolves).
+- **Voids 44%:** workload (single-transaction runs, read-read pairs). Not a gene defect; with blind writes more pairs
+  conflict. The void mark is relaxed to "voids explained by the workload" (D.4).
+
+### D.4 Pass marks (for the Request and for A's later rounds)
+1. Each value and spread ACHIEVED in >= 50% of its non-void requests, and >= 30% at inferring R.
+2. Partner TxnId order as requested in >= 90% of non-void requests.
+3. R started at its relation anchor (reached) in >= 70% of non-void requests; R with a quorum in >= 80%.
+4. Per-run rate of each target row (instances, and at inferring R) in MR >= 3x the off arm (MRF >= 5x), matched seeds,
+   Poisson 95% intervals not overlapping 3x.
+5. No spill-over: recoveries with Q per run within +/-10% of off; CPU per run (runs/s) within +20%.
+6. Voids: reported by reason; only "no partner" voids allowed (none from the compilation).
+The preliminary run already fails 1, 3 and 4 for every value (D.2); 2 is at 84-86%. The Request measures them with
+power (and B4a/B3 gains at inferring R, where the gene does something).
+
 ## Requests
+- **R-relcheck (2026-12-04, A's R55 request b; ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3
+  **4f0878dc**, built: `WT=<worktree> CP=<its classpath> bench/R-relcheck/request.sh`. `RelationCensus -configs
+  @control -seconds 1200 -ops 1-4` (benchmark settings otherwise, keys 1), matched arms `off` = TJ + M
+  (`bench/A-r52/tj.params`, `bench/A-r51/m.params`), `MR` = TJ + `bench/A-r55/mr.params`, `MRF` = MR with
+  `relFocusChance:1`; 3 x 1200 s = 1 CPU-hour. Output `bench/R-relcheck/relcheck.txt` (final block, ~500 lines).
+  Pass marks D.4. Note: the preliminary (D.2) already decides marks 1, 3 and 4 (thousands of requests per value);
+  a 300 s per arm run (15 CPU-minutes) would keep those decisions, the full hour mainly tightens the per-run ratios.
 - **R-census: done** (queue 62 at a4d34d8e, `bench/R-census/census.txt`; read in C.1). It was: **(2026-12-03, ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3 **b34b8e6c**, built,
   run `WT=<worktree> CP=<its classpath> bench/R-census/census.sh`. It runs `RelationCensus -configs @control
   -seconds 600` with 6 matched arms: `a` (benchmark settings `-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes
