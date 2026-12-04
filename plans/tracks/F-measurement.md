@@ -2093,6 +2093,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   seeds k=0..1, identical runs with the gene off), ~46 CPU-h. **Queue 60 now after 70** (its wait on queue 62 used a
   'done:' pattern queue 62 never prints; fixed), then 63.
 
+- **04:34, R62 merged (track-A `088e23ed`/`529c5973`, fast-forward; Fingerprints identical):** relVersion 5 (EARLY_ABOVE_DEP
+  anchored on E's Commit; off): B4a at inferring recoveries 1.35x off, below the gate (B4a is common: 11.5% of runs).
+  track-A-gen6 (`2a0d7929`) merged with track-A; ELECTORATE fix (`electorateEdit` READ for gen 6: 18/90 children change
+  vs 1/90); switches GEN6_FATE_MODE_LAWS (MF|MS), GEN6_RELATION_LAWS (MR|MRZ), GEN6_HOLDS, GEN6_ELECTORATE_EDIT (on),
+  BENCH_OPS/KEYS/BLIND_WRITES; gen-6 schedule `851b5b51ea80e2be`, features `893ce7e5ba35810d` (switches off). Waiting for
+  queues 62 (~12:00), 69, 70 to choose the switches.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
