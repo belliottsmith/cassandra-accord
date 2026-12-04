@@ -276,7 +276,7 @@ public class RoundEngine extends ScheduleDirector
             for (Map.Entry<InFlight, Schedule.Fate> e : q.held.entrySet())
             {
                 InFlight m = e.getKey();
-                if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m) || holding(m)) continue;
                 if (latest == null)
                 {
                     latest = parts.latestOf(q.round.flow);
@@ -754,6 +754,16 @@ public class RoundEngine extends ScheduleDirector
         //    waiters served first), then the oldest a waiter needs (a flow still running whose latest round is short of its
         //    quorum or reply level, 14.2), then the oldest
         reserved = reservations();
+        if (!heldBy.isEmpty())
+        {
+            InFlight met = holdsAtDecision();
+            if (met != null)
+            {
+                pendingSet.remove(met);
+                counts.merge("hold released met", 1, Integer::sum);
+                return released(true, count(deliver(met, "levels release hold met", null)));
+            }
+        }
         InFlight release = anchorPending(choices);
         if (release != null && early(release, "early anchor"))
             return redecide(simulation, choices);
@@ -849,6 +859,12 @@ public class RoundEngine extends ScheduleDirector
         if (tail == null)
         {
             release = oldestPending(false);
+            if (release == null && !heldBy.isEmpty())
+            {
+                // (nothing else can happen: the oldest live held message is released)
+                for (InFlight m : heldBy.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) { release = m; break; }
+                if (release != null) { heldBy.remove(release); counts.merge("hold released quiescence", 1, Integer::sum); }
+            }
             if (release != null && early(release, simulation.isWorkComplete() ? "drain" : "at quiescence"))
                 return redecide(simulation, choices);
             if (release != null)
@@ -1273,6 +1289,12 @@ public class RoundEngine extends ScheduleDirector
         }
         for (InFlight message : requests)
         {
+            if (schedule.holdChance > 0 && holdAtEvent(round, message, cut))
+            {
+                pendingSet.put(message, event.index);
+                awaited.add(message);
+                continue;
+            }
             if (cut.contains(message.dst())) { inCut.add(message); continue; }
             Schedule.Fate fate = fateOf(round, genes, message.dst());
             if (!message.dst().equals(round.flow.node)) { lateFates.add(fate); round.notes.add("late " + message.dst() + ' ' + fate); }
@@ -1624,6 +1646,7 @@ public class RoundEngine extends ScheduleDirector
                 for (InFlight m : candidates)
                 {
                     if (have >= target) break;
+                    if (holding(m)) continue;
                     picked.add(m);
                     ++have;
                     pendingSet.remove(m);
@@ -1668,6 +1691,7 @@ public class RoundEngine extends ScheduleDirector
             return true;
         for (InFlight m : messages)
         {
+            if (holding(m)) continue;
             pendingSet.remove(m);
             if (fate == 1) { with.add(new Action(m, Choice.Verb.DROP, "levels superseded drop")); continue; }
             boolean isBefore = unit(mixKey(genes.modeSeed ^ mixKey(keyP.hashCode()) ^ m.dst().id ^ 0xBEF0L)) < schedule.placeBeforeChance;
@@ -1710,6 +1734,7 @@ public class RoundEngine extends ScheduleDirector
                 for (InFlight m : candidates)
                 {
                     if (have >= target) break;
+                    if (holding(m)) continue;
                     picked.add(m);
                     ++have;
                     pendingSet.remove(m);
@@ -1779,7 +1804,7 @@ public class RoundEngine extends ScheduleDirector
                 if (have >= target) { counts.merge(what + " no-op", 1, Integer::sum); continue; }
                 List<InFlight> candidates = new ArrayList<>();
                 for (InFlight m : e.getValue())
-                    if (!picked.contains(m) && members.contains(m.dst()) && (!electors || shard.isInFastPath(m.dst()))) candidates.add(m);
+                    if (!picked.contains(m) && members.contains(m.dst()) && (!electors || shard.isInFastPath(m.dst())) && !holding(m)) candidates.add(m);
                 candidates.sort((a, b) -> Long.compare(mixKey(genes.modeSeed ^ a.dst().id), mixKey(genes.modeSeed ^ b.dst().id)));
                 for (InFlight m : candidates)
                 {
@@ -2196,6 +2221,90 @@ public class RoundEngine extends ScheduleDirector
     final Map<SFlow, Anchor> anchorOf = new IdentityHashMap<>();
     /** the relation genes (null until first needed, and always while off: {@link Relations#on}) */
     private @Nullable Relations relations;
+    /** the run's holds (null until first needed; see {@link Relations#holds}) and the messages held, in the order held */
+    private @Nullable List<Relations.Hold> holds;
+    private final Map<InFlight, Relations.Hold> heldBy = new LinkedHashMap<>();
+
+    private List<Relations.Hold> holds()
+    {
+        if (holds == null) holds = Relations.holds(schedule, counts);
+        return holds;
+    }
+
+    private @Nullable SFlow flowLabelled(String label)
+    {
+        for (SFlow f : flows) if (f.genes.label().equals(label)) return f;
+        return null;
+    }
+
+    /** @return the hold's state for the recipient: 1 met (R's BeginRecovery/BeginInvalidation reached it), 0 live, -1 ended unmet */
+    private int holdState(Relations.Hold h, Id to)
+    {
+        SFlow r = flowLabelled(h.recovery);
+        if (r == null) return -1;
+        boolean opened = false;
+        for (Round round : parts.roundsOf("T" + h.x, Levels.RoundKind.RECOVER))
+        {
+            if (flowOf(round.flow) != r) continue;
+            opened = true;
+            if (Roles.witness(round, to)) return 1;
+        }
+        if (r.crashed || context.isComplete(h.x)) return -1;
+        if (!opened) return 0;
+        for (InFlight m : inFlightNow)
+        {
+            if (m.isReply() || !m.dst().equals(to)) continue;
+            Round p = parts.round(m);
+            if (p != null && p.roundKind == Levels.RoundKind.RECOVER && flowOf(p.flow) == r) return 0;
+        }
+        return -1;
+    }
+
+    /** @return true if the request is held by a live hold (and marks it), at its round's event (see {@link #open}) */
+    private boolean holdAtEvent(Round round, InFlight message, Set<Id> cut)
+    {
+        if (holds().isEmpty() || message.dst().equals(round.flow.node)) return false;
+        SFlow sf = flowOf(round.flow);
+        if (sf == null) return false;
+        String label = sf.genes.label();
+        for (Relations.Hold h : holds)
+        {
+            if (!h.holder.equals(label) || h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
+            if (holdState(h, message.dst()) != 0) continue;
+            heldBy.put(message, h);
+            counts.merge("hold held " + Anchor.KINDS[h.kind.ordinal()] + (cut.contains(message.dst()) ? " (cut)" : " (rest)"), 1, Integer::sum);
+            return true;
+        }
+        return false;
+    }
+
+    /** @return a held message whose hold is met, to deliver now; the live ones are added to {@link #reserved} (no rule releases them) */
+    private @Nullable InFlight holdsAtDecision()
+    {
+        InFlight met = null;
+        for (java.util.Iterator<Map.Entry<InFlight, Relations.Hold>> it = heldBy.entrySet().iterator() ; it.hasNext() ; )
+        {
+            Map.Entry<InFlight, Relations.Hold> e = it.next();
+            InFlight m = e.getKey();
+            if (!pendingSet.containsKey(m) || !inFlightSet.contains(m)) { it.remove(); continue; }
+            int state = holdState(e.getValue(), m.dst());
+            if (state == 1 && met == null) { it.remove(); met = m; continue; }
+            if (state == -1) { it.remove(); counts.merge("hold released unmet", 1, Integer::sum); continue; }
+            if (state == 0)
+            {
+                if (reserved == null) reserved = Collections.newSetFromMap(new IdentityHashMap<>());
+                reserved.add(m);
+            }
+        }
+        return met;
+    }
+
+    /** @return true if the message is held by a live hold (composition, catch-up, older-first and superseded leave it) */
+    private boolean holding(InFlight m)
+    {
+        return !heldBy.isEmpty() && heldBy.containsKey(m);
+    }
+
     /** the relation heads of the round whose cut is being drawn (see {@link #open}) */
     private @Nullable Map<Integer, List<java.util.function.Predicate<Id>>> relationHeadsNow;
 

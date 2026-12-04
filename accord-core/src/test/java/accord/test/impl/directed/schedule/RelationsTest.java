@@ -123,6 +123,35 @@ public class RelationsTest
     }
 
     @Test
+    public void holds()
+    {
+        Assertions.assertTrue(Relations.holds(Schedule.random(new DefaultRandom(1), 3, new Schedule.Options()), new TreeMap<>()).isEmpty());
+        int prev = 0, all = 0, n = 0;
+        for (int seed = 0 ; seed < 200 ; ++seed)
+        {
+            Schedule s = Schedule.random(new DefaultRandom(seed), 3, new Schedule.Options().set("coordinatorCrashChance=1,secondRecoveryChance=1,holdChance=1"));
+            String text = s.toText();
+            Assertions.assertTrue(text.contains("holds 1.0 0.2,0.6,0.2 0.3"), text);
+            Assertions.assertEquals(text, Schedule.parse(text).toText());
+            java.util.Set<String> labels = new java.util.HashSet<>();
+            int recs = 0;
+            for (Schedule.FlowGenes f : s.flows) { labels.add(f.label()); if (f.type == Schedule.FlowType.REC) ++recs; }
+            List<Relations.Hold> holds = Relations.holds(Schedule.parse(text), new TreeMap<>());
+            Assertions.assertEquals(recs, holds.size());
+            for (Relations.Hold h : holds)
+            {
+                Assertions.assertTrue(labels.contains(h.holder), h.toString());
+                Assertions.assertTrue(h.holder.startsWith("T" + h.x + '.') && !h.holder.equals(h.recovery), h.toString());
+                if (!h.holder.endsWith("COORD")) ++prev;
+                if (h.all) ++all;
+                ++n;
+            }
+        }
+        Assertions.assertTrue(prev > 0, "previous recovery holders");
+        Assertions.assertEquals(0.3, all / (double) n, 0.08);
+    }
+
+    @Test
     public void explicitGene()
     {
         Schedule s = Schedule.random(new DefaultRandom(3), 4, new Schedule.Options().set("coordinatorCrashChance=1"));

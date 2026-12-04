@@ -45,6 +45,60 @@ public final class Relations
         boolean late() { return this == LATE_BLIND_DECIDED || this == LATE_BLIND_ACCEPTED; }
     }
 
+    /** the kinds a hold may hold (see {@link Schedule.Options#holdKindWeights}), in its weights' order */
+    static final Levels.RoundKind[] HOLD_KIND_VALUES = { Levels.RoundKind.PRE_ACCEPT, Levels.RoundKind.ACCEPT, Levels.RoundKind.COMMIT };
+    static final Schedule.Vocabulary HOLD_KINDS = new Schedule.Vocabulary()
+    {
+        public int size() { return 3; }
+        public int indexOf(String token)
+        {
+            for (int i = 0 ; i < 3 ; ++i) if (RoundEngine.Anchor.KINDS[HOLD_KIND_VALUES[i].ordinal()].equals(token)) return i;
+            throw new IllegalArgumentException(token + " is not a hold kind (PA, AC, CM)");
+        }
+    };
+
+    /** a planned recovery's hold (A-control.md "The hold across a recovery"): A's rounds of the kind, held to each recipient until R's BeginRecovery reaches it */
+    static final class Hold
+    {
+        final String recovery, holder;
+        final int x;
+        final Levels.RoundKind kind;
+        /** whether every recipient is in scope (else the rest outside the cut) */
+        final boolean all;
+
+        Hold(String recovery, String holder, int x, Levels.RoundKind kind, boolean all)
+        {
+            this.recovery = recovery; this.holder = holder; this.x = x; this.kind = kind; this.all = all;
+        }
+
+        @Override
+        public String toString()
+        {
+            return recovery + " holds " + holder + '/' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest");
+        }
+    }
+
+    /** @return the run's holds, keyed draws per planned recovery (empty unless {@link Schedule#holdChance} > 0) */
+    static List<Hold> holds(Schedule schedule, Map<String, Integer> counts)
+    {
+        List<Hold> holds = new ArrayList<>();
+        if (schedule.holdChance <= 0) return holds;
+        for (Schedule.FlowGenes flow : schedule.flows)
+        {
+            if (flow.type != Schedule.FlowType.REC) continue;
+            String label = flow.label();
+            java.util.function.ToDoubleFunction<String> u = w -> RoundEngine.unitOf(RoundEngine.mixKey(schedule.levelsSeed ^ RoundEngine.mixKey(w.hashCode())));
+            if (u.applyAsDouble("hold:" + label) >= schedule.holdChance) continue;
+            String holder = flow.index > 1 && u.applyAsDouble("hold:" + label + ":prev") < 0.5 ? "T" + flow.op + '.' + Schedule.FlowType.REC + (flow.index - 1) : "T" + flow.op + '.' + Schedule.FlowType.COORD;
+            Levels.RoundKind kind = HOLD_KIND_VALUES[RoundEngine.pickOf(schedule.holdKindWeights, u.applyAsDouble("hold:" + label + ":kind"))];
+            boolean all = u.applyAsDouble("hold:" + label + ":all") < schedule.holdAllChance;
+            Hold hold = new Hold(label, holder, flow.op, kind, all);
+            holds.add(hold);
+            counts.merge("hold drawn " + (holder.endsWith("COORD") ? "coordinator" : "previous recovery") + ' ' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest"), 1, Integer::sum);
+        }
+        return holds;
+    }
+
     /** LATE_BLIND_DECIDED's spread: how many of R's quorum know L's decision (ONE, SOME, ALL) */
     static final String[] SPREADS = { "ONE", "SOME", "ALL" };
     static final float[] SPREAD_WEIGHTS = { 0.4f, 0.3f, 0.3f };

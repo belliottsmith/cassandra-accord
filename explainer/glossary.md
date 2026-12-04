@@ -365,6 +365,23 @@ log retries at its node; counted `rec same node as previous`, `... void`), else 
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
 
+## holds | The hold across a recovery
+- kind: gene
+- match: `hold drawn`, `hold held`, `hold released`, `levels release hold`
+- params: holdChance, holdAllChance, holdKindWeights
+- code: Relations#holds, RoundEngine#holdState, RoundEngine#holdsAtDecision
+- design: B-rules.md "(c), round search"; A-control.md "The hold across a recovery"
+- see: pending-set, relations
+
+A planned recovery R of X may carry a hold (off by default: `holdChance` 0): the requests of one kind (PreAccept,
+Accept/NotAccept or Commit/Stable, by `holdKindWeights`) of its holder (X's coordinator, or X's previous recovery)
+are held to each recipient outside the round's cut (or, at `holdAllChance`, to every recipient but the sender) until
+R's BeginRecovery or BeginInvalidation has reached that recipient; then delivered at once (stale: after R's promise).
+A hold whose recipient R can no longer reach (R crashed, X complete, or R's request to it resolved otherwise) ends
+unmet and its message rejoins the pending set; while live no other rule releases it, except at quiescence.
+**Randomised:** per planned recovery, keyed by its label: whether it holds, the holder, the kind, the scope. Text
+`holds chance PA,AC,CM all`.
+
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene
 - match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`
@@ -384,7 +401,7 @@ transaction's phase), ranked first in the shard holding the key; the partner is 
 kind, else the gene is void (counted, never replaced). A flow's anchor is set by the first gene naming it.
 **Randomised:** per gene, keyed by R's label and k: the value (NONE at least 0.2; a focus run, `relFocusChance`, gives
 one value 0.6), its spread and partner; a later key redraws without an earlier key's value at `relContrast`. Text
-`relations w/w/w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
+`relations w,w,w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
 
 ## run-profiles | Run profiles (metarandomised weights)
 - kind: gene

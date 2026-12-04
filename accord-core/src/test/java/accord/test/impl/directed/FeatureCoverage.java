@@ -220,6 +220,7 @@ public class FeatureCoverage
         feature("fate-shared", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateSharedShare=1", 40, "fateSharedShare"),
         feature("fate-final", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateFinalShare=1", 40, "fateFinalShare"),
         feature("fate-split", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateSplitShare=1", 40, "fateSplitShare"),
+        feature("hold", " -schedule-params holdChance=0.6,holdAllChance=0.5", 60, "holdChance", "holdAllChance", "holdKindWeights"),
         feature2("relation-gene", " -schedule-params relLateBlindDecided=0.3,relLateBlindAccepted=0.25,relEarlyAboveDep=0.25,relFocusChance=0.3,relContrast=0.5", 100,
                  "relLateBlindDecided", "relLateBlindAccepted", "relEarlyAboveDep", "relFocusChance", "relContrast"),
         feature("blind-writes", " -blind-writes 0.2/0.6", 40, "S.blindWrites"),
