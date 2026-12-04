@@ -543,6 +543,17 @@ public final class Relations
                 coordLabel = xl + ".COORD";
                 coord = anchorAt(p, X_PA_SENT);
                 heads.add(new Head(p, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "E/PA REACHED(X,PA)", m -> List.of(id -> roles().voted(xl, id))));
+                if (schedule.relVersion >= 5)
+                {
+                    // (R62, compilation 5, R-coverage.md E.5: E's PreAccept deps are bounded by t0(E), so X enters E's deps
+                    //  only at E's Commit (the union of the AcceptReplies' deps, computed up to executeAt): R at E's Commit
+                    //  delivered to one or quorum-minus-one, first at E's committed-not-stable replicas; E's decision rounds
+                    //  (its Stable) first outside R's promises)
+                    own = anchorAt(p, coin ? CM_ONE : CM_QUORUM_1);
+                    heads.add(new Head(p, r.key, Levels.RoundKind.COMMIT, null, r.value, "E/CM UNREACHED(X,BR)", m -> List.of(id -> !roles().promised(xl, -1, id))));
+                    heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(E,CM)&UNSTABLE(E)", m -> List.of(id -> roles().decided(pl, id) && !roles().stable(pl, id), id -> roles().decided(pl, id))));
+                    break;
+                }
                 own = anchorAt(p, coin ? AC_ONE : AC_QUORUM);
                 heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(E,AC)", m -> List.of(id -> roles().acceptedLatest(pl, id))));
                 break;

@@ -413,7 +413,9 @@ hold still live is released before any quiescence start. `relPartnerNoCrash` (of
 decision a gene needs (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E) does not crash (counted
 `relation crash exempt`); text: a sixth `relations` token `noPartnerCrash`.
 At `relVersion` 4 (R60, the default): the LATE values and BRIDGE also hold L's Accept from the recipients X's PreAccept
-has reached until L has decided (an Accept's replies add deps). `relQuiesceHolds` (R60; texts without the token:
+has reached until L has decided (an Accept's replies add deps). At `relVersion` 5 (R62, not the default): EARLY_ABOVE_DEP anchors R on E's
+Commit delivered to one or quorum-minus-one (E's PreAccept deps are bounded by t0(E): X enters E's deps only at
+Commit), R's BeginRecovery first at E's committed-not-stable replicas, E's decision rounds first outside R's promises. `relQuiesceHolds` (R60; texts without the token:
 OLDEST, R59's) orders the releases before a quiescence start: OWN_FIRST (the default) first the holds of the flow the
 release anchor waits on (its own messages), then the others; OWN_ONLY only those, the others kept through the
 quiescence start (released by their anchor, or when nothing else can happen); OLDEST the oldest of any (counted

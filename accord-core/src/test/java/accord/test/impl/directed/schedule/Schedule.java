@@ -786,7 +786,9 @@ public class Schedule
          * reach it, and R's partner is re-resolved by TxnId order once both are issued; 1 = R55-R56's (texts without the
          * token); 3 (R59) = R's anchor on the partner's decision by any flow, live relation holds released before a
          * quiescence start; 4 (R60, the default) = the LATE values and BRIDGE also hold L's Accept from the recipients X's
-         * PreAccept has reached until L has decided (an Accept's replies add deps)
+         * PreAccept has reached until L has decided (an Accept's replies add deps); 5 (R62, not the default) =
+         * EARLY_ABOVE_DEP anchors R on E's Commit delivered to one or quorum-minus-one (X enters E's deps only at Commit),
+         * R first at E's committed-not-stable replicas, E's decision rounds first outside R's promises
          */
         public int relVersion = 4;
         /** (R59) whether a coordinator a relation gene needs decided (LATE_BLIND_DECIDED's, BRIDGE's L; EARLY_COMMITTED_BLIND's E) does not crash (false: as drawn) */
