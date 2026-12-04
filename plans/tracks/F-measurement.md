@@ -2040,6 +2040,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   TxnId), then R's relcheck; (d) MRZ/MH controls and (e) wait. BC resumed: not-accept-precommitted with the hold and
   SPLIT (1 core, ~1.5 CPU-h).
 
+- **01:03, R57 merged (track-A `6c404c87`/`e4d21a1d`, merge `46785016`; features `404a695efc04287d`, others identical;
+  tests pass):** relation compilation 2 (`relVersion` 2 default; texts without it = 1): cross-flow hold (X's PreAccept
+  held from all but X's node until L decides; L's held from replicas X reached), R started where X is known (quorum 63%
+  -> 91%; invalidations 304 -> 47), anchors follow the partner's recovery, partner re-resolved by TxnId (rarely helps;
+  inversions come from TxnIdSkew). Achieved: LATE_BLIND_DECIDED 6.9/10.6/11.6% (was ~1%), LATE_BLIND_ACCEPTED 14.5%
+  (4.0%), EARLY_ABOVE_DEP 7.9%; per run B1 3.6x (passes 3x), B1-all 2.7x, B3 2.0x, **B4a 0.81x** (spill-over).
+  Queue 65: relcheck (f). A resumed: trace misses, B4b, B4a spill-over, R56's values to version 2.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
