@@ -2107,6 +2107,21 @@ constructed for them (deliberately, to keep the group held out). The old notes s
 - **09:32, queue 69 done: MR/MRZ v4 controls CLEAN** (200k x 9 controls x keys 1/2, ops 1-4: 36 lines, 0 failed). Queue 70
   will start after queue 62 (~14:00).
 
+- **12:36, queue 62 done (failing runs per 3M matched runs, ops 1-4, keys 1; per CPU-hour):**
+  | fault | M | MB | MF | MFS |
+  |---|---|---|---|---|
+  | discard-preaccept-deps | 75 / 39.7 | 75 / 40.7 | 68 / 36.5 | 58 / 31.3 |
+  | recover-accept-skip-wait | 21 / 11.6 | 21 / 11.9 | 10 / 5.6 | 16 / 9.0 |
+  | privileged-skip-earlier-wait | 22 / 12.2 | 22 / 12.5 | 13 / 7.3 | 23 / 13.0 |
+  | privileged-coord-wp | 21 / 11.7 | 21 / 12.0 | 22 / 12.4 | 18 / 10.2 |
+  | medium-path-quorum | 16 / 9.4 | 16 / 9.7 | 11 / 6.6 | 19 / 11.5 |
+  **MB = M exactly** (the same failing seeds: blind writes do not touch these faults' paths at keys 1); replica-execution
+  under MB at keys 2 activates 5.5% of runs but 0 failures in 3M (its -fixed twin 0 activations, 0 failures).
+  **MF pooled 123 vs 155 (-20%, p 0.07), MFS 133 (-14%, p 0.22)**; fate modes change every run (no shared failing seeds,
+  so unpaired); no fault below M at p < 0.05 (MF on recover-accept-skip-wait 10 vs 21, p 0.07). By A's pre-registered
+  rule both "do not lose"; the trend is negative on the known faults. Adoption of fate modes decided with queue 70
+  (MS = SHARED only; MR, MRS). Blind writes: adopt (neutral here, enables replica-execution activation).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
