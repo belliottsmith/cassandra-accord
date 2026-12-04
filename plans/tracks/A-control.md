@@ -4,6 +4,73 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 evening (the coordinator's generation-6 decisions after queues 62/69; checkpoint R63).**
+  - **Bug found and fixed on `track-A`, `92dc7123`:** a run with the relation gene did not replay from its
+    materialised schedule (found flipping gen-6's relation laws with SHARED: `testLevelsMaterialised` failed on
+    genome 911108454845345 at keys 2; MS alone and MR alone passed that seed only because their draws differ).
+    Cause: `materialised()` wrote the anchors the relation gene set as explicit anchor genes, so the replay's
+    relation compile found them "taken" (r.anchor null) and lost R's start node and Recover entry, the holds' scope
+    and the crash exemption. Fix: such anchors are left to the relations line (which compiles them again). New
+    `RelationsTest.materialisedReplays` (24 genomes, MRZ-like laws + SHARED + holds; failed at the first genome
+    before the fix); by hand 300 more genomes (MRZ+SHARED, ops 1-4, keys 1-2; and relVersion 5, noPartnerCrash,
+    OWN_ONLY, holds, FINAL, blind writes) replay. Fingerprints identical (features adcc8aa258e5375a); KnownDetections,
+    DirectedHarness, DirectedBurnTest, RelationsTest, FeatureCoverage pass. **Effect on queue 70:** none on its
+    counts or its reproducer lines (genome lines replay by drawing, not materialising); only minimised/explicit texts
+    (Reproducers' minimisation) of MR/MRS runs were affected before the fix.
+  - **`track-A-gen6`** (`52f17d72` merges track-A incl. the fix; `add4d30d`, `7575cc71`):
+    - **Flipped as decided:** `BENCH_OPS` `-ops 1-4`, `BENCH_BLIND_WRITES` `-blind-writes 0/0.2/0.5`; `BENCH_KEYS`
+      `-keys 1-2` and ELECTORATE READ kept. `BENCH_OPTIONS` = `-keys 1-2 -ops 1-4 -blind-writes 0/0.2/0.5 -rf 5,5,5,7
+      -electorates 0.7 -votes 0.5 -gates 0.3` (RelationCensus smoke parses and runs it). Bench tools only: no
+      Fingerprint change. Glossary, parameters.md.
+    - **FeatureCoverage re-fit ahead of the pending flips:** seqClock=TAIL, placeAwayFromCoords=true,
+      coordinatorAnchorProfileWeights, tailActionChance, crashNodeChance, voteMaxRejectChance claimed on
+      schedule-defaults-line (200 runs) instead of schedule-defaults (40 runs), where MS, MR or MS+MR made them
+      insensitive. **Residuals at flip time** (checked with each flip): MS+MR: seqClock=TAIL (insensitive even at
+      200 runs: to look at) and recoveryYHeadWeights; MS: faultRecoveryWeights; MR: seqClock=TAIL and
+      electorateEdit=READ (on schedule-guided-arrivals). DirectedBurnTest (with the fix) and OperatorEffect pass
+      under each flip.
+    - **Gates at `7575cc71`:** Scenario **3b97ed3b913d544d**, schedule **851b5b51ea80e2be**, known-schedule
+      **89c18d243ec7d15d**, features **893ce7e5ba35810d**; KnownDetections, DirectedHarness, DirectedBurnTest,
+      FeatureCoverage, ExplainerSync, OperatorEffect, ParallelBenchHeldOutTest, LawsTest, LevelsTest, WritesTest,
+      RelationsTest (6) pass; BurnTest -s 1 956/0/41/2/1.
+    - **Would-be schedule Fingerprints for queue 70's outcomes** (Scenario, known-schedule, features unchanged in
+      each): MS **14cc2a7642c2aaef**, MR **b149a0bb8d1feb7e**, MS+MR **0e94702cd5b4de5b**; none flipped:
+      851b5b51ea80e2be. (MF 14820f487828c29d, MH 28e1940d64ab1e05 for reference.)
+  - **To re-record once the last two switches are set** (all of these replay unchanged today because they pin
+    `-schedule-defaults 5` with the NARROW workload; re-recording = finding gen-6 detections on `BENCH_OPTIONS`, then
+    `KnownDetections.SCHEDULE` to `-schedule-defaults 6` and the known-schedule baseline re-recorded):
+    - `SCHEDULE_DEFAULTS` (14): instability, discard-preaccept-deps (k1), stable-fast-ignore-promised,
+      privileged-commit-fail-stable, medium-path-quorum, privileged-skip-earlier-wait, privileged-coord-wp,
+      rejected-no-medium-path, committed-no-wait, recover-accept-skip-wait, discard-preaccept-deps (k2),
+      fast-quorum-medium-path; the two "passed" regression lines privileged-multi-key-fixed and privileged-multi-key (k2).
+    - `CONFORMANCE` (2, built on the above): recover-accept-skip-wait, privileged-skip-earlier-wait.
+    - `HARD` (2 of 3): recover-accept-skip-wait, privileged-skip-earlier-wait (`rejected-no-medium-path`'s HARD line
+      is a Scenario-director line: unaffected).
+    - `SCHEDULE_PINNED` (1): propose-no-mark-unstable pins TJ's params at generation 5 and replays as it is;
+      optional (it could become a plain gen-6 line only by a new search).
+    - Not affected: `SCENARIO` (Scenario director), the Scenario Fingerprint.
+    - Held-out lines (U's UNSEEN sense checks, E's heldout2 group): I cannot see them; those that print
+      `-schedule-defaults 5` replay, those meant to represent the default generation are for U and E to
+      re-establish at gen 6. Bench baselines: controls at the gen-6 commit (all 9, both modes, `-liveness-detects
+      true`, on `BENCH_OPTIONS`) before any gen-6 comparison (R53's request (a), to be written at the final commit).
+  - **replica-execution, activation without failure (the coordinator's question; my reading, not measured):**
+    "activated" counts runs that pass the fault's switch site; a failure also needs the harm it enables to happen and
+    be checked. Per F's queue-52/62 notes the site MB reaches is the first one (blind writes executed by replicas
+    without the blind-write ReadData handling); its second site needs `fastWriteExecution` MAY_BYPASS_SAFESTORE, which
+    requires `dataStoreDetectsFutureReads`, which neither replica-execution config sets (both force detection off),
+    so only `replica-execution-detects` (BC's Request 19, queue 63) can reach it. The missing handling guards a read
+    that observes a later write (the read executing at a replica after, or while, a later conflicting write is
+    applied there). In this harness data-store operations complete at once in simulated time (`withoutJitter`),
+    and a later write waits locally for its earlier conflicts, so the window the handling closes may never open:
+    the site runs benignly. 0 failures in 3M activated-at-5.5% runs (~165k activations) supports "not reachable
+    here" rather than "rare". So detection at keys 2 is implausible through the first site; it needs the second
+    site (queue 63's replica-execution-detects), or a harness change (data-store reads that take time or a read
+    served after a later write's apply). A funnel at the site (BC's FaultFunnels: was a later conflicting write
+    applied at the executing replica before the read?) would settle it cheaply; BC's track. I did not read the
+    fault's site.
+  - **Requests:** none new. Next: after queue 70, set the two switches, apply the residual re-fits, request the
+    re-recording searches and the gen-6 controls. **Checkpoint R63.**
+
 - **2026-12-05 night (the coordinator's two tasks while queues 69/70 run; checkpoint R62).** `track-A` fast-forwarded
   to 93ef9e41.
   - **(2) On `track-A`, `088e23ed`: compilation 5 of the relation gene (`relVersion` 5, NOT the default; 4 stays).**
