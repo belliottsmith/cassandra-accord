@@ -4,6 +4,31 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 late (the coordinator's go for item 1 as the last tuning step; checkpoint R61).** Fast-forwarded to
+  e027b6e4. **Item 1 built, measured null, not kept:** compilation 5 (L's PreAccept and Accept holds also covering
+  X's node by node, `Hold.alsoNode`). Prelim (RelationCensus 60 s per arm, v4 | v5, `bench/A-r61/prelim.txt`):
+  LATE_BLIND_DECIDED ONE 12.5 | 12.5%, SOME 16.8 | 17.1%, ALL 14.9 | 15.2%; B2 misses (SOME) 11.1% | 11.0% of
+  non-void. Inventory (`inv-trace.txt`): "X's node" at L's PreAccept 1.6% | 1.6% of runs. **Why** (trace refined,
+  `inv-trace2.txt`, 3,000 runs): L's voter at X's node came from L's own hold **released before quiescence** (PA
+  1.4%, AC 0.4% of runs), i.e. L needed X's node's vote to progress; "not held" (X's vote arriving after L's event,
+  the case item 1 covered) only 0.1%, "released met" 0.1%. So no compilation version was added (relVersion stays 4);
+  only the trace refinement is committed: **`76441f66`** (measurement only; Fingerprints Scenario 3b97ed3b913d544d,
+  schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d, features adcc8aa258e5375a identical; KnownDetections,
+  DirectedHarness, DirectedBurnTest pass). The gene's tuning ends here, per the coordinator: R's relchecks (g) and
+  (h) decide whether it goes to the screen (targeted rare rows well above off; B1 3.4x at R58).
+  - **The remaining B2 source is inherent to the stall:** when fates leave L short of a quorum without X's node, L
+    can decide only by counting X's node. A further lever would wait for the tail's timeouts before releasing L's own
+    holds; not built (the tuning is over).
+  - **Requests (updated, at `76441f66`; behaviour identical to `48074d9a`, so (h)'s relcheck covers it):**
+    (d) `bench/A-r61/request-controls.sh`: arms **MR and MRZ at v4** (`mr.params`, `mrz.params`, relQuiesceHolds
+    OWN_FIRST), ActivationRates -failures true, 200,000 runs on the **9 controls** (the 8 +
+    replica-execution-detects-fixed), keys 1/2, ops 1-4, seed 0x5EED0000, 4 runners, ~6-7 CPU-h ->
+    `bench/F-MRZ4-controls/`; clean = 36 summary lines, 0 failed, no FAIL.
+    (c) `bench/A-r61/request-screen.sh`: the 2x2 with SHARED (M | MR | MS | MRS), `CHUNKS=1` by default (1M runs
+    per fault and arm; keys 1: the five queue-62 faults; keys 2: not-accept-precommitted, privileged-multi-key),
+    ~30 CPU-h -> `bench/F-MR4-screen/`; only after (d) is clean and the relchecks show the rare rows above off.
+    (e) (MRZ in the screen) is folded into (d)'s controls; add an MRZ arm to (c) if the budget allows. **Checkpoint R61.**
+
 - **2026-12-05 later (the coordinator's task after R59's merge 9962726d: cut the extra witnessing misses from the
   releases before quiescence; checkpoint R60).** Fast-forwarded to 59579b9f. BC's not-accept-precommitted proposals
   (per-hold release after the target's fetch, the SPLIT ballot coupling, invalidation holders) NOT built, per the
