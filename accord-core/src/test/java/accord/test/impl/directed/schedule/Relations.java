@@ -74,6 +74,8 @@ public final class Relations
         @Nullable RoundEngine.Anchor releaseAnchor;
         /** if non-null, only the recipients a PreAccept of this transaction (label) has reached at the event are in scope */
         @Nullable String onlyReachedBy;
+        /** if non-null, only this recipient is in scope */
+        @Nullable Id onlyNode;
         final int releaseOp;
         final Levels.RoundKind releaseKind;
 
@@ -280,18 +282,26 @@ public final class Relations
                 counts.merge("relation request " + value + (spread != null ? "/" + spread : ""), 1, Integer::sum);
                 // the partner: by order (later or earlier), key (X's key k), kind (a conflicting pair: either a write)
                 List<Integer> pool = new ArrayList<>();
+                boolean sameCoordinator = false;
                 for (int y = 0 ; y < context.txnCount() ; ++y)
                 {
                     if (y == x || (value.late() ? y < x : y > x)) continue;
                     int[] ky = context.keys(y);
                     boolean shares = ky == null;
                     if (ky != null) for (int key : ky) shares |= key == keys[k];
-                    if (shares && (context.isWrite(x) || context.isWrite(y)) && (!value.needsThird() || !thirds(value, x, y, keys[k]).isEmpty())) pool.add(y);
+                    // (R58, compilation 2: a later L coordinated at X's node witnesses X by its own vote, so is no partner for a blind value)
+                    boolean blindable = schedule.relVersion < 2 || !value.late() || !context.coordinator(y).equals(context.coordinator(x));
+                    if (shares && (context.isWrite(x) || context.isWrite(y)) && (!value.needsThird() || !thirds(value, x, y, keys[k]).isEmpty()))
+                    {
+                        if (blindable) pool.add(y);
+                        else sameCoordinator = true;
+                    }
                 }
                 String why = null;
                 if (partner == Integer.MIN_VALUE)
                 {
-                    if (pool.isEmpty()) why = (value.late() ? "no later conflicting on key" : "no earlier conflicting on key") + (value.needsThird() ? " with a third" : "");
+                    if (pool.isEmpty() && sameCoordinator) why = "only later conflicting coordinated at X's node";
+                    else if (pool.isEmpty()) why = (value.late() ? "no later conflicting on key" : "no earlier conflicting on key") + (value.needsThird() ? " with a third" : "");
                     else partner = pool.get(Math.min(pool.size() - 1, (int) (u(gene + ":partner") * pool.size())));
                 }
                 if (why != null)
@@ -342,6 +352,16 @@ public final class Relations
 
     /** relation holds (EARLY_*_BLIND: E's PreAccept held to each recipient until Z's has reached it), for the engine */
     final List<Hold> holds = new ArrayList<>();
+
+    /** @return a hold of the holder's PreAccept (every recipient, or those {@code reachedBy}'s PreAccept has reached, or one node) until op has sent a decision round */
+    private Hold untilDecided(String name, String holder, int op, @Nullable String reachedBy, @Nullable Id node)
+    {
+        Hold h = new Hold(name, holder, Levels.RoundKind.PRE_ACCEPT, true, "T" + op + ".COORD", op, Levels.RoundKind.PRE_ACCEPT);
+        h.releaseAnchor = new RoundEngine.Anchor(op, Levels.RoundKind.COMMIT, 's', Levels.Level.NONE, false);
+        h.onlyReachedBy = reachedBy;
+        h.onlyNode = node;
+        return h;
+    }
 
     /** each compiled request's gene key (for {@link #reresolve}) */
     final Map<Request, String> genes = new java.util.IdentityHashMap<>();
@@ -441,6 +461,9 @@ public final class Relations
                 coord = anchorAt(p, X_PA_SENT);
                 coords.add(new Object[] { zl + ".COORD", anchorAt(x, X_PA_SENT) });
                 holds.add(new Hold(gene, pl + ".COORD", Levels.RoundKind.PRE_ACCEPT, true, zl + ".COORD", z, Levels.RoundKind.PRE_ACCEPT));
+                if (schedule.relVersion >= 2)
+                    // (R58: X's PreAccept held from every recipient until E has decided, so E's voters lack X)
+                    holds.add(untilDecided(gene + ":X", xl + ".COORD", p, null, null));
                 heads.add(new Head(z, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "Z/PA UNREACHED(X,PA)", m -> List.of(id -> !roles().voted(xl, id))));
                 if (r.value == Value.EARLY_ABOVE_BLIND_DECIDES)
                 {
@@ -468,6 +491,9 @@ public final class Relations
                 heads.add(new Head(p, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "L/PA REACHED(Z,PA)&UNREACHED(X,PA)", m -> List.of(id -> roles().voted(zl, id) && !roles().voted(xl, id), id -> !roles().voted(xl, id))));
                 own = anchorAt(p, CM_ONE);
                 heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,CM)", m -> List.of(id -> roles().decided(pl, id))));
+                if (schedule.relVersion >= 2)
+                    // (R58: L's PreAccept held from the recipients X's has reached until L has decided: L witnesses Z, not X)
+                    holds.add(untilDecided(gene + ":L", pl + ".COORD", p, xl, null));
                 break;
             }
             case PRIVILEGED_BLIND:
@@ -479,6 +505,9 @@ public final class Relations
                 coord = anchorAt(x, X_PA_SENT);
                 heads.add(new Head(x, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "X/PA not L's coordinator", m -> List.of(id -> !id.equals(lc))));
                 own = anchorAt(p, X_PA_ONE);
+                if (schedule.relVersion >= 2)
+                    // (R58: X's PreAccept held from L's coordinator until L has decided: its own vote lacks X)
+                    holds.add(untilDecided(gene + ":X", xl + ".COORD", p, null, lc));
                 heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,PA)", m -> {
                     accord.primitives.TxnId t = context.txnId(p);
                     if (t != null) counts.merge("relation PRIVILEGED_BLIND L privileged " + (t.fastPath().name().contains("rivileged") ? "yes" : "no"), 1, Integer::sum);

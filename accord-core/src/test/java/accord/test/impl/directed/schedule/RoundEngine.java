@@ -1253,6 +1253,10 @@ public class RoundEngine extends ScheduleDirector
                 List<Id> recipients = new ArrayList<>();
                 for (InFlight m : requests) recipients.add(m.dst());
                 relationHeadsNow = rl == null || opOf(rl) < 0 ? null : relations().headsFor(round, sf == null ? null : sf.genes.label(), opOf(rl), recipients);
+                if (rl != null && opOf(rl) >= 0 && round.roundKind == Levels.RoundKind.ACCEPT && round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && relationTracedE.add(opOf(rl)))
+                    relationTraceEarly(opOf(rl));
+                if (rl != null && opOf(rl) >= 0 && round.roundKind == Levels.RoundKind.COMMIT && round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && relationTraced.add(opOf(rl)))
+                    relationTrace(opOf(rl));
             }
             String yRole = null;
             if (head == null)
@@ -2279,6 +2283,7 @@ public class RoundEngine extends ScheduleDirector
         {
             if (!h.holder.equals(label) || h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
             if (h.onlyReachedBy != null && !roles.voted(h.onlyReachedBy, message.dst())) continue;
+            if (h.onlyNode != null && !h.onlyNode.equals(message.dst())) continue;
             if (holdState(h, message.dst()) != 0) continue;
             heldBy.put(message, h);
             counts.merge("hold held " + Anchor.KINDS[h.kind.ordinal()] + (cut.contains(message.dst()) ? " (cut)" : " (rest)"), 1, Integer::sum);
@@ -2330,6 +2335,61 @@ public class RoundEngine extends ScheduleDirector
 
     /** (measurement, while the relation gene is on) per planned recovery's label, how it started: reached, fallback early, suspect level, fallback quiescence (absent: not started, or by another path) */
     public final Map<String, String> relationStarts = new HashMap<>();
+
+    /**
+     * (measurement, R58) at L's first decision round, for each LATE gene on L: how L's PreAccept repliers knew X before
+     * L's PreAccept reached them (counted {@code relation trace ...}): not at all, as X's node, by X's PreAccept, or by
+     * another of X's rounds (by kind and flow kind); and whether L's coordinator is X's
+     */
+    private final Set<Integer> relationTraced = new HashSet<>(), relationTracedE = new HashSet<>();
+
+    /** (measurement, R58) at E's first Accept, for each EARLY_ABOVE_DEP gene on E: how many of E's PreAccept repliers X's PreAccept had reached first */
+    private void relationTraceEarly(int e)
+    {
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.partner != e || r.anchor == null || r.value != Relations.Value.EARLY_ABOVE_DEP) continue;
+            int first = 0, repliers = 0;
+            for (Round pa : parts.roundsOf("T" + e, Levels.RoundKind.PRE_ACCEPT))
+            {
+                if (pa.flow.kind != Flow.Kind.COORD || pa.ballot != 0) continue;
+                for (Id v : pa.replied.keySet())
+                {
+                    ++repliers;
+                    if (roles.firstReached("T" + r.x, Levels.RoundKind.PRE_ACCEPT, v) < Roles.witnessedAt(pa, v)) ++first;
+                }
+            }
+            counts.merge("relation trace EARLY_ABOVE_DEP E's repliers X reached first " + (first == 0 ? "none" : first == repliers ? "all" : "some"), 1, Integer::sum);
+        }
+    }
+
+    private void relationTrace(int l)
+    {
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.partner != l || r.anchor == null || !r.value.late() || r.value.needsThird()) continue;
+            String xl = "T" + r.x, what = "relation trace " + r.value + ' ';
+            Id xNode = context.coordinator(r.x), lNode = context.coordinator(l);
+            counts.merge(what + "L's coordinator " + (lNode.equals(xNode) ? "is X's" : "is not X's"), 1, Integer::sum);
+            Set<String> how = new java.util.TreeSet<>();
+            for (Round pa : parts.roundsOf("T" + l, Levels.RoundKind.PRE_ACCEPT))
+            {
+                if (pa.flow.kind != Flow.Kind.COORD || pa.ballot != 0) continue;
+                for (Id v : pa.replied.keySet())
+                {
+                    long at = Roles.witnessedAt(pa, v);
+                    if (v.equals(xNode)) { how.add("X's node"); continue; }
+                    for (Levels.RoundKind k : KIND_ORDER)
+                        for (Round xr : parts.roundsOf(xl, k))
+                            if (Roles.witnessedAt(xr, v) < at) how.add(xr.flow.kind + " " + xr.kind);
+                    for (Round xr : parts.roundsOf(xl, Levels.RoundKind.RECOVER))
+                        if (Roles.witnessedAt(xr, v) < at) how.add(xr.flow.kind + " " + xr.kind);
+                }
+            }
+            if (how.isEmpty()) how.add("none (L's voters lacked X when reached)");
+            for (String h : how) counts.merge(what + "voter knew X by " + h, 1, Integer::sum);
+        }
+    }
 
     /** the recoveries whose relation partner's TxnId order has been checked */
     private final Set<String> relationOrderChecked = new HashSet<>();

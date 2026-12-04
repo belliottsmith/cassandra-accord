@@ -384,7 +384,7 @@ unmet and its message rejoins the pending set; while live no other rule releases
 
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene
-- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`
+- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation trace`
 - params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast, relVersion
 - code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
 - design: R-coverage.md Part C; A-control.md "The relation gene"
