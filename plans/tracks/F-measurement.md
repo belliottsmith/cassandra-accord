@@ -2075,6 +2075,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Remaining witnessing: X's node votes in L's PreAccept (~25% of traced genes). Queue 68: relcheck (h). A: one last
   tuning step (hold L's PreAccept to X's node by node), then the gene goes to its controls and screen.
 
+- **02:59, R61 (track-A `76441f66`/`e57522d7`, trace only; merged):** item 1 (L's PreAccept/Accept held to X's node by
+  node) null (SOME 16.8 vs 17.1%), not kept; X's node votes for L almost only when L's own hold is released before
+  quiescence (L short of a quorum). Gene frozen at v4 for the screen. **Queue 64 killed** (MR controls of gene v1,
+  obsolete); **queue 69** (one runner): Request (d), MR/MRZ v4 controls on 9 controls, keys 1/2, ops 1-4. Request (c)
+  (2x2 with SHARED, 1 chunk, ~30 CPU-h) after (d) clean and R's relcheck reading.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
