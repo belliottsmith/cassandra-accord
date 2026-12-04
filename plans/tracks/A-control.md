@@ -4,6 +4,48 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 night (the coordinator's two tasks while queues 69/70 run; checkpoint R62).** `track-A` fast-forwarded
+  to 93ef9e41.
+  - **(2) On `track-A`, `088e23ed`: compilation 5 of the relation gene (`relVersion` 5, NOT the default; 4 stays).**
+    EARLY_ABOVE_DEP re-anchored per R's E.5 answer (E's PreAccept deps are bounded by t0(E); X enters E's deps only
+    at E's Commit): R at E's Commit delivered to one or quorum-minus-one (the keyed coin), R's BeginRecovery first at
+    E's committed-not-stable replicas (`R/BR REACHED(E,CM)&UNSTABLE(E)`, then any decided), E's decision rounds first
+    outside R's promises (`E/CM UNREACHED(X,BR)`, so its Stable avoids Q). Fingerprints identical (features
+    adcc8aa258e5375a); RelationsTest, ExplainerSync, KnownDetections pass; sanity MR|MR5 0 failed on
+    control/control-epochs keys 1/2 (`bench/A-r62/AR-*.txt`). **Short prelim** (RelationCensus 60 s per arm,
+    @control, ops 1-4, off | MR | MR5, `bench/A-r62/prelim.txt`): EARLY_ABOVE_DEP ACHIEVED 10.1% -> **23.1%**; B4a
+    per run 0.115 off / 0.107 MR / **0.123 MR5** (1.07x off, 1.15x MR); at inferring R (`|X<=PA at Q`) 0.038 / 0.044
+    / **0.052** (1.35x off). The LATE rows unchanged (B1 part 0.073 MR, 0.074 MR5). So B4a rises but stays far below
+    3x: B4a is common naturally (11.5% of off's runs), so a targeted gain is diluted; not a screen candidate on its
+    own. If wanted, it can join a later screen as an arm `relVersion=5`.
+  - **(1) On `track-A-gen6`** (not on `track-A`): `06477fe0` merges `track-A` (088e23ed; only the notes conflicted,
+    resolved to track-A's, which already hold the gen-6 notes); `2a0d7929`:
+    - **ELECTORATE fix:** option `electorateEdit` (ANY = generation 5's, READ at generation 6 via the one-line switch
+      `GEN6_ELECTORATE_EDIT`): the mutation redraws one of the entries the run's touched shards read (shard index
+      modulo the 8 genes), computed from the genome (`DirectedBurn.topologyShape`, now shared with the run, so the
+      rf/nodes/shards draws are the run's; `DirectedBurn.electorateEntriesRead`; set on the schedule, transient, by
+      `Genome.mutateSchedule` and OperatorEffect; unset -> ANY's draw). Same number of random draws. OperatorEffect
+      ELECTORATE changed children: **18/90 (keys 1), 15/90 (keys 2)** at generation 6, vs 1/90 and 0/90 at
+      generation 5; with MF's fate modes in, 17/90 and 15/90 (R54's 0/180 artefact is gone).
+    - **One-line switches** (all out): `GEN6_FATE_MODE_LAWS` (MF's, or MS's SHARED only: doc), new
+      `GEN6_RELATION_LAWS` (MR's or MRZ's laws; compilation 4 and OWN_FIRST are already the defaults), new
+      `GEN6_HOLDS` (MH's `holdChance=0.5,`), `GEN6_ELECTORATE_EDIT` (in), `BENCH_OPS`/`BENCH_KEYS`/
+      `BENCH_BLIND_WRITES` (unchanged).
+    - **Gates at `2a0d7929`:** Scenario 3b97ed3b913d544d, known-schedule 89c18d243ec7d15d identical; **schedule
+      851b5b51ea80e2be** (merge alone: 7c5aa48f07b4fcbc, as before), **features 893ce7e5ba35810d** (the merge's;
+      the corpora run at generation 5). KnownDetections, DirectedHarness, DirectedBurnTest x2, FeatureCoverage (claims
+      `electorateEdit=READ` on schedule-guided-arrivals, `=ANY` on schedule-guided-5; schedule-guided itself was
+      insensitive in 150 runs), ExplainerSync, OperatorEffect, ParallelBenchHeldOutTest, LawsTest, LevelsTest,
+      WritesTest, RelationsTest pass; BurnTest -s 1 956/0/41/2/1.
+    - **Would-be Fingerprints, one switch flipped at a time (checked, reverted; Scenario, known-schedule, features
+      unchanged in each):** schedule with fate modes MF **14820f487828c29d** (= R53's: the guided corpora's ELECTORATE
+      edits do not act under the fate modes there), MS **14cc2a7642c2aaef**, relation laws MR **b149a0bb8d1feb7e**,
+      holds MH **28e1940d64ab1e05**, ELECTORATE back to ANY 7c5aa48f07b4fcbc. Tests not re-picked for the flips (R53:
+      the fate-mode flip needs small FeatureCoverage re-picks).
+  - **Requests:** none new. (d) is queue 69, (c) queue 70 (CHUNKS=2, MR|MS|MRS). After them: which switches flip on
+    `track-A-gen6` (fate modes MF/MS, relation laws MR/MRZ, holds, ops), then the re-picks and re-recordings (R53's
+    list). **Checkpoint R62.**
+
 - **2026-12-05 late (the coordinator's go for item 1 as the last tuning step; checkpoint R61).** Fast-forwarded to
   e027b6e4. **Item 1 built, measured null, not kept:** compilation 5 (L's PreAccept and Accept holds also covering
   X's node by node, `Hold.alsoNode`). Prelim (RelationCensus 60 s per arm, v4 | v5, `bench/A-r61/prelim.txt`):
