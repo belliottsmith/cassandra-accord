@@ -70,6 +70,10 @@ public final class Relations
         final boolean all;
         /** the release: once the flow {@code releaseFlow} (of op {@code releaseOp}) has a round of {@code releaseKind} delivered to the recipient */
         final String releaseFlow;
+        /** if non-null, the release is this anchor's being reached (a round-level condition, e.g. L's PreAccept replied by a quorum), not the per-recipient one */
+        @Nullable RoundEngine.Anchor releaseAnchor;
+        /** if non-null, only the recipients a PreAccept of this transaction (label) has reached at the event are in scope */
+        @Nullable String onlyReachedBy;
         final int releaseOp;
         final Levels.RoundKind releaseKind;
 
@@ -141,6 +145,8 @@ public final class Relations
         public final int partner;
         /** the third transaction Z (EARLY_*_BLIND, BRIDGE), or -1 */
         public int third = -1;
+        /** if non-negative, the partner R's anchor and heads moved to (TxnId order inverted; the new request follows in the list) */
+        public int reresolvedTo = -1;
         /** why the gene is void (its value then NONE in effect), or null */
         public final @Nullable String voidReason;
         /** the anchors it set (R's and a coordinator's), as specs, or null if another gene had set them */
@@ -307,6 +313,7 @@ public final class Relations
                     }
                 }
                 requests.add(request);
+                genes.put(request, gene);
                 compile(request, flow, gene);
             }
         }
@@ -336,6 +343,45 @@ public final class Relations
     /** relation holds (EARLY_*_BLIND: E's PreAccept held to each recipient until Z's has reached it), for the engine */
     final List<Hold> holds = new ArrayList<>();
 
+    /** each compiled request's gene key (for {@link #reresolve}) */
+    final Map<Request, String> genes = new java.util.IdentityHashMap<>();
+
+    /** @return the non-void request that set R's anchor, or null */
+    @Nullable Request anchoring(String label)
+    {
+        for (Request r : requests) if (r.label.equals(label) && r.anchor != null) return r;
+        return null;
+    }
+
+    /**
+     * @return for a request whose partner's TxnId order against X's is inverted (both issued), a request on another
+     *         partner of the same pool in the requested order, issued, compiled with R's anchor and heads replacing the
+     *         old (R57, D.3); null if none (the old one kept)
+     */
+    @Nullable Request reresolve(Request r, Schedule.FlowGenes flow)
+    {
+        accord.primitives.TxnId tx = context.txnId(r.x);
+        if (tx == null || r.value.needsThird()) return null;
+        List<Integer> pool = new ArrayList<>();
+        for (int y = 0 ; y < context.txnCount() ; ++y)
+        {
+            accord.primitives.TxnId ty = context.txnId(y);
+            if (y == r.x || y == r.partner || ty == null || (r.value.late() ? ty.compareTo(tx) < 0 : ty.compareTo(tx) > 0)) continue;
+            if (conflictOnKey(r.x, y, r.key)) pool.add(y);
+        }
+        if (pool.isEmpty()) return null;
+        String gene = genes.get(r);
+        int p = pool.get(Math.min(pool.size() - 1, (int) (u(gene + ":reresolve") * pool.size())));
+        Request again = new Request(r.label, r.x, r.k, r.key, r.value, r.spread, p, null);
+        anchors.remove(r.label);
+        compile(again, flow, gene + ":reresolve");
+        requests.add(again);
+        genes.put(again, gene + ":reresolve");
+        r.anchor = null;
+        r.reresolvedTo = p;
+        return again;
+    }
+
     private void compile(Request r, Schedule.FlowGenes flow, String gene)
     {
         List<Object[]> coords = new ArrayList<>();
@@ -352,7 +398,22 @@ public final class Relations
             {
                 // (L = p: starts once X's PreAccept is sent or delivered to one, and its PreAccept reaches first those X's has not)
                 coordLabel = pl + ".COORD";
-                coord = anchorAt(x, coin ? X_PA_SENT : X_PA_ONE);
+                coord = anchorAt(x, coin || schedule.relVersion >= 2 ? X_PA_SENT : X_PA_ONE);
+                if (schedule.relVersion >= 2)
+                {
+                    // (R57, D.3: X's PreAccept held from every recipient until L's PreAccept phase is over, so L's
+                    //  voters lack X; then delivered at once)
+                    Hold hold = new Hold(gene, xl + ".COORD", Levels.RoundKind.PRE_ACCEPT, true, pl + ".COORD", p, Levels.RoundKind.PRE_ACCEPT);
+                    // (released once L has decided: L has sent a Commit, Stable or Apply; an Accept's replies add deps too)
+                    hold.releaseAnchor = new RoundEngine.Anchor(p, Levels.RoundKind.COMMIT, 's', Levels.Level.NONE, false);
+                    holds.add(hold);
+                    // (and L's PreAccept to those X's has reached, e.g. X's coordinator, held until then: its
+                    //  quorum is of the others: L's deps are the union of its voters')
+                    Hold own2 = new Hold(gene + ":L", pl + ".COORD", Levels.RoundKind.PRE_ACCEPT, true, pl + ".COORD", p, Levels.RoundKind.PRE_ACCEPT);
+                    own2.releaseAnchor = hold.releaseAnchor;
+                    own2.onlyReachedBy = xl;
+                    holds.add(own2);
+                }
                 heads.add(new Head(p, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "L/PA UNREACHED(X,PA)", m -> List.of(id -> !roles().voted(xl, id))));
                 if (r.value == Value.LATE_BLIND_DECIDED)
                 {

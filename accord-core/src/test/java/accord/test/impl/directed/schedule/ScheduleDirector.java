@@ -566,6 +566,12 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
      * Classification
      */
 
+    /** @return a start node the relation gene requires for a recovery (RoundEngine, R57), or null */
+    @Nullable Id relationStart(SFlow flow)
+    {
+        return null;
+    }
+
     @Nullable SFlow flowOf(Flow flow)
     {
         SFlow scheduled = byPartsFlow.get(flow);

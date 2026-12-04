@@ -2246,6 +2246,8 @@ public class RoundEngine extends ScheduleDirector
     /** @return the hold's state for the recipient: 1 met (its release flow's round of its kind, e.g. R's BeginRecovery/BeginInvalidation, reached it), 0 live, -1 ended unmet */
     private int holdState(Relations.Hold h, Id to)
     {
+        if (h.releaseAnchor != null)
+            return reached(h.releaseAnchor, "hold") != null ? 1 : never(h.releaseAnchor, null) ? -1 : 0;
         SFlow r = flowLabelled(h.releaseFlow);
         if (r == null) return -1;
         boolean opened = false;
@@ -2276,6 +2278,7 @@ public class RoundEngine extends ScheduleDirector
         for (Relations.Hold h : holds)
         {
             if (!h.holder.equals(label) || h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
+            if (h.onlyReachedBy != null && !roles.voted(h.onlyReachedBy, message.dst())) continue;
             if (holdState(h, message.dst()) != 0) continue;
             heldBy.put(message, h);
             counts.merge("hold held " + Anchor.KINDS[h.kind.ordinal()] + (cut.contains(message.dst()) ? " (cut)" : " (rest)"), 1, Integer::sum);
@@ -2327,6 +2330,68 @@ public class RoundEngine extends ScheduleDirector
 
     /** (measurement, while the relation gene is on) per planned recovery's label, how it started: reached, fallback early, suspect level, fallback quiescence (absent: not started, or by another path) */
     public final Map<String, String> relationStarts = new HashMap<>();
+
+    /** the recoveries whose relation partner's TxnId order has been checked */
+    private final Set<String> relationOrderChecked = new HashSet<>();
+
+    /**
+     * (R57, D.3) @return R's relation anchor, updated: once X and the partner are issued, re-resolved to a partner in
+     *         the requested TxnId order if inverted; and, when the partner's coordinator can no longer reach the point
+     *         (crashed or complete), the same point on its recovery rounds if a live planned recovery of it remains
+     */
+    private Anchor relationAnchorUpdate(SFlow flow, Anchor anchor)
+    {
+        String label = flow.genes.label();
+        Relations.Request r = relations.anchoring(label);
+        if (r == null) return anchor;
+        if (!relationOrderChecked.contains(label) && context.txnId(r.x) != null && context.txnId(r.partner) != null)
+        {
+            relationOrderChecked.add(label);
+            boolean later = context.txnId(r.partner).compareTo(context.txnId(r.x)) > 0;
+            if (later == r.value.late()) counts.merge("relation partner order as requested", 1, Integer::sum);
+            else
+            {
+                Relations.Request again = relations.reresolve(r, flow.genes);
+                counts.merge("relation partner order inverted " + (again != null ? "re-resolved" : "kept"), 1, Integer::sum);
+                if (again != null)
+                {
+                    relationOrderChecked.add(label);
+                    Anchor moved = relations.anchors.get(label);
+                    if (moved != null) return moved;
+                }
+            }
+        }
+        if (!anchor.recovered && (anchor.kind == Levels.RoundKind.ACCEPT || anchor.kind == Levels.RoundKind.COMMIT) && reached(anchor, "x") == null && never(anchor, null))
+        {
+            for (SFlow f : flows)
+            {
+                if (f.genes.type != Schedule.FlowType.REC || f.genes.op != anchor.op || f.crashed) continue;
+                Anchor follow = new Anchor(anchor.op, anchor.kind, anchor.side, anchor.level, anchor.all).recovered(true);
+                relations.anchors.put(label, follow);
+                counts.merge("relation anchor R follows the partner's recovery", 1, Integer::sum);
+                return follow;
+            }
+        }
+        return anchor;
+    }
+
+    /** (R57, D.3) @return R's start node under a relation gene: keyed among the reachable replicas X's PreAccept has reached, or null (as drawn) */
+    @Override
+    @Nullable Id relationStart(SFlow flow)
+    {
+        if (relations == null || schedule.relVersion < 2 || flow.genes.type != Schedule.FlowType.REC) return null;
+        Relations.Request r = relations.anchoring(flow.genes.label());
+        if (r == null) return null;
+        String xl = "T" + r.x;
+        java.util.TreeSet<Id> known = new java.util.TreeSet<>();
+        for (Shard shard : context.shards(r.x))
+            for (Id id : shard.nodes)
+                if (!isolated.containsKey(id) && roles.voted(xl, id)) known.add(id);
+        counts.merge("relation start " + (known.isEmpty() ? "none where X is known (as drawn)" : "where X is known"), 1, Integer::sum);
+        if (known.isEmpty()) return null;
+        List<Id> list = new ArrayList<>(known);
+        return list.get(Math.min(list.size() - 1, (int) (unit(mixKey(schedule.levelsSeed ^ mixKey(("relation start:" + flow.genes.label()).hashCode()))) * list.size())));
+    }
 
     /** @return the run's relation genes as drawn (R-coverage.md C.6; empty while off) */
     public List<Relations.Request> relationRequests()
@@ -2568,6 +2633,11 @@ public class RoundEngine extends ScheduleDirector
         {
             if (suspectLevelReached(op)) return "levels suspect start at level";
             return never(new Anchor(op, Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.SUSPECT_FAST, true), null) ? "levels anchor fallback early recovery" : null;
+        }
+        if (relations != null && schedule.relVersion >= 2 && relations.anchors.get(flow.genes.label()) == anchor)
+        {
+            Anchor again = relationAnchorUpdate(flow, anchor);
+            if (again != anchor) { anchorOf.put(flow, again); return null; }
         }
         String hit = reached(anchor, "levels anchor recovery");
         if (hit == null && never(anchor, null)) return "levels anchor fallback early recovery";
