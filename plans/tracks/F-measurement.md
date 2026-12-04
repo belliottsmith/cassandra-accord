@@ -2199,6 +2199,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   at generation 5. **Final generation-6 Fingerprints:** Scenario `3b97ed3b913d544d`, schedule `0e94702cd5b4de5b`,
   known-schedule `3cf06791e5f60584`, features `abd6af3a4f6268c0`. Merge into directed-burntest after queue 73's controls.
 
+- **22:54, queue 60 Request 18 (NP5 value; @tuned,@heldout2 4 x 120 s, schedule director):** detections new 91, base 62,
+  prev (oracle without NP5) 86; keys 2 on the three keys-2 faults: new 4, prev 0 (propose-no-mark-unstable). Request
+  17's Scenario lines next.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
