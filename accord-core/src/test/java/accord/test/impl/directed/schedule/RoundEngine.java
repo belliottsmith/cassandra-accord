@@ -667,6 +667,7 @@ public class RoundEngine extends ScheduleDirector
                 if (hit == null) continue;
                 Decision start = starts.directStart(simulation, flow);
                 if (start != null && relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum);
+                if (start != null && relations != null) relationStarts.put(flow.genes.label(), hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached");
                 if (start != null && anchorOf(flow).recovered) counts.merge("levels anchor recovery other " + (hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached"), 1, Integer::sum);
                 if (start != null && schedule.anchorOtherCoordChance > 0) { Anchor drawn = anchor(schedule, flow.genes); if (drawn.other && !drawn.recovered && anchorOf(flow).op != flow.genes.op) counts.merge("levels anchor recovery other coord " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum); }
                 if (start != null) { counts.merge(hit, 1, Integer::sum); if (lastReleased) counts.merge("levels anchor reached through a release", 1, Integer::sum); return start; }
@@ -820,6 +821,7 @@ public class RoundEngine extends ScheduleDirector
                 {
                     counts.merge("levels anchor recovery fallback quiescence", 1, Integer::sum);
                     if (relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R fallback quiescence", 1, Integer::sum);
+                    if (relations != null) relationStarts.put(flow.genes.label(), "fallback quiescence");
                     if (anchorOf(flow).recovered) counts.merge("levels anchor recovery other fallback quiescence", 1, Integer::sum);
                     counts.merge("levels anchor fallback quiescence why " + whyUnreached(anchorOf(flow), isSuspect(flow) ? "REC suspect" : "REC"), 1, Integer::sum);
                     return start;
@@ -2209,6 +2211,9 @@ public class RoundEngine extends ScheduleDirector
         }
         return relations;
     }
+
+    /** (measurement, while the relation gene is on) per planned recovery's label, how it started: reached, fallback early, suspect level, fallback quiescence (absent: not started, or by another path) */
+    public final Map<String, String> relationStarts = new HashMap<>();
 
     /** @return the run's relation genes as drawn (R-coverage.md C.6; empty while off) */
     public List<Relations.Request> relationRequests()
