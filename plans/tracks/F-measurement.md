@@ -2152,6 +2152,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (replica-execution-detects-fixed is the valid control); whether to redefine the TUNED fault on the valid configuration
   is for the user. Queue 71: Request 22 (the rest of the check), one JVM.
 
+- **14:57, BC merged (`b4545d5d`; gates pass; BurnTest unchanged):** replica-execution-fixed out of @control (ungrouped,
+  documented); a main-code hook change in `Commands.replicaExecute` (the future-write check always evaluated; under the
+  fault a failing check counts a REPLICA_EXECUTION activation; fault-off semantics unchanged): with -data-latency 0.5/1,
+  72/72 failing MB runs attributed; -detects-fixed 0/300; KnownDetections SCHEDULE_PINNED gains replica-execution-detects
+  (-data-latency 0.5/1, genome 1592590344, invariant). PLAN section 5 CONTROL list updated.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
