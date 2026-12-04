@@ -2165,6 +2165,23 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   fault (supports redefining it on the valid pair; for the user). **Queue 72** (after 63): Request 23 (false positives
   with the timed store, @control 2 x 300 s, both directors, keys 1/2; time to detection and rates for the detects pair).
 
+- **18:26, queue 70 done: the relation-gene screen** (failing runs per 2M matched runs, ops 1-4, keys 1; M, MF, MFS from
+  queue 62's chunks 0-1):
+  | fault | M | MF | MFS | MS | MR | MRS |
+  |---|---|---|---|---|---|---|
+  | discard-preaccept-deps | 50 | 49 | 30 | 45 | 73 | 79 |
+  | medium-path-quorum | 11 | 9 | 10 | 6 | 7 | 7 |
+  | privileged-coord-wp | 14 | 13 | 13 | 13 | 4 | 10 |
+  | privileged-skip-earlier-wait | 15 | 10 | 11 | 16 | 15 | 12 |
+  | recover-accept-skip-wait | 16 | 8 | 8 | 9 | 12 | 9 |
+  | pooled | 106 | 89 | 72 | 89 | 111 | 117 |
+  MR trades: discard +46% (p 0.05), privileged-coord-wp -71% (p 0.03): fails A's rule. **MRS** (gene + SHARED): discard
+  +58% (p 0.01), no fault below M at p < 0.05, pooled +10%: passes; **MRS vs MS +31% (p 0.06): the gene compounds with
+  SHARED** (R's prediction). MS: pooled -16% (n.s.), passes. MF/MFS trend negative (MFS discard 30 vs 50, p 0.03 on this
+  subset). **Decision (A's pre-registered rule): generation 6 takes MRS** = relation laws MR + fate modes SHARED only
+  (MS's law); FINAL/SPLIT stay options (off); holds off (not screened for failures); blind writes on. Counts are small:
+  the post-rebaselining hard set, powered @unseen and failing-run checks are the guard.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
