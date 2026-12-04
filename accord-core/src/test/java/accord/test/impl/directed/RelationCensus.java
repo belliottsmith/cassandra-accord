@@ -106,6 +106,9 @@ public final class RelationCensus implements DirectedNetwork.Listener
         "B2 L decided at Q_k, witnessing E",
         "B3 L accepted ts>t0(E), not witnessing E, undecided at Q_k",
         "   L accepted, witnessing E, undecided at Q_k",
+        "   L decided at Q_k, its deps unknown there",
+        "   L invalidated at Q_k",
+        "   L in another state at Q_k (e.g. accepted-invalidate, accepted not above t0(E), truncated)",
         "   L pre-accepted at most at Q_k",
         "   L unknown at Q_k",
         "   E's kind does not witness L's",
@@ -450,12 +453,15 @@ public final class RelationCensus implements DirectedNetwork.Listener
             if (decidedNotWitnessing) rows.add(decided == members ? "B1 L decided at all of Q_k, not witnessing E" : "B1 L decided at part of Q_k, not witnessing E");
             if (decidedNotWitnessing && decided == 1 && members > 1) rows.add(B1_ONE);
             else if (anyDecided && !decidedUnknown) rows.add("B2 L decided at Q_k, witnessing E");
+            else if (anyDecided) rows.add("   L decided at Q_k, its deps unknown there");
             if (!anyDecided)
             {
                 if (acceptedNotWitnessing) rows.add("B3 L accepted ts>t0(E), not witnessing E, undecided at Q_k");
                 else if (acceptedWitnessing) rows.add("   L accepted, witnessing E, undecided at Q_k");
                 else if (known && !beyondPreAccept && !anyInvalidated) rows.add("   L pre-accepted at most at Q_k");
                 else if (!known) rows.add("   L unknown at Q_k");
+                else if (anyInvalidated) rows.add("   L invalidated at Q_k");
+                else rows.add("   L in another state at Q_k (e.g. accepted-invalidate, accepted not above t0(E), truncated)");
             }
             if (y.hasPrivilegedCoordinator())
             {
@@ -721,6 +727,10 @@ public final class RelationCensus implements DirectedNetwork.Listener
             Set<String> rows = rec.pairRows.get(List.of(y, k));
             String target = target(q);
             boolean achieved = rows != null && rows.contains(target);
+            // (the preconditions the gene's compilation controls, jointly: the requested TxnId order, R started at its anchor, R's quorum)
+            boolean preconditions = (y.compareTo(x) > 0) == late && "reached".equals(start);
+            if (preconditions) inc.accept(v + " | j preconditions met (order as requested, anchor reached, R with a quorum)");
+            if (preconditions && achieved) inc.accept(v + " | j ACHIEVED given the preconditions");
             if (rows == null) inc.accept(v + " | f partner not seen at Q_k");
             if (achieved)
             {
@@ -781,10 +791,15 @@ public final class RelationCensus implements DirectedNetwork.Listener
                     long req = arm.rel.getOrDefault(v + " | a requests", 0L), nonVoid = req - arm.rel.getOrDefault(v + " | b void", 0L);
                     long ach = arm.rel.getOrDefault(v + " | g ACHIEVED", 0L), inf = arm.rel.getOrDefault(v + " | e R with a quorum, inferring", 0L);
                     long achInf = arm.rel.getOrDefault(v + " | g ACHIEVED, inferring", 0L);
+                    long pre = arm.rel.getOrDefault(v + " | j preconditions met (order as requested, anchor reached, R with a quorum)", 0L);
+                    long achPre = arm.rel.getOrDefault(v + " | j ACHIEVED given the preconditions", 0L);
                     double[] w = RarePanel.wilson(ach, nonVoid), wi = RarePanel.wilson(achInf, inf);
                     System.out.printf("  %-26s requests %.3f/run, non-void %d, ACHIEVED %d = %.1f%% [%.1f,%.1f]; at inferring R %d of %d = %.1f%% [%.1f,%.1f]%n",
                                       v, (double) req / Math.max(1, arm.runs), nonVoid, ach, 100.0 * ach / Math.max(1, nonVoid), 100 * w[0], 100 * w[1],
                                       achInf, inf, 100.0 * achInf / Math.max(1, inf), 100 * wi[0], 100 * wi[1]);
+                    double[] wp = RarePanel.wilson(achPre, pre);
+                    System.out.printf("  %-26s given the preconditions (order as requested, anchor reached, R with a quorum): %d of %d = %.1f%% [%.1f,%.1f]%n",
+                                      v, achPre, pre, 100.0 * achPre / Math.max(1, pre), 100 * wp[0], 100 * wp[1]);
                 }
                 for (Map.Entry<String, Long> e : arm.rel.entrySet())
                     System.out.printf("    %9d  %s%n", e.getValue(), e.getKey());
