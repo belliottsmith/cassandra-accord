@@ -4,6 +4,37 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-04 late night (the coordinator's four short checks after R57's merge 46785016; checkpoint R58).**
+  Fast-forwarded to 46785016. **Built `b4f68959`** (compilation 2 refined; Fingerprints Scenario/schedule/
+  known-schedule identical, features 32f6e4dffbc20b15; all gates pass; BurnTest 956/0/41/2/1; MRZ sanity 0 failed).
+  Measurement counts `relation trace ...` (Inventory `bench/A-r57/inv-trace{,2}.txt`; census `prelim5.txt`).
+  - **(1) How X reaches L's voters (the B2 misses):** at L's first decision, **L's coordinator was X's in 38% of
+    traced LATE_BLIND_DECIDED genes** (6.8% vs 11.3% of runs): its own local vote witnesses X. Otherwise L's
+    PreAccept repliers lacked X when reached (16.5% of runs; X's PreAccept/node/Home rounds first in 0.1-0.5% each).
+    **Fix:** at compilation 2 a later partner coordinated at X's node is no partner for the blind values (void
+    `only later conflicting coordinated at X's node`, 12.6% of runs). B2 misses (SOME) 222 -> 107.
+  - **(2) E's PreAcceptOk sources for EARLY_ABOVE_DEP (B4b):** at E's first Accept, X's PreAccept had reached first
+    all of E's repliers in 8.5% of runs, some in 13.9%, none in 6.1%: in ~79% of the traced Accepts at least one of
+    E's voters had X before E, so the compilation does place X before E; that E's accepted deps then lack X (B4b) is
+    for R's census reading or the protocol's deps rule (open question to R: are E's PreAccept deps limited to TxnIds
+    below E's, and does the census read the Accept's deps?).
+  - **(3) B4a spill-over:** 0.81x at R57, **0.88x** now (B4a per run 0.113 off vs 0.099 MR). Likely cause, not
+    proven: the LATE holds keep X's PreAccept back until L decides, removing natural "E accepted above t0(L), deps
+    hold L" cases among the other pairs; small, and within the recoveries-with-Q guard.
+  - **(4) R56's four values at compilation 2:** EARLY_*_BLIND also hold X's PreAccept from every recipient until E
+    has decided (E's voters lack X); BRIDGE holds L's PreAccept from X's reach until L has decided (L witnesses Z
+    only); PRIVILEGED_BLIND holds X's PreAccept from L's coordinator until L has decided; the coordinator filter
+    applies to all later-partner values (BRIDGE included). Not measured by the census (R's tool reads R55's values).
+  - **Census prelim (40 s per arm, off|MR, @control, ops 1-4):** ACHIEVED of non-void: LATE_BLIND_DECIDED ONE 8.3%,
+    SOME 12.8%, ALL 13.3%; LATE_BLIND_ACCEPTED 19.6%; EARLY_ABOVE_DEP 8.5%. Per run vs off: B1 (part) 3.4x, B3
+    2.0x, B4a 0.88x. **Remaining largest loss: R starts at quiescence (38% of SOME's non-void)**, then L "pre-accepted
+    at most" at Q (172): L never decided, mostly its coordinator crashing under M's crash laws
+    (coordinatorCrashChance 0.2-0.9) with no recovery of L committing. Next lever (not built; it is steering, for the
+    coordinator/user): a relation gene could exempt its partner's coordinator from the crash draw, or anchor R on L's
+    decision by any flow including L's unplanned recoveries.
+  - **Requests:** none new; (f)'s relcheck ran at R57's `6c404c87`; a rerun at `b4f68959`
+    (`C=b4f68959 bench/A-r57/request-relcheck.sh`, ~15 CPU-min) would measure this step with power. **Checkpoint R58.**
+
 - **2026-12-04 night (the coordinator's task after R56's merge 1d973541 and R's Part D: D.3's proposals; checkpoint
   R57).** `track-A` fast-forwarded to 1d973541. **Built `6c404c87`: the relation gene's compilation 2** (option
   `relVersion`, default 2; 1 = R55-R56's; text: a fifth `relations` token if > 1, absent = 1, so old texts replay;
