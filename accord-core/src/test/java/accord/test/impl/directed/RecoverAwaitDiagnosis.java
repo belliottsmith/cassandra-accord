@@ -656,7 +656,7 @@ public final class RecoverAwaitDiagnosis
 
     static void runFunnel(int numRuns)
     {
-        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE;
+        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE_5;
         ScenarioOptions opts = ScenarioOptions.fromArgs(baseOpts);
         FaultBench.config("recover-await-committed").apply();
 
@@ -993,7 +993,7 @@ public final class RecoverAwaitDiagnosis
 
     static void dumpSeed(long seed)
     {
-        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE;
+        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE_5;
         ScenarioOptions opts = ScenarioOptions.fromArgs(baseOpts);
         FaultBench.config("recover-await-committed").apply();
         Genome g = Genome.random(seed, opts);
@@ -1023,7 +1023,7 @@ public final class RecoverAwaitDiagnosis
             runFunnel(args.length > 1 ? Integer.parseInt(args[1]) : 10000);
             System.exit(0);
         }
-        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE;
+        String baseOpts = KnownDetections.NARROW + KnownDetections.SCHEDULE_5;
         ScenarioOptions opts = ScenarioOptions.fromArgs(baseOpts);
         FaultBench.config("recover-await-committed").apply();
 

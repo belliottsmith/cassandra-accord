@@ -40,8 +40,10 @@ public final class KnownDetections
 {
     static final String NARROW = "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 30";
     static final String NARROW_2_KEYS = "-keys 2 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 30";
-    /** the schedule director at its defaults, generation 5 (Track A's re-baselining) */
-    static final String SCHEDULE = " -director schedule -schedule-defaults 5";
+    /** the schedule director at its defaults, generation 6 (Track A, re-recorded 2026-12-05) */
+    static final String SCHEDULE = " -director schedule -schedule-defaults 6";
+    /** the schedule director at generation 5 (Track A's re-baselining of 2026-11-27), for the lines pinned there */
+    static final String SCHEDULE_5 = " -director schedule -schedule-defaults 5";
 
     static final class Detection
     {
@@ -129,36 +131,36 @@ public final class KnownDetections
     );
 
     /**
-     * the schedule director's detections under generation 5 ({@link #SCHEDULE}), re-recorded in Track A's re-baselining
-     * from fresh directed searches (bench/A-rebase/search1, search2: ParallelBench, one trial of 240 s, then two of
-     * 300 s, per fault), each replayed by Reproducers under the defaults and passing without its fault
-     * (bench/A-rebase/repro); then (bench/A-known5) committed-no-wait and recover-accept-skip-wait from bench/A34-hard's
-     * detecting trials (the hard set at seed 81, 600 s) and discard-preaccept-deps at two keys from a directed search
-     * (two trials of 300 s), replayed likewise; fast-quorum-medium-path from bench/F42-repro (queue 42, seed 97, 12 x
-     * 600 s: its only detection, trial 8), replayed likewise (bench/A-known5b). Not found, so without a reproducer until
-     * a bench finds one: recover-await-committed (0/8 in A34-hard, 0/12 in F42-repro).
+     * the schedule director's detections under generation 6 ({@link #SCHEDULE}), re-recorded by Track A (R65) from fresh
+     * searches at track-A-gen6 b1cf8e4d (bench/A-g6-rerecord: ParallelBench on this NARROW workload, directed 2 x 300 s
+     * per fault, then guided 2 x 300 s for the configs not detected), each replayed by Reproducers under the defaults
+     * and passing without its fault (repro-all.txt); the first candidate per fault, except privileged-commit-fail-stable's
+     * second (it keeps ChosenValues' "chosen" in the baseline). Pinned at generation 5 ({@link #SCHEDULE_5}):
+     * fast-quorum-medium-path (not found at generation 6 in 2 x 300 s directed and guided, nor among 5,000 genomes near
+     * its generation-5 reproducer; generation 5's from bench/F42-repro, queue 42, its only detection, replayed in
+     * bench/A-known5b). Not found at either generation: recover-await-committed.
      *
-     * The last two are not detections but ChosenValues regression checks (the privileged-multi-key false positive): with
-     * the oracle's former shards (one replica's route: bench/A-pmk/buggy-shards.diff, not committed) restored, both
-     * report chosen (a transaction of two shards "decided on the fast path" by one shard's fast votes, then invalidated;
-     * the second only with the fault on); with the current shards they pass (bench/A-known5/pmk)
+     * The last two are not detections but ChosenValues regression checks (the privileged-multi-key false positive),
+     * pinned at generation 5: with the oracle's former shards (one replica's route: bench/A-pmk/buggy-shards.diff, not
+     * committed) restored, both report chosen (a transaction of two shards "decided on the fast path" by one shard's fast
+     * votes, then invalidated; the second only with the fault on); with the current shards they pass (bench/A-known5/pmk)
      */
     static final List<Detection> SCHEDULE_DEFAULTS = List.of(
-        new Detection("instability", NARROW + SCHEDULE, "-8766661887234230772", "agreement"),
-        new Detection("discard-preaccept-deps", NARROW + SCHEDULE, "-7016855145995623299", "invariant"),
-        new Detection("stable-fast-ignore-promised", NARROW + SCHEDULE, "2607780114500037063", "invariant"),
-        new Detection("privileged-commit-fail-stable", NARROW + SCHEDULE, "4923042842874249893", "chosen"),
-        new Detection("medium-path-quorum", NARROW + SCHEDULE, "-886135110436046374", "agreement"),
-        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE, "7313976951626353598", "agreement"),
-        new Detection("privileged-coord-wp", NARROW + SCHEDULE, "-2368978560735361471", "agreement"),
-        new Detection("rejected-no-medium-path", NARROW + SCHEDULE, "1233038726330385153", "agreement"),
-        new Detection("committed-no-wait", NARROW + SCHEDULE, "676427726059561834", "invariant"),
-        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE, "-847214821943596480", "agreement"),
-        new Detection("discard-preaccept-deps", NARROW_2_KEYS + SCHEDULE, "7333486744534619212", "agreement"),
-        new Detection("fast-quorum-medium-path", NARROW + SCHEDULE, "-203043195450083169", "agreement"),
+        new Detection("instability", NARROW + SCHEDULE, "732163170586909539", "invariant"),
+        new Detection("discard-preaccept-deps", NARROW + SCHEDULE, "-365355925706173443", "agreement"),
+        new Detection("stable-fast-ignore-promised", NARROW + SCHEDULE, "6009012205120136540", "invariant"),
+        new Detection("privileged-commit-fail-stable", NARROW + SCHEDULE, "-4096472190813272486", "chosen"),
+        new Detection("medium-path-quorum", NARROW + SCHEDULE, "-3485841722458696414", "agreement"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE, "5031658210138652144", "agreement"),
+        new Detection("privileged-coord-wp", NARROW + SCHEDULE, "-7130561307319863799", "agreement"),
+        new Detection("rejected-no-medium-path", NARROW + SCHEDULE, "-2495271138074119601", "agreement"),
+        new Detection("committed-no-wait", NARROW + SCHEDULE, "732163170586909539", "agreement"),
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE, "5031658210138652144", "agreement"),
+        new Detection("discard-preaccept-deps", NARROW_2_KEYS + SCHEDULE, "1064973671171624683", "agreement"),
+        new Detection("fast-quorum-medium-path", NARROW + SCHEDULE_5, "-203043195450083169", "agreement"),
         // not detections: ChosenValues regression checks (see above)
-        new Detection("privileged-multi-key-fixed", NARROW_2_KEYS + SCHEDULE, "4374494976813830604", "passed"),
-        new Detection("privileged-multi-key", NARROW_2_KEYS + SCHEDULE, "3384904322962871855", "passed")
+        new Detection("privileged-multi-key-fixed", NARROW_2_KEYS + SCHEDULE_5, "4374494976813830604", "passed"),
+        new Detection("privileged-multi-key", NARROW_2_KEYS + SCHEDULE_5, "3384904322962871855", "passed")
     );
 
     /**
@@ -167,8 +169,8 @@ public final class KnownDetections
      * {@link FeatureCoverage}): rules RD3_WAITS and RR8_OPTIMISED_WAIT
      */
     static final List<Detection> CONFORMANCE = List.of(
-        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true", "-847214821943596480", "conformance"),
-        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true", "7313976951626353598", "conformance")
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true", "5031658210138652144", "conformance"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true", "5031658210138652144", "conformance")
     );
 
     /**
@@ -178,8 +180,8 @@ public final class KnownDetections
      * ReplicaAgreement's REJECTED check (written for rejected-no-medium-path) is off, and nothing else detects its run
      */
     static final List<Detection> HARD = List.of(
-        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "-847214821943596480", "conformance"),
-        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "7313976951626353598", "agreement"),
+        new Detection("recover-accept-skip-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "5031658210138652144", "conformance"),
+        new Detection("privileged-skip-earlier-wait", NARROW + SCHEDULE + " -conformance true -hard-oracles true", "5031658210138652144", "agreement"),
         new Detection("rejected-no-medium-path", NARROW + " -hard-oracles true", "8848926850143256364", "passed")
     );
 
@@ -197,8 +199,8 @@ public final class KnownDetections
      * Not in the known-schedule Fingerprint (a separate list, so that the generation-5 baseline stays as it is)
      */
     static final List<Detection> SCHEDULE_PINNED = List.of(
-        new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params " + TJ_PARAMS, "70231900926515766", "agreement"),
-        new Detection("replica-execution-detects", NARROW + SCHEDULE + " -data-latency 0.5/1", "1592590344", "invariant")
+        new Detection("propose-no-mark-unstable", NARROW + SCHEDULE_5 + " -schedule-params " + TJ_PARAMS, "70231900926515766", "agreement"),
+        new Detection("replica-execution-detects", NARROW + SCHEDULE_5 + " -data-latency 0.5/1", "1592590344", "invariant")
     );
 
     /** the detections {@link KnownDetectionsTest} checks */
