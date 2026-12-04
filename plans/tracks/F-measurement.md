@@ -2104,6 +2104,9 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   dropped the keys-2 probes (not-accept-precommitted, privileged-multi-key) from queue 62's job file and from queue 70
   (BC: nap's funnel unchanged under holds/SPLIT; 0 in 14.6M; low value per CPU). Queue 62 now ~14:00, then 70 (~12 h).
 
+- **09:32, queue 69 done: MR/MRZ v4 controls CLEAN** (200k x 9 controls x keys 1/2, ops 1-4: 36 lines, 0 failed). Queue 70
+  will start after queue 62 (~14:00).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
