@@ -15,7 +15,7 @@ longer exists. Adding a mechanism: add (or extend) one entry here; regenerate wi
 
 ## run | Run
 - kind: concept
-- params: coordinatorRoleWeights, electorateChance, electorateExcessWeights, electorateGenes, voteChance, voteCountWeights, voteRoleWeights, voteRejectDrawChance, voteMaxRejectChance
+- params: coordinatorRoleWeights, electorateChance, electorateExcessWeights, electorateGenes, electorateEdit, voteChance, voteCountWeights, voteRoleWeights, voteRejectDrawChance, voteMaxRejectChance
 - code: DirectedBurn#run, Genome#random, ScheduleConfig
 - see: decision, flow, keyed-draws, oracles
 
@@ -27,7 +27,8 @@ schedule also draws the coordinators' roles and the electorates (proposal 8).
 **Generations:** the schedule director's defaults are a generation (`-schedule-defaults <g>`, printed in every
 reproducer). Generation 6 (the default; `Schedule.GEN6` over generation 5's field values) is late SEQUENCE with TOTAL
 fates and the tail only after the schedule (`idle=JUMP`), placement LOW with S4bO's options, RUN crashes with per-run
-laws (crash chances, the handoff/race structure, `recSameNodeChance`), G6 in every run and electorate excess 1/1/2;
+laws (crash chances, the handoff/race structure, `recSameNodeChance`), G6 in every run and electorate excess 1/1/2
+(and `electorateEdit=READ`: the ELECTORATE mutation redraws an entry the run's shards read, not one of all 8);
 generation 5 (the legacy) replays its reproducers. The benchmarks' workload (`ScenarioOptions.BENCH_OPTIONS`) mixes
 1- and 2-key genomes (`-keys 1-2`).
 

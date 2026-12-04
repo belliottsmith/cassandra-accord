@@ -89,6 +89,7 @@ public class OperatorEffect
                     Schedule s = parent.schedule();
                     RandomSource random = new DefaultRandom(mixSeed(op.ordinal() * 1000003L + i * 101 + t));
                     Schedule.Options options = s.options(scenario.scheduleOptions());
+                    Genome.electorateEntriesRead(parent, s, options);
                     if (!Mutations.apply(op, s, random, parent.plans.size(), options)) continue;
                     child.schedule = s;
                     child.flips.clear();

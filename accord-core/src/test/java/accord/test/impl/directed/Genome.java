@@ -583,6 +583,13 @@ public class Genome
         return genome;
     }
 
+    /** under {@link Schedule.ElectorateEdit#READ}: the schedule's electorate entries the genome's run reads (for the ELECTORATE mutation) */
+    static void electorateEntriesRead(Genome genome, Schedule schedule, Schedule.Options options)
+    {
+        if (options.electorateEdit == Schedule.ElectorateEdit.READ && schedule.electorates != null)
+            schedule.electorateEntriesRead = DirectedBurn.electorateEntriesRead(genome, schedule.electorates.length);
+    }
+
     /**
      * Apply one or more mutations of the schedule (see {@link Mutations}), chosen by the given seed
      */
@@ -591,7 +598,9 @@ public class Genome
         Genome genome = copy(lineage + "/s" + seed);
         RandomSource random = new DefaultRandom(mixSeed(seed));
         Schedule schedule = genome.materialise();
-        Mutations.mutate(schedule, random, genome.plans.size(), schedule.options(options.scheduleOptions()));
+        Schedule.Options scheduleOptions = schedule.options(options.scheduleOptions());
+        electorateEntriesRead(genome, schedule, scheduleOptions);
+        Mutations.mutate(schedule, random, genome.plans.size(), scheduleOptions);
         genome.flips.clear();
         genome.redraws.clear();
         return genome;

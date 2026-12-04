@@ -206,7 +206,9 @@ public final class Mutations
             case ELECTORATE:
             {
                 if (s.electorates == null) return false;
-                s.electorates[random.nextInt(s.electorates.length)] = ScheduleConfig.drawElectorate(random, options);
+                int[] read = options.electorateEdit == Schedule.ElectorateEdit.READ ? s.electorateEntriesRead : null;
+                int entry = read != null && read.length > 0 ? read[random.nextInt(read.length)] : random.nextInt(s.electorates.length);
+                s.electorates[entry] = ScheduleConfig.drawElectorate(random, options);
                 return true;
             }
             case CRASH_NODE:

@@ -202,12 +202,12 @@ public class FeatureCoverage
                  "voteRejectDrawChance", "S.gateChance"),
         scheduleKeys2("schedule-keys2-defaults", 100, "anchorAllChance", "invalidateHomeWeight", "perShardChance"),
         scheduleGuided("schedule-guided", false, 150),
-        scheduleGuided("schedule-guided-arrivals", true, 150, "S.arrivalFeatures=true"),
+        scheduleGuided("schedule-guided-arrivals", true, 150, "S.arrivalFeatures=true", "electorateEdit=READ"),
         // the legacy generation 5's defaults (live until generation 6's retirements: its reproducers replay)
         feature("schedule-defaults-5", "", 40,
                  "coordinatorCrashChance", "firstRecoveryCrashChance", "late=ROUND", "placeCoord=LEGACY", "crashModel=LEGACY", "waiter=SHORT", "idle=TAIL", "placeAwayFromCoords=false", "levelsCatchUpOwn=false", "modeWeights", "insideLevelWeights", "supersededWeights", "replyCatchUpWeights", "otherAnchorWeights"),
         // (the generation-5 schedule-guided line's corpus: its seed, not a prefix of a line)
-        new Item("schedule-guided-5", null, "instability", SCHEDULE_NARROW_LEGACY, Fingerprint.SCHEDULE_GUIDED_SEED, 150, "crashEndsCoordination=true").search(),
+        new Item("schedule-guided-5", null, "instability", SCHEDULE_NARROW_LEGACY, Fingerprint.SCHEDULE_GUIDED_SEED, 150, "crashEndsCoordination=true", "electorateEdit=ANY").search(),
         feature("keys-range", " -keys 1-2 -keys-weights 1/3", 40, "S.minKeys", "S.keysWeights"),
 
         // the schedule director's off-by-default features under levels (the features line)

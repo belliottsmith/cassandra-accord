@@ -114,12 +114,24 @@ public class Schedule
 
     /**
      * generation 6's per-flow fate modes as laws (Track A R52): "" while out; flip in by this one line once the
-     * failing-run rates (queue 62) read: {@code "+fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5"} (MF's)
+     * failing-run rates (queue 62) read: {@code "+fateSharedShare:0.1/0.35/0.6+fateFinalShare:0.1/0.3/0.5"} (MF's), or
+     * SHARED only, {@code "+fateSharedShare:0.1/0.35/0.6"} (MS's, the screen's queue 70)
      */
     static final String GEN6_FATE_MODE_LAWS = "";
+    /**
+     * generation 6's relation gene (Track A R55-R60, compilation 4, relQuiesceHolds OWN_FIRST, both its defaults): ""
+     * while out; flip in by this one line once its screen (queue 70) reads: MR's laws
+     * {@code "+relLateBlindDecided:0.05/0.15/0.3+relLateBlindAccepted:0.02/0.1/0.2+relEarlyAboveDep:0.02/0.07/0.15+relFocusChance:0.15+relContrast:0/0.3/0.6"},
+     * or MRZ's (MR's and {@code "+relEarlyAboveBlindDecides:0.02/0.08/0.2+relEarlyCommittedBlind:0.01/0.06/0.15+relBridge:0.01/0.05/0.12+relPrivilegedBlind:0/0.04/0.1"})
+     */
+    static final String GEN6_RELATION_LAWS = "";
+    /** generation 6's hold across a recovery (Track A R56, MH's): "" while out; in: {@code "holdChance=0.5,"} */
+    static final String GEN6_HOLDS = "";
+    /** generation 6's ELECTORATE mutation (R54's finding): an entry the run's shards read; one line to switch off ({@code ""}) */
+    static final String GEN6_ELECTORATE_EDIT = "electorateEdit=READ,";
     /** generation 6's per-run laws: M's crash laws and structure (Track A R51) and recSameNodeChance (~0.1), then the fate modes */
     static final String GEN6_LAWS = "coordinatorCrashChance:0.2/0.55/0.9+firstRecoveryCrashChance:0/0.015/0.27+handoffCrashChance:0.5/0.75/1"
-                                    + "+recCrashSuccessorOnly:0.5+crossCrash:0.5+recSameNodeChance:0/0.1/0.2" + GEN6_FATE_MODE_LAWS;
+                                    + "+recCrashSuccessorOnly:0.5+crossCrash:0.5+recSameNodeChance:0/0.1/0.2" + GEN6_FATE_MODE_LAWS + GEN6_RELATION_LAWS;
     /**
      * generation 6's defaults as parameters over generation 5's (the field initialisers of {@link Options}): TJ (late
      * SEQUENCE with TOTAL fates, idle JUMP, the tail after the schedule; placement LOW with S4bO's options, kept as
@@ -130,7 +142,7 @@ public class Schedule
     public static final String GEN6 = "late=SEQUENCE,placeCoord=LOW,fateWeights=0.45/0.3/0.25,restSupersededDrop=0.6,neitherHeadChances=0.2/0.5,"
                                       + "neitherQuorum=true,seqHeadRank=true,placeAwayFromCoords=true,homeCoordChance=0.25,seqOlderFirst=0.75,"
                                       + "seqClock=TAIL,seqFate=TOTAL,idle=JUMP,crashModel=RUN,gapShares=0.5/0.5/0.5/1,timeoutDelayWeights=0/1,"
-                                      + "electorateExcessWeights=1/1/2,laws=" + GEN6_LAWS;
+                                      + "electorateExcessWeights=1/1/2," + GEN6_ELECTORATE_EDIT + GEN6_HOLDS + "laws=" + GEN6_LAWS;
 
     /** whether replies are delivered as produced, or by reply levels (R-interleaving.md 4.1) */
     public enum Replies { IMMEDIATE, LEVELLED }
@@ -158,6 +170,8 @@ public class Schedule
      * a status check's or an Await's full quorum, the fast path's votes, a superseded round still awaited)
      */
     public enum Waiter { SHORT, CALLBACK }
+    /** see {@link Options#electorateEdit} */
+    public enum ElectorateEdit { ANY, READ }
     /**
      * the clock of {@link Late#SEQUENCE}'s segment slots (R-tail.md P3): EVENTS (legacy), the round events opened;
      * TAIL, those and the liveness tail's decisions, so that a segment whose slot lies past the events the run has
@@ -1235,6 +1249,12 @@ public class Schedule
         public float electorateChance = 0f;
         public float[] electorateExcessWeights = { 1, 1, 1 };
         public int electorateGenes = 8;
+        /**
+         * the ELECTORATE mutation's choice of gene (Track A gen-6 fix of R54's finding): ANY (generation 5), one of all
+         * {@link #electorateGenes}, most of which no shard of the run reads; READ (generation 6), one of the entries the
+         * run's touched shards read ({@link Schedule#electorateEntriesRead}, set by the genome; ANY's if unset)
+         */
+        public ElectorateEdit electorateEdit = ElectorateEdit.ANY;
 
         /** parameter names accepted for others (the vocabulary pass, R-simplify.md section 4): new name to field */
 
@@ -1437,6 +1457,7 @@ public class Schedule
             copy.electorateChance = electorateChance;
             copy.electorateExcessWeights = electorateExcessWeights.clone();
             copy.electorateGenes = electorateGenes;
+            copy.electorateEdit = electorateEdit;
             // (the interleaving model's and the sorter's options, so that meta-randomised schedules keep them)
             copy.placeBeforeChance = placeBeforeChance;
             copy.suspectChance = suspectChance;
@@ -1748,6 +1769,11 @@ public class Schedule
     /** each transaction's configuration genes, and the shards' electorate genes (null entries: full electorates), drawn last (see {@link ScheduleConfig}; Track R's proposal 8); null in a text without them, when the run takes Scenario's genome's (the source SCENARIO was retired as an option, R-simplify.md P8) */
     public @javax.annotation.Nullable List<ScheduleConfig.TxnConfig> txnConfig;
     public @javax.annotation.Nullable ScheduleConfig.ElectorateGenes[] electorates;
+    /**
+     * (not in the text) the entries of {@link #electorates} the run's touched shards read (shard index modulo their
+     * number), set by the genome before a mutation (see {@link Options#electorateEdit}); null if not known
+     */
+    public transient @javax.annotation.Nullable int[] electorateEntriesRead;
     /** see {@link Options#tailActionChance} (text: {@code tailActionChance <c>}, absent meaning 1/2) */
     public float tailActionChance = 0.5f;
     /**
