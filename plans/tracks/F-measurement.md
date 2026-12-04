@@ -2093,6 +2093,95 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   seeds k=0..1, identical runs with the gene off), ~46 CPU-h. **Queue 60 now after 70** (its wait on queue 62 used a
   'done:' pattern queue 62 never prints; fixed), then 63.
 
+- **04:34, R62 merged (track-A `088e23ed`/`529c5973`, fast-forward; Fingerprints identical):** relVersion 5 (EARLY_ABOVE_DEP
+  anchored on E's Commit; off): B4a at inferring recoveries 1.35x off, below the gate (B4a is common: 11.5% of runs).
+  track-A-gen6 (`2a0d7929`) merged with track-A; ELECTORATE fix (`electorateEdit` READ for gen 6: 18/90 children change
+  vs 1/90); switches GEN6_FATE_MODE_LAWS (MF|MS), GEN6_RELATION_LAWS (MR|MRZ), GEN6_HOLDS, GEN6_ELECTORATE_EDIT (on),
+  BENCH_OPS/KEYS/BLIND_WRITES; gen-6 schedule `851b5b51ea80e2be`, features `893ce7e5ba35810d` (switches off). Waiting for
+  queues 62 (~12:00), 69, 70 to choose the switches.
+
+- **06:35, queue timing:** queue 62's 4-arm chunks at ops 1-4 take ~3.2 h each (contention with queue 69 and agents);
+  dropped the keys-2 probes (not-accept-precommitted, privileged-multi-key) from queue 62's job file and from queue 70
+  (BC: nap's funnel unchanged under holds/SPLIT; 0 in 14.6M; low value per CPU). Queue 62 now ~14:00, then 70 (~12 h).
+
+- **09:32, queue 69 done: MR/MRZ v4 controls CLEAN** (200k x 9 controls x keys 1/2, ops 1-4: 36 lines, 0 failed). Queue 70
+  will start after queue 62 (~14:00).
+
+- **12:36, queue 62 done (failing runs per 3M matched runs, ops 1-4, keys 1; per CPU-hour):**
+  | fault | M | MB | MF | MFS |
+  |---|---|---|---|---|
+  | discard-preaccept-deps | 75 / 39.7 | 75 / 40.7 | 68 / 36.5 | 58 / 31.3 |
+  | recover-accept-skip-wait | 21 / 11.6 | 21 / 11.9 | 10 / 5.6 | 16 / 9.0 |
+  | privileged-skip-earlier-wait | 22 / 12.2 | 22 / 12.5 | 13 / 7.3 | 23 / 13.0 |
+  | privileged-coord-wp | 21 / 11.7 | 21 / 12.0 | 22 / 12.4 | 18 / 10.2 |
+  | medium-path-quorum | 16 / 9.4 | 16 / 9.7 | 11 / 6.6 | 19 / 11.5 |
+  **MB = M exactly** (the same failing seeds: blind writes do not touch these faults' paths at keys 1); replica-execution
+  under MB at keys 2 activates 5.5% of runs but 0 failures in 3M (its -fixed twin 0 activations, 0 failures).
+  **MF pooled 123 vs 155 (-20%, p 0.07), MFS 133 (-14%, p 0.22)**; fate modes change every run (no shared failing seeds,
+  so unpaired); no fault below M at p < 0.05 (MF on recover-accept-skip-wait 10 vs 21, p 0.07). By A's pre-registered
+  rule both "do not lose"; the trend is negative on the known faults. Adoption of fate modes decided with queue 70
+  (MS = SHARED only; MR, MRS). Blind writes: adopt (neutral here, enables replica-execution activation).
+
+- **13:23, R63 (track-A `92dc7123`/`07cf97e6`, merge `e92c75a1`; Fingerprints identical; tests pass):** a fix: a run with the
+  relation gene replayed from its materialised schedule took other decisions (drawn runs unaffected; queue 70's counts
+  stand). track-A-gen6 (`7575cc71`/`6b682aca`): flipped -ops 1-4, blind writes 0/0.2/0.5 (keys 1-2 mix and ELECTORATE
+  READ already in); FeatureCoverage re-fit ahead of the pending switches; would-be schedule Fingerprints: MS
+  `14cc2a7642c2aaef`, MR `b149a0bb8d1feb7e`, MS+MR `0e94702cd5b4de5b`, neither `851b5b51ea80e2be`. To re-record after the
+  last switches: KnownDetections SCHEDULE_DEFAULTS 14 lines (12 detections + 2 passed), CONFORMANCE 2, HARD 2; U/E's
+  held-out lines; then gen-6 controls on all 9 controls. Replica-execution (A's reading): its first site's window may
+  never open with instant data-store operations. **BC fresh:** a funnel to settle that (1 core).
+
+- **14:05, BC's replica-execution funnel merged (track-BC `5d972024`, merge `16988f6f`; gates pass):** 330k runs, 0
+  failures. Site 1 harmless by construction (a blind write's read reads no key: the fault only turns OK into Redundant;
+  423/426 activations still got an OK elsewhere, 3 resolved by polling). Site 2 (replica skipping the future-write check)
+  only in replica-execution-detects: the check never found a future write (0 in 150k): data operations are tasks on the
+  store's FIFO queue, later conflicting writes wait locally, and the one bypassing path goes only to replicas reporting
+  all deps applied. **Proposal 20 (approved): a timed data store** (data reads/writes with simulated latency, not bound
+  to the store's FIFO order), off by default; BC building it, then controls and the replica-execution-detects pair.
+  Sighting: an H2_22 switch name on a CommandsForKey line (Decision 20).
+
+- **14:44, BC's timed data store merged (track-BC `5d07fb92`/`b0b64d99`; features `f1f395c758d0d96a`, others identical;
+  tests pass; BurnTest unchanged):** `-data-latency` (law: a genome's chance per data-store operation of a delay) and
+  `-data-latency-ms` (max delay, law; default 100): delayed operations run on the node's scheduler outside the store's
+  FIFO; bootstrap fetches not delayed. Opens replica-execution's site 2 (a replica's read sees a future write in 7.6e-2
+  of runs; replica-execution-detects fails on a ListUpdate.apply invariant, -detects-fixed passes). **Control finding:
+  replica-execution-fixed fails 37% of runs with the timed store** (keys 1; 379 at keys 2 before stop): the replica's slow
+  apply computes writes from its own delayed read, which already contains its write: exactly the race Configure.validate
+  forbids ("the read may race with its own write"); it is an invalid configuration, not an Accord bug. The other 8
+  controls clean at keys 1 (2,500 runs each). **Decision (Request 21):** remove replica-execution-fixed from @control
+  (replica-execution-detects-fixed is the valid control); whether to redefine the TUNED fault on the valid configuration
+  is for the user. Queue 71: Request 22 (the rest of the check), one JVM.
+
+- **14:57, BC merged (`b4545d5d`; gates pass; BurnTest unchanged):** replica-execution-fixed out of @control (ungrouped,
+  documented); a main-code hook change in `Commands.replicaExecute` (the future-write check always evaluated; under the
+  fault a failing check counts a REPLICA_EXECUTION activation; fault-off semantics unchanged): with -data-latency 0.5/1,
+  72/72 failing MB runs attributed; -detects-fixed 0/300; KnownDetections SCHEDULE_PINNED gains replica-execution-detects
+  (-data-latency 0.5/1, genome 1592590344, invariant). PLAN section 5 CONTROL list updated.
+
+- **15:37, queue 71 read (BC notes `c9a9d5fc`):** the timed store's check clean: 8 @control configs, 40k schedule runs (keys
+  1/2) + ~0.6M Scenario runs, 0 failures; replica-execution-detects 7.3e-2 failing runs per run (attributed at
+  `b4545d5d`), -detects-fixed 0. **TUNED replica-execution and its -fixed twin fail identically (743 each in 10k) under
+  the timed store**: the failures come from the shared forbidden configuration, so attribution can never credit the TUNED
+  fault (supports redefining it on the valid pair; for the user). **Queue 72** (after 63): Request 23 (false positives
+  with the timed store, @control 2 x 300 s, both directors, keys 1/2; time to detection and rates for the detects pair).
+
+- **18:26, queue 70 done: the relation-gene screen** (failing runs per 2M matched runs, ops 1-4, keys 1; M, MF, MFS from
+  queue 62's chunks 0-1):
+  | fault | M | MF | MFS | MS | MR | MRS |
+  |---|---|---|---|---|---|---|
+  | discard-preaccept-deps | 50 | 49 | 30 | 45 | 73 | 79 |
+  | medium-path-quorum | 11 | 9 | 10 | 6 | 7 | 7 |
+  | privileged-coord-wp | 14 | 13 | 13 | 13 | 4 | 10 |
+  | privileged-skip-earlier-wait | 15 | 10 | 11 | 16 | 15 | 12 |
+  | recover-accept-skip-wait | 16 | 8 | 8 | 9 | 12 | 9 |
+  | pooled | 106 | 89 | 72 | 89 | 111 | 117 |
+  MR trades: discard +46% (p 0.05), privileged-coord-wp -71% (p 0.03): fails A's rule. **MRS** (gene + SHARED): discard
+  +58% (p 0.01), no fault below M at p < 0.05, pooled +10%: passes; **MRS vs MS +31% (p 0.06): the gene compounds with
+  SHARED** (R's prediction). MS: pooled -16% (n.s.), passes. MF/MFS trend negative (MFS discard 30 vs 50, p 0.03 on this
+  subset). **Decision (A's pre-registered rule): generation 6 takes MRS** = relation laws MR + fate modes SHARED only
+  (MS's law); FINAL/SPLIT stay options (off); holds off (not screened for failures); blind writes on. Counts are small:
+  the post-rebaselining hard set, powered @unseen and failing-run checks are the guard.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.

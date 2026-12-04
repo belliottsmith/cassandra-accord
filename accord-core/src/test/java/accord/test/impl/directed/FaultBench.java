@@ -204,7 +204,11 @@ public class FaultBench
             () -> new ProtocolConfig().fastPaths(PRIVILEGED).replicaExecution(ReplicaExecution.NONE));
         add("replica-execution", "replica execution of all single key writes, without data store detection of future reads",
             () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(false), Fault.REPLICA_EXECUTION);
-        add("replica-execution-fixed", "as replica-execution, without the fault (for attribution)",
+        // (Track BC, Request 21) not a control: ReplicaExecution.ALL without dataStoreDetectsFutureReads is the configuration
+        // Configure.validate forbids ("the read may race with its own write"), reachable only through the fault's flag; it
+        // fails with the timed data store (-data-latency: plans/tracks/B-rules.md, "The timed data store"), so it is ungrouped;
+        // replica-execution-detects-fixed is the valid control
+        add("replica-execution-fixed", "as replica-execution, without the fault's code sites (for attribution; an invalid configuration, not a control)",
             () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(false));
         // (Track BC, Request 19) the configuration the implementation requires for ReplicaExecution.ALL: the list store
         // detects future reads (per key, the latest write's timestamp with its unique HLC, checked by ListData.validateReply;
@@ -278,7 +282,7 @@ public class FaultBench
         add("random", "the default randomised configuration (includes all live faults)", () -> ProtocolConfig.RANDOM,
             Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH, Fault.PRIVILEGED_COORD_RECOVERY_WP);
 
-        group(Group.CONTROL, "control", "medium-path-quorum-fixed", "no-medium-path-fixed", "replica-execution-fixed", "track-stable-fixed",
+        group(Group.CONTROL, "control", "medium-path-quorum-fixed", "no-medium-path-fixed", "track-stable-fixed",
               "privileged-multi-key-fixed", "replica-execution-detects-fixed");
         group(Group.TUNED, "instability", "discard-preaccept-deps", "medium-path-quorum", "fast-quorum-medium-path",
               "privileged-coord-wp", "recover-await-committed", "committed-no-wait", "propose-no-mark-unstable",

@@ -524,6 +524,19 @@ coordinator, a recipient, a recoverer, any), and healed after a number of round 
 node becomes a fail or drop (`... isolated fail|drop`).
 **Randomised:** up to `maxFaults` per run with `faultChance`; targets from `targetWeights`; heal with `healChance`.
 
+## data-store | Timed data store
+- kind: concept
+- code: TimedDataStore#wrap
+- see: run, crashes
+
+Off by default: every data-store operation (a list read or write) is a task on its command store's queue, run in
+order at the same instant. With scenario option `-data-latency` (Track BC, proposal 20; a law `v|lo/hi|lo/mode/hi`
+of the genome's chance per operation) an operation instead runs on the node's scheduler after 1 to the genome's
+maximum milliseconds (`-data-latency-ms`, a law; default 100), so it completes at a later clock advance, after other
+decisions and out of order with the store's other work (a replica's own read can race an Apply). Bootstrap fetches
+are not delayed.
+**Randomised:** chance and maximum per genome, each delay per operation (a stream of its own).
+
 ## per-shard | Per-shard genes
 - kind: gene
 - match: `levels per shard`

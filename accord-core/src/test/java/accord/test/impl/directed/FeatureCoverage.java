@@ -249,6 +249,7 @@ public class FeatureCoverage
         feature2("relation-gene", " -schedule-params relLateBlindDecided=0.3,relLateBlindAccepted=0.25,relEarlyAboveDep=0.25,relFocusChance=0.3,relContrast=0.5", 100,
                  "relLateBlindDecided", "relLateBlindAccepted", "relEarlyAboveDep", "relFocusChance", "relContrast", "relVersion", "relQuiesceHolds=OWN_FIRST", "relPartnerNoCrash=false"),
         feature("blind-writes", " -blind-writes 0.2/0.6", 40, "S.blindWrites"),
+        feature("data-latency", " -data-latency 0.3/0.9 -data-latency-ms 5/200", 40, "S.dataLatency", "S.dataLatencyMillis"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),
         feature("seq-fate-total", " -schedule-params late=SEQUENCE,seqFate=TOTAL", 40, "seqFate=TOTAL"),

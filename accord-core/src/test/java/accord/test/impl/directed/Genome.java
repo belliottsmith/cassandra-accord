@@ -413,23 +413,27 @@ public class Genome
     static void drawBlindWrites(long seed, ScenarioOptions options, List<PlanGenes> plans)
     {
         RandomSource random = new DefaultRandom(mixSeed(seed ^ 0xB11D3B11DL));
-        float[] law = options.blindWrites;
-        float u = random.nextFloat(), share;
-        switch (law.length)
-        {
-            case 1: share = law[0]; break;
-            case 2: share = law[0] + u * (law[1] - law[0]); break;
-            default:
-            {
-                double lo = law[0], mode = law[1], hi = law[2], c = hi <= lo ? 0 : (mode - lo) / (hi - lo);
-                double x = u < c ? Math.sqrt(u * c) : 1 - Math.sqrt((1 - u) * (1 - c));
-                share = (float) (lo + x * (hi - lo));
-            }
-        }
+        float share = fromLaw(options.blindWrites, random.nextFloat());
         for (PlanGenes plan : plans)
         {
             boolean blind = random.decide(share);
             if (plan.isWrite && blind) { plan.blind = true; plan.readsWrites = false; }
+        }
+    }
+
+    /** a value from a law {@code v}, {@code lo/hi} (uniform) or {@code lo/mode/hi} (triangular), at quantile {@code u} */
+    static float fromLaw(float[] law, float u)
+    {
+        switch (law.length)
+        {
+            case 1: return law[0];
+            case 2: return law[0] + u * (law[1] - law[0]);
+            default:
+            {
+                double lo = law[0], mode = law[1], hi = law[2], c = hi <= lo ? 0 : (mode - lo) / (hi - lo);
+                double x = u < c ? Math.sqrt(u * c) : 1 - Math.sqrt((1 - u) * (1 - c));
+                return (float) (lo + x * (hi - lo));
+            }
         }
     }
 

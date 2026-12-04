@@ -271,7 +271,7 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
             // (a blind write reads nothing at all: Track A R52)
             Keys internalReadKeys = plan.blindWrite ? Keys.EMPTY : new Keys(keys);
             Function<Node, Txn> txnGenerator = n -> {
-                ListRead read = new ListRead(Function.identity(), false, readKeys, internalReadKeys);
+                ListRead read = new ListRead(executor, false, readKeys, internalReadKeys);
                 ListQuery query = new ListQuery(client, op, false);
                 return new Txn.InMemory(kind, new Keys(keys), read, query, update);
             };

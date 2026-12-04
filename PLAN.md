@@ -346,7 +346,7 @@ and `BranchEventListener`. [P "Architecture"] describes the older layers in more
 - Plain `BurnTest -s 1` must be unchanged: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
 - **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest`, (since R26) `OperatorEffectTest` and (since 2026-11-30) `ParallelBenchHeldOutTest` and (since R51) `LawsTest`, (since R55) `RelationsTest` and `WritesTest`, and
   Fingerprint prints four lines (since 2026-11-27 18:30): Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`,
-  known-schedule `89c18d243ec7d15d`, **features `adcc8aa258e5375a`** (since R60, 2026-12-04) (every live feature in an active setting;
+  known-schedule `89c18d243ec7d15d`, **features `f1f395c758d0d96a`** (since BC timed data store, 2026-12-04) (every live feature in an active setting;
   `FeatureCoverage`). Merges are also gated on the two held-out lines (section 2). A new option needs a glossary entry and a
   coverage claim in the same commit.
 - **Defaults (the user, 2026-11-23): make the behaviour we judge superior the default**, keeping the old behaviour as
@@ -400,10 +400,11 @@ consecutive outputs are correlated.
 ## 5. Evaluation
 
 **Groups** (`FaultBench.Group`; select with `-configs @tuned,@unseen,...`; configs may carry options, e.g. `-keys 2`):
-- `CONTROL`: control, medium-path-quorum-fixed, no-medium-path-fixed, replica-execution-fixed, track-stable-fixed,
+- `CONTROL`: control, medium-path-quorum-fixed, no-medium-path-fixed, track-stable-fixed,
   privileged-multi-key-fixed, control-epochs, privileged-epochs-fixed, replica-execution-detects-fixed (since 2026-12-03:
   ReplicaExecution.ALL with dataStoreDetectsFutureReads and writes bypassing the safe store; its fault twin
-  `replica-execution-detects` is ungrouped).
+  `replica-execution-detects` is ungrouped). Since 2026-12-04 replica-execution-fixed is ungrouped (the
+  configuration Configure.validate forbids; it fails under the timed data store by the race validate names).
 - `TUNED`: 16 faults that steering, oracles or analysis were designed around (two of them intra-node, out of scope).
 - `UNSEEN`: reaccept-keeps-max-conflicts, recover-coord-vote-wait-rf, recover-skips-unstable-dep,
   recover-await-unstable-dep, ready-to-execute-skips-newest, propagate-defines-at-zero. Only ~3-4 are live in our
