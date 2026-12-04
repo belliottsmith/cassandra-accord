@@ -2081,6 +2081,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   obsolete); **queue 69** (one runner): Request (d), MR/MRZ v4 controls on 9 controls, keys 1/2, ops 1-4. Request (c)
   (2x2 with SHARED, 1 chunk, ~30 CPU-h) after (d) clean and R's relcheck reading.
 
+- **03:39, R's Part E merged (track-R3 `1664e683`/`1b7dc280`; gates pass):** the gene at v4 scored: per-request marks fail
+  structurally (preconditions order+anchor+quorum hold in 32-74% of non-void requests; ~20% of orders inverted by
+  TxnIdSkew; given preconditions 21-34% achieved for LATE values, 14% EARLY_ABOVE_DEP; largest loss L invalidated at Q,
+  19%). **Marks revised (agreed):** per-request marks become diagnostics; the screen gate is per-run >= 3x among
+  inferring recoveries + cost/recovery guards. Pass: B1 part 4.6x per run (8.9x inferring), B1 all 4.5x, B3 3.1x
+  (inferring); CPU +3%. EARLY_ABOVE_DEP null (B4b: PreAccept deps are bounded by t0(E), so X enters E's deps only at
+  Commit: re-anchor on E's Commit, after the screen). Spill-over favourable (C-rr-3a 1.43x, B6 2.2x, B9 1.54x; B4a 0.92x).
+  R59's MRC arm was truncated from its file (600-line limit; now 3000).
+  **Queue 70** (after 62 and 69 clean): the screen, CHUNKS=2, arms MR|MS|MRS (M reused from queue 62: same params,
+  seeds k=0..1, identical runs with the gene off), ~46 CPU-h. **Queue 60 now after 70** (its wait on queue 62 used a
+  'done:' pattern queue 62 never prints; fixed), then 63.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
