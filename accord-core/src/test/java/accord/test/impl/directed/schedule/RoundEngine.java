@@ -2431,7 +2431,14 @@ public class RoundEngine extends ScheduleDirector
                 for (Id v : pa.replied.keySet())
                 {
                     long at = Roles.witnessedAt(pa, v);
-                    if (v.equals(xNode)) { how.add(in + "X's node"); continue; }
+                    if (v.equals(xNode))
+                    {
+                        // (R61: and whether L's request to X's node was held, and how released)
+                        SFlow lf = flowOf(pa.flow);
+                        String held = lf == null ? null : heldReleases.get(lf.genes.label() + ' ' + pa.roundKind + ' ' + v);
+                        how.add(in + "X's node" + (held == null ? " (not held)" : " (held, released " + held + ")"));
+                        continue;
+                    }
                     for (Levels.RoundKind k : KIND_ORDER)
                         for (Round xr : parts.roundsOf(xl, k))
                             if (Roles.witnessedAt(xr, v) < at)
