@@ -2140,6 +2140,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   to the store's FIFO order), off by default; BC building it, then controls and the replica-execution-detects pair.
   Sighting: an H2_22 switch name on a CommandsForKey line (Decision 20).
 
+- **14:44, BC's timed data store merged (track-BC `5d07fb92`/`b0b64d99`; features `f1f395c758d0d96a`, others identical;
+  tests pass; BurnTest unchanged):** `-data-latency` (law: a genome's chance per data-store operation of a delay) and
+  `-data-latency-ms` (max delay, law; default 100): delayed operations run on the node's scheduler outside the store's
+  FIFO; bootstrap fetches not delayed. Opens replica-execution's site 2 (a replica's read sees a future write in 7.6e-2
+  of runs; replica-execution-detects fails on a ListUpdate.apply invariant, -detects-fixed passes). **Control finding:
+  replica-execution-fixed fails 37% of runs with the timed store** (keys 1; 379 at keys 2 before stop): the replica's slow
+  apply computes writes from its own delayed read, which already contains its write: exactly the race Configure.validate
+  forbids ("the read may race with its own write"); it is an invalid configuration, not an Accord bug. The other 8
+  controls clean at keys 1 (2,500 runs each). **Decision (Request 21):** remove replica-execution-fixed from @control
+  (replica-execution-detects-fixed is the valid control); whether to redefine the TUNED fault on the valid configuration
+  is for the user. Queue 71: Request 22 (the rest of the check), one JVM.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
