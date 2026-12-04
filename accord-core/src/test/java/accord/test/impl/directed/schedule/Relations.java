@@ -40,9 +40,12 @@ public final class Relations
 {
     public enum Value
     {
-        NONE, LATE_BLIND_DECIDED, LATE_BLIND_ACCEPTED, EARLY_ABOVE_DEP;
+        NONE, LATE_BLIND_DECIDED, LATE_BLIND_ACCEPTED, EARLY_ABOVE_DEP, EARLY_ABOVE_BLIND_DECIDES, EARLY_COMMITTED_BLIND, BRIDGE, PRIVILEGED_BLIND;
 
-        boolean late() { return this == LATE_BLIND_DECIDED || this == LATE_BLIND_ACCEPTED; }
+        /** whether the partner is later than X (else earlier) */
+        boolean late() { return this == LATE_BLIND_DECIDED || this == LATE_BLIND_ACCEPTED || this == BRIDGE || this == PRIVILEGED_BLIND; }
+        /** whether the value needs a third transaction Z (EARLY_*_BLIND: Z > X conflicting with E; BRIDGE: X < Z < L conflicting with both) */
+        boolean needsThird() { return this == EARLY_ABOVE_BLIND_DECIDES || this == EARLY_COMMITTED_BLIND || this == BRIDGE; }
     }
 
     /** the kinds a hold may hold (see {@link Schedule.Options#holdKindWeights}), in its weights' order */
@@ -60,21 +63,26 @@ public final class Relations
     /** a planned recovery's hold (A-control.md "The hold across a recovery"): A's rounds of the kind, held to each recipient until R's BeginRecovery reaches it */
     static final class Hold
     {
-        final String recovery, holder;
-        final int x;
+        /** the hold's name (the recovery's label, or the relation gene's), and the holder flow's label */
+        final String name, holder;
         final Levels.RoundKind kind;
         /** whether every recipient is in scope (else the rest outside the cut) */
         final boolean all;
+        /** the release: once the flow {@code releaseFlow} (of op {@code releaseOp}) has a round of {@code releaseKind} delivered to the recipient */
+        final String releaseFlow;
+        final int releaseOp;
+        final Levels.RoundKind releaseKind;
 
-        Hold(String recovery, String holder, int x, Levels.RoundKind kind, boolean all)
+        Hold(String name, String holder, Levels.RoundKind kind, boolean all, String releaseFlow, int releaseOp, Levels.RoundKind releaseKind)
         {
-            this.recovery = recovery; this.holder = holder; this.x = x; this.kind = kind; this.all = all;
+            this.name = name; this.holder = holder; this.kind = kind; this.all = all;
+            this.releaseFlow = releaseFlow; this.releaseOp = releaseOp; this.releaseKind = releaseKind;
         }
 
         @Override
         public String toString()
         {
-            return recovery + " holds " + holder + '/' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest");
+            return name + " holds " + holder + '/' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest") + " until " + releaseFlow + '/' + releaseKind;
         }
     }
 
@@ -92,7 +100,7 @@ public final class Relations
             String holder = flow.index > 1 && u.applyAsDouble("hold:" + label + ":prev") < 0.5 ? "T" + flow.op + '.' + Schedule.FlowType.REC + (flow.index - 1) : "T" + flow.op + '.' + Schedule.FlowType.COORD;
             Levels.RoundKind kind = HOLD_KIND_VALUES[RoundEngine.pickOf(schedule.holdKindWeights, u.applyAsDouble("hold:" + label + ":kind"))];
             boolean all = u.applyAsDouble("hold:" + label + ":all") < schedule.holdAllChance;
-            Hold hold = new Hold(label, holder, flow.op, kind, all);
+            Hold hold = new Hold(label, holder, kind, all, label, flow.op, Levels.RoundKind.RECOVER);
             holds.add(hold);
             counts.merge("hold drawn " + (holder.endsWith("COORD") ? "coordinator" : "previous recovery") + ' ' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest"), 1, Integer::sum);
         }
@@ -131,6 +139,8 @@ public final class Relations
         public final @Nullable String spread;
         /** the partner's op, or -1 if void */
         public final int partner;
+        /** the third transaction Z (EARLY_*_BLIND, BRIDGE), or -1 */
+        public int third = -1;
         /** why the gene is void (its value then NONE in effect), or null */
         public final @Nullable String voidReason;
         /** the anchors it set (R's and a coordinator's), as specs, or null if another gene had set them */
@@ -144,7 +154,7 @@ public final class Relations
         @Override
         public String toString()
         {
-            return label + ' ' + k + ' ' + value + (spread != null ? "/" + spread : "") + ' ' + (voidReason != null ? "void(" + voidReason + ')' : "T" + partner)
+            return label + ' ' + k + ' ' + value + (spread != null ? "/" + spread : "") + ' ' + (voidReason != null ? "void(" + voidReason + ')' : "T" + partner + (third >= 0 ? " T" + third : ""))
                    + (anchor != null ? " anchor " + anchor : "") + (coordinatorAnchor != null ? " coord " + coordinatorAnchor : "");
         }
     }
@@ -236,7 +246,7 @@ public final class Relations
                 String explicit = schedule.relationGenes.get(label + ':' + k);
                 Value value;
                 String spread = null;
-                int partner = Integer.MIN_VALUE;
+                int partner = Integer.MIN_VALUE, explicitThird = -1;
                 if (explicit != null)
                 {
                     String[] t = explicit.split(" ");
@@ -244,6 +254,7 @@ public final class Relations
                     value = Value.valueOf(vs[0]);
                     if (vs.length > 1) spread = vs[1];
                     if (t.length > 1) partner = Integer.parseInt(t[1].startsWith("T") ? t[1].substring(1) : t[1]);
+                    if (t.length > 2) explicitThird = Integer.parseInt(t[2].startsWith("T") ? t[2].substring(1) : t[2]);
                 }
                 else
                 {
@@ -269,12 +280,12 @@ public final class Relations
                     int[] ky = context.keys(y);
                     boolean shares = ky == null;
                     if (ky != null) for (int key : ky) shares |= key == keys[k];
-                    if (shares && (context.isWrite(x) || context.isWrite(y))) pool.add(y);
+                    if (shares && (context.isWrite(x) || context.isWrite(y)) && (!value.needsThird() || !thirds(value, x, y, keys[k]).isEmpty())) pool.add(y);
                 }
                 String why = null;
                 if (partner == Integer.MIN_VALUE)
                 {
-                    if (pool.isEmpty()) why = value.late() ? "no later conflicting on key" : "no earlier conflicting on key";
+                    if (pool.isEmpty()) why = (value.late() ? "no later conflicting on key" : "no earlier conflicting on key") + (value.needsThird() ? " with a third" : "");
                     else partner = pool.get(Math.min(pool.size() - 1, (int) (u(gene + ":partner") * pool.size())));
                 }
                 if (why != null)
@@ -284,14 +295,50 @@ public final class Relations
                     continue;
                 }
                 Request request = new Request(label, x, k, keys[k], value, spread, partner, null);
+                if (value.needsThird())
+                {
+                    List<Integer> thirds = thirds(value, x, partner, keys[k]);
+                    request.third = explicitThird >= 0 ? explicitThird : thirds.isEmpty() ? -1 : thirds.get(Math.min(thirds.size() - 1, (int) (u(gene + ":third") * thirds.size())));
+                    if (request.third < 0)
+                    {
+                        counts.merge("relation void " + value + " no third on key", 1, Integer::sum);
+                        requests.add(new Request(label, x, k, keys[k], value, spread, -1, "no third on key"));
+                        continue;
+                    }
+                }
                 requests.add(request);
                 compile(request, flow, gene);
             }
         }
     }
 
+    private boolean conflictOnKey(int a, int b, int key)
+    {
+        int[] kb = context.keys(b);
+        boolean shares = kb == null;
+        if (kb != null) for (int kk : kb) shares |= kk == key;
+        return shares && (context.isWrite(a) || context.isWrite(b));
+    }
+
+    /** @return the candidate thirds Z, in op order: EARLY_*_BLIND (p = E) Z > X conflicting with E on the key; BRIDGE (p = L) X < Z < L conflicting with X and L */
+    List<Integer> thirds(Value value, int x, int p, int key)
+    {
+        List<Integer> result = new ArrayList<>();
+        for (int z = 0 ; z < context.txnCount() ; ++z)
+        {
+            if (z == x || z == p) continue;
+            if (value == Value.BRIDGE ? (z > x && z < p && conflictOnKey(x, z, key) && conflictOnKey(p, z, key)) : (z > x && conflictOnKey(p, z, key)))
+                result.add(z);
+        }
+        return result;
+    }
+
+    /** relation holds (EARLY_*_BLIND: E's PreAccept held to each recipient until Z's has reached it), for the engine */
+    final List<Hold> holds = new ArrayList<>();
+
     private void compile(Request r, Schedule.FlowGenes flow, String gene)
     {
+        List<Object[]> coords = new ArrayList<>();
         int x = r.x, p = r.partner;
         String xl = "T" + x, pl = "T" + p;
         boolean coin = u(gene + ":anchor") < 0.5;
@@ -311,17 +358,7 @@ public final class Relations
                 {
                     own = anchorAt(p, "ONE".equals(r.spread) ? CM_ONE : "ALL".equals(r.spread) ? CM_ALL : CM_QUORUM_1);
                     if ("ONE".equals(r.spread))
-                    {
-                        double unit = u(gene + ":one");
-                        heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR ONE(REACHED(L,CM))", members -> {
-                            List<Id> decided = new ArrayList<>();
-                            for (Id id : members) if (roles().decided(pl, id)) decided.add(id);
-                            if (decided.isEmpty()) return List.of(id -> false, id -> !roles().decided(pl, id));
-                            Collections.sort(decided);
-                            Id one = decided.get(Math.min(decided.size() - 1, (int) (unit * decided.size())));
-                            return List.of(one::equals, id -> !roles().decided(pl, id));
-                        }));
-                    }
+                        heads.add(oneDecided(x, r, pl, gene, "R/BR ONE(REACHED(L,CM))"));
                     else heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,CM)", m -> List.of(id -> roles().decided(pl, id))));
                 }
                 else
@@ -330,6 +367,62 @@ public final class Relations
                     heads.add(new Head(p, r.key, Levels.RoundKind.COMMIT, null, r.value, "L/CM UNREACHED(X,BR)", m -> List.of(id -> !roles().promised(xl, -1, id))));
                     heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,AC)&UNREACHED(L,CM)", m -> List.of(id -> roles().acceptedLatest(pl, id) && !roles().decided(pl, id))));
                 }
+                break;
+            }
+            case EARLY_ABOVE_BLIND_DECIDES:
+            case EARLY_COMMITTED_BLIND:
+            {
+                // (E = p < X < Z: X starts once E's PreAccept is sent, Z once X's; E's PreAccept held to every recipient
+                //  until Z's has reached it, Z's first where X's has not: E above t0(Z) > t0(X), its deps without X)
+                int z = r.third;
+                String zl = "T" + z;
+                coordLabel = xl + ".COORD";
+                coord = anchorAt(p, X_PA_SENT);
+                coords.add(new Object[] { zl + ".COORD", anchorAt(x, X_PA_SENT) });
+                holds.add(new Hold(gene, pl + ".COORD", Levels.RoundKind.PRE_ACCEPT, true, zl + ".COORD", z, Levels.RoundKind.PRE_ACCEPT));
+                heads.add(new Head(z, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "Z/PA UNREACHED(X,PA)", m -> List.of(id -> !roles().voted(xl, id))));
+                if (r.value == Value.EARLY_ABOVE_BLIND_DECIDES)
+                {
+                    own = anchorAt(p, AC_QUORUM);
+                    heads.add(new Head(p, r.key, Levels.RoundKind.COMMIT, null, r.value, "E/CM UNREACHED(X,BR)", m -> List.of(id -> !roles().promised(xl, -1, id))));
+                    heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(E,AC)&UNREACHED(E,CM)", m -> List.of(id -> roles().acceptedLatest(pl, id) && !roles().decided(pl, id))));
+                }
+                else
+                {
+                    own = anchorAt(p, CM_ONE);
+                    heads.add(oneDecided(x, r, pl, gene, "R/BR ONE(REACHED(E,CM))"));
+                }
+                break;
+            }
+            case BRIDGE:
+            {
+                // (X < Z < L = p: Z starts once X's PreAccept is delivered to one and reaches first X's voters; L once Z's,
+                //  first where Z's has and X's has not; R once L's Commit is delivered to one, first at L's deciders)
+                int z = r.third;
+                String zl = "T" + z;
+                coordLabel = zl + ".COORD";
+                coord = anchorAt(x, X_PA_ONE);
+                coords.add(new Object[] { pl + ".COORD", anchorAt(z, X_PA_ONE) });
+                heads.add(new Head(z, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "Z/PA REACHED(X,PA)", m -> List.of(id -> roles().voted(xl, id))));
+                heads.add(new Head(p, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "L/PA REACHED(Z,PA)&UNREACHED(X,PA)", m -> List.of(id -> roles().voted(zl, id) && !roles().voted(xl, id), id -> !roles().voted(xl, id))));
+                own = anchorAt(p, CM_ONE);
+                heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,CM)", m -> List.of(id -> roles().decided(pl, id))));
+                break;
+            }
+            case PRIVILEGED_BLIND:
+            {
+                // (L = p: starts once X's PreAccept is sent, X's PreAccept first at all but L's coordinator, so L's
+                //  coordinator's own vote lacks X; R once L's PreAccept is delivered to one, first at L's voters)
+                Id lc = context.coordinator(p);
+                coordLabel = pl + ".COORD";
+                coord = anchorAt(x, X_PA_SENT);
+                heads.add(new Head(x, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "X/PA not L's coordinator", m -> List.of(id -> !id.equals(lc))));
+                own = anchorAt(p, X_PA_ONE);
+                heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,PA)", m -> {
+                    accord.primitives.TxnId t = context.txnId(p);
+                    if (t != null) counts.merge("relation PRIVILEGED_BLIND L privileged " + (t.fastPath().name().contains("rivileged") ? "yes" : "no"), 1, Integer::sum);
+                    return List.of(id -> roles().voted(pl, id));
+                }));
                 break;
             }
             case EARLY_ABOVE_DEP:
@@ -345,11 +438,32 @@ public final class Relations
         }
         if (anchors.containsKey(r.label) || schedule.anchorGenes.containsKey(r.label)) counts.merge("relation anchor taken " + r.value + " R", 1, Integer::sum);
         else { anchors.put(r.label, own); r.anchor = own.spec(); }
+        for (Object[] c : coords)
+        {
+            String l = (String) c[0];
+            RoundEngine.Anchor a = (RoundEngine.Anchor) c[1];
+            if (anchors.containsKey(l) || schedule.anchorGenes.containsKey(l)) counts.merge("relation anchor taken " + r.value + " coordinator", 1, Integer::sum);
+            else anchors.put(l, a);
+        }
         if (coord != null)
         {
             if (anchors.containsKey(coordLabel) || schedule.anchorGenes.containsKey(coordLabel)) counts.merge("relation anchor taken " + r.value + " coordinator", 1, Integer::sum);
             else { anchors.put(coordLabel, coord); r.coordinatorAnchor = coordLabel + '=' + coord.spec(); }
         }
+    }
+
+    /** @return R's BeginRecovery head: exactly one member that knows the partner's decision (keyed among them), then those that do not */
+    private Head oneDecided(int x, Request r, String pl, String gene, String name)
+    {
+        double unit = u(gene + ":one");
+        return new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, name, members -> {
+            List<Id> decided = new ArrayList<>();
+            for (Id id : members) if (roles().decided(pl, id)) decided.add(id);
+            if (decided.isEmpty()) return List.of(id -> false, id -> !roles().decided(pl, id));
+            Collections.sort(decided);
+            Id one = decided.get(Math.min(decided.size() - 1, (int) (unit * decided.size())));
+            return List.of(one::equals, id -> !roles().decided(pl, id));
+        });
     }
 
     /** the engine's roles, once it has them */

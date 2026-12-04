@@ -1289,7 +1289,7 @@ public class RoundEngine extends ScheduleDirector
         }
         for (InFlight message : requests)
         {
-            if (schedule.holdChance > 0 && holdAtEvent(round, message, cut))
+            if ((schedule.holdChance > 0 || Relations.on(schedule)) && holdAtEvent(round, message, cut))
             {
                 pendingSet.put(message, event.index);
                 awaited.add(message);
@@ -2227,7 +2227,11 @@ public class RoundEngine extends ScheduleDirector
 
     private List<Relations.Hold> holds()
     {
-        if (holds == null) holds = Relations.holds(schedule, counts);
+        if (holds == null)
+        {
+            holds = Relations.holds(schedule, counts);
+            if (Relations.on(schedule)) holds.addAll(relations().holds);
+        }
         return holds;
     }
 
@@ -2237,25 +2241,25 @@ public class RoundEngine extends ScheduleDirector
         return null;
     }
 
-    /** @return the hold's state for the recipient: 1 met (R's BeginRecovery/BeginInvalidation reached it), 0 live, -1 ended unmet */
+    /** @return the hold's state for the recipient: 1 met (its release flow's round of its kind, e.g. R's BeginRecovery/BeginInvalidation, reached it), 0 live, -1 ended unmet */
     private int holdState(Relations.Hold h, Id to)
     {
-        SFlow r = flowLabelled(h.recovery);
+        SFlow r = flowLabelled(h.releaseFlow);
         if (r == null) return -1;
         boolean opened = false;
-        for (Round round : parts.roundsOf("T" + h.x, Levels.RoundKind.RECOVER))
+        for (Round round : parts.roundsOf("T" + h.releaseOp, h.releaseKind))
         {
             if (flowOf(round.flow) != r) continue;
             opened = true;
             if (Roles.witness(round, to)) return 1;
         }
-        if (r.crashed || context.isComplete(h.x)) return -1;
+        if (r.crashed || context.isComplete(h.releaseOp)) return -1;
         if (!opened) return 0;
         for (InFlight m : inFlightNow)
         {
             if (m.isReply() || !m.dst().equals(to)) continue;
             Round p = parts.round(m);
-            if (p != null && p.roundKind == Levels.RoundKind.RECOVER && flowOf(p.flow) == r) return 0;
+            if (p != null && p.roundKind == h.releaseKind && flowOf(p.flow) == r) return 0;
         }
         return -1;
     }

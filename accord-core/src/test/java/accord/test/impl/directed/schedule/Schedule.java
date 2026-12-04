@@ -771,6 +771,12 @@ public class Schedule
          * all 0, the default: no gene (see {@code RoundEngine.relations})
          */
         public float relLateBlindDecided = 0f, relLateBlindAccepted = 0f, relEarlyAboveDep = 0f;
+        /**
+         * (R56) the weights of EARLY_ABOVE_BLIND_DECIDES (C-rr-4b then C-rec-8b: E accepted above X's TxnId without X,
+         * then committed after R's quorum awaits it), EARLY_COMMITTED_BLIND (C-rr-3a), BRIDGE (B9: X < Z < L, L
+         * witnessing Z and Z X, L not X) and PRIVILEGED_BLIND (B6: L's coordinator's own vote without X); 0 by default
+         */
+        public float relEarlyAboveBlindDecides = 0f, relEarlyCommittedBlind = 0f, relBridge = 0f, relPrivilegedBlind = 0f;
         /** a focus run's chance (one value 0.6, NONE 0.3, the others 0.1) and the contrast chance between a recovery's keys (B10) */
         public float relFocusChance = 0f, relContrast = 0f;
         /**
@@ -1331,6 +1337,7 @@ public class Schedule
             copy.fateSplitShare = fateSplitShare;
             copy.relLateBlindDecided = relLateBlindDecided; copy.relLateBlindAccepted = relLateBlindAccepted; copy.relEarlyAboveDep = relEarlyAboveDep;
             copy.relFocusChance = relFocusChance; copy.relContrast = relContrast;
+            copy.relEarlyAboveBlindDecides = relEarlyAboveBlindDecides; copy.relEarlyCommittedBlind = relEarlyCommittedBlind; copy.relBridge = relBridge; copy.relPrivilegedBlind = relPrivilegedBlind;
             copy.holdChance = holdChance; copy.holdAllChance = holdAllChance; copy.holdKindWeights = holdKindWeights.clone();
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
@@ -2712,7 +2719,7 @@ public class Schedule
                     case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
                     case "holds": schedule.holdChance = Float.parseFloat(tokens[1]); schedule.holdKindWeights = parseFloats(tokens[2]); schedule.holdAllChance = Float.parseFloat(tokens[3]); break;
                     case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); break;
-                    case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], tokens.length > 4 ? tokens[3] + ' ' + tokens[4] : tokens[3]); break;
+                    case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], String.join(" ", java.util.Arrays.copyOfRange(tokens, 3, tokens.length))); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":
@@ -2840,10 +2847,13 @@ public class Schedule
      */
     void relationsFrom(Options options)
     {
-        float[] w = { options.relLateBlindDecided, options.relLateBlindAccepted, options.relEarlyAboveDep };
+        float[] all = { options.relLateBlindDecided, options.relLateBlindAccepted, options.relEarlyAboveDep,
+                        options.relEarlyAboveBlindDecides, options.relEarlyCommittedBlind, options.relBridge, options.relPrivilegedBlind };
+        // (the text keeps R55's three weights unless a later one is positive)
+        int n = 3;
         boolean any = false;
-        for (float f : w) any |= f > 0;
-        relationWeights = any ? w : null;
+        for (int i = 0 ; i < all.length ; ++i) { any |= all[i] > 0; if (all[i] > 0) n = Math.max(n, i + 1); }
+        relationWeights = any ? java.util.Arrays.copyOf(all, n) : null;
         relFocusChance = any ? options.relFocusChance : 0;
         relContrast = any ? options.relContrast : 0;
     }
