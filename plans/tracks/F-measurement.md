@@ -2158,6 +2158,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   72/72 failing MB runs attributed; -detects-fixed 0/300; KnownDetections SCHEDULE_PINNED gains replica-execution-detects
   (-data-latency 0.5/1, genome 1592590344, invariant). PLAN section 5 CONTROL list updated.
 
+- **15:37, queue 71 read (BC notes `c9a9d5fc`):** the timed store's check clean: 8 @control configs, 40k schedule runs (keys
+  1/2) + ~0.6M Scenario runs, 0 failures; replica-execution-detects 7.3e-2 failing runs per run (attributed at
+  `b4545d5d`), -detects-fixed 0. **TUNED replica-execution and its -fixed twin fail identically (743 each in 10k) under
+  the timed store**: the failures come from the shared forbidden configuration, so attribution can never credit the TUNED
+  fault (supports redefining it on the valid pair; for the user). **Queue 72** (after 63): Request 23 (false positives
+  with the timed store, @control 2 x 300 s, both directors, keys 1/2; time to detection and rates for the detects pair).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
