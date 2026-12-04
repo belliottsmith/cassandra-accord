@@ -2189,6 +2189,10 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (2 jobs, beside queue 60), (2) gen-6 controls after queue 60, (3) quick, hard 8 x 600 s, @unseen 16 x 600 s per config,
   @heldout2 12 x 120 s per config if (2) clean. Queues 63 and 72 now follow 73.
 
+- **19:30-20:40:** queue 73 (1) done (`bench/A-g6-rerecord`: 20 reproducers replay at generation 6 on the short workload;
+  fast-quorum-medium-path not found). Queue 60 gate: Request 17's schedule lines clean (NP5, keys 1 and 2); Request 18
+  running. A resumed: re-record KnownDetections at generation 6.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
