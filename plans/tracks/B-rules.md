@@ -4,6 +4,20 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-05 (night): Request 21 done, and site 2 counted** (Results, "The timed data store",
+  "Attribution"; `bench/BC-reattr`). (1) `replica-execution-fixed` is out of @control (ungrouped, kept, its description
+  and a comment naming it the configuration `Configure.validate` forbids); `replica-execution-detects-fixed` stays the
+  valid control. TUNED unchanged. PLAN.md section 5's CONTROL list still names it (the coordinator's file). (2)
+  `Commands.replicaExecute` now always evaluates `validateReply` on the fast-apply path and counts a REPLICA_EXECUTION
+  activation where it fails under the fault (then fast-applies as before); the fixed path is unchanged. With
+  `-data-latency 0.5/1`: MB arm (keys 2, 1000 runs) 72 failures, **all attributed**, each with a site-2 activation;
+  NARROW (keys 1, 300) 59 failures, failed|activated 1.00, `-detects-fixed` 0. (3) Attribution check: a
+  `KnownDetections.SCHEDULE_PINNED` entry, `replica-execution-detects` `NARROW + SCHEDULE + -data-latency 0.5/1`,
+  genome `1592590344`, invariant (`KnownDetectionsTest` checks it detects and passes without the fault). FaultFunnels'
+  probe separates the two sites' activations. **Fingerprints identical** (Scenario `3b97ed3b913d544d`, schedule
+  `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`, features `f1f395c758d0d96a`: the @control change touches no
+  line, as the corpora name their configs); the ten gate tests pass; `BurnTest -s 1` 956/0/41/2/1.
+
 - **Checkpoint 2026-12-05 (evening): the timed data store built (`5d07fb92`); its check stopped at a control
   failure, as instructed** (Results, "The timed data store"; `bench/BC-tds`; ~0.3 CPU-hours). Scenario options
   `-data-latency` (law of a genome's chance per data-store operation) and `-data-latency-ms` (law of the maximum
@@ -559,6 +573,13 @@ true`, 2500 matched runs per config, seed 0x5EED0000):*
 | control, medium-path-quorum-fixed, no-medium-path-fixed | 0 | 0 |
 | replica-execution-fixed | **0.366** (914, all invariant) | 379 before the stop |
 | track-stable-fixed, privileged-multi-key-fixed, control-epochs, privileged-epochs-fixed, replica-execution-detects-fixed | 0 | not run |
+
+*Attribution (2026-12-05, night; `bench/BC-reattr`).* Site 2 now counts an activation (`Faults.activatedIf` after a
+failed `validateReply`, evaluated in both arms; previously the fault skipped the call). Under the fault this adds
+only `ListData.validateReply`'s own assertions, which the fixed arm makes in the same state. Results with
+`-data-latency 0.5/1`: MB arm (keys 2, ops 1-4, blind writes, 1000 runs) 72 failing runs, all invariant and
+attributed, 72 with a site-2 activation (7.2e-2 per run); NARROW (keys 1, ops 1-2, 300 runs) activated 0.197,
+failed 0.197, failed|activated 1.00; `-detects-fixed` 0 of 300. Pinned in `KnownDetections.SCHEDULE_PINNED`.
 
 *The control failure.* `ProtocolModifiers: replicaExecution=ALL ... fastWriteExecution=DISABLED
 dataStoreDetectsFutureReads=false` (the config forces detection off). Reproducer (`bench/BC-tds`, seed 0x5EED0447):
@@ -1651,7 +1672,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 21 (decision, no CPU): `replica-execution-fixed` under the timed data store.** It fails ~37% of runs with
+**Request 21 (done 2026-12-05 night, option (a): ungrouped, documented; Status).** `replica-execution-fixed` under the timed data store. It fails ~37% of runs with
 `-data-latency` on because it runs a configuration the implementation forbids (Results, "The timed data store").
 Options: (a) remove it from @control and keep `replica-execution-detects-fixed` as the valid control (my
 preference: it is also the old fault's fixed twin only in the code sites, not in the configuration); (b) keep it

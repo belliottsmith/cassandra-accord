@@ -191,10 +191,14 @@ public final class KnownDetections
     /**
      * the schedule director's detections under pinned (non-default) schedule parameters: propose-no-mark-unstable's
      * only schedule-director detection (bench/F52-TJ-hard, arm TJ; replayed by Track BC, bench/BC-funnels/pnmu-F52.trace).
+     * Also replica-execution-detects under the timed data store (Track BC, 2026-12-05; bench/BC-reattr/narrow.txt: 59 of
+     * 300 such runs fail, all attributed): a replica's own read, delayed, sees a write at or above its own (its own,
+     * applied meanwhile, or a later one), and the fault fast-applies despite the failed validateReply (Commands' activation).
      * Not in the known-schedule Fingerprint (a separate list, so that the generation-5 baseline stays as it is)
      */
     static final List<Detection> SCHEDULE_PINNED = List.of(
-        new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params " + TJ_PARAMS, "70231900926515766", "agreement")
+        new Detection("propose-no-mark-unstable", NARROW + SCHEDULE + " -schedule-params " + TJ_PARAMS, "70231900926515766", "agreement"),
+        new Detection("replica-execution-detects", NARROW + SCHEDULE + " -data-latency 0.5/1", "1592590344", "invariant")
     );
 
     /** the detections {@link KnownDetectionsTest} checks */

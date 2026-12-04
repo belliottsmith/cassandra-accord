@@ -431,7 +431,8 @@ public final class FaultFunnels
      * outcome, and whether a later conflicting write was already applied at X when the read arrived. Site 2 (reachable
      * only with writes bypassing the safe store, i.e. replica-execution-detects): a replica's own execution of a
      * non-blind write reads asynchronously (a later task on the store) and, under the fix, applies only if the data
-     * read holds no write at or above its uniqueHlc; the fault skips that check. Marginals ("S2 ...") count the
+     * read holds no write at or above its uniqueHlc; the fault ignores that check's failure (an activation, counted since
+     * 2026-12-05; step 5 counts site 1's only). Marginals ("S2 ...") count the
      * window: ListData.validateReply detecting a future write, by caller (under -fixed configs this is exactly where
      * the fault would apply with wrong data), and an Apply delivered where such a write is ReadyToExecute.
      */
@@ -452,6 +453,19 @@ public final class FaultFunnels
         {
             super.attach(sim, genome);
             accord.impl.list.ListData.onValidate = this::validated;
+        }
+
+        /** site 1's activations (ReadData), apart from site 2's (Commands, counted since Request 21's follow-up) */
+        boolean site1Activated;
+
+        @Override void activated(Faults.Fault fault)
+        {
+            // (the activating site: the first frame outside Faults and this tool)
+            boolean site2 = StackWalker.getInstance().walk(st -> st.map(StackWalker.StackFrame::getClassName)
+                                                                  .filter(c -> !c.startsWith("accord.api.ProtocolModifiers") && !c.startsWith("accord.test.impl.directed.FaultFunnels"))
+                                                                  .findFirst().orElse("")).equals("accord.local.Commands");
+            if (site2) mark("S2 activated: replica execution applied despite a failed validateReply");
+            else site1Activated = true;
         }
 
         void validated(TxnId id, boolean passed)
@@ -549,7 +563,7 @@ public final class FaultFunnels
                 if (readSent.contains(id)) d = 2;
                 if (d == 2 && window.contains(id)) d = 3;
                 if (d == 3 && deliveredLate.contains(id)) d = 4;
-                if (d == 4 && activated) d = 5;
+                if (d == 4 && site1Activated) d = 5;
                 reach(d);
                 if (d >= 4)
                 {

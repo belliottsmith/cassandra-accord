@@ -980,7 +980,8 @@ public class Commands
                 {
                     if (!fastWritesMayBypassSafeStore())
                         replicaExecuteSlowApply(unsafeStore, ballot, txnId, route, txn, data, applyAt, stamp);
-                    else if (!Faults.replicaExecution && data != null && !data.validateReply(txnId, applyAt, applyAt.uniqueHlc()))
+                    // (the fault skips the check's outcome, counted as an activation where the check fails)
+                    else if (data != null && !data.validateReply(txnId, applyAt, applyAt.uniqueHlc()) && !Faults.activatedIf(Faults.replicaExecution, Faults.Fault.REPLICA_EXECUTION))
                         notifyAfterFailedFastApply(unsafeStore, txnId);
                     else if (stamp == unsafeStore.node.currentStamp() || unsafeStore.unsafeGetSafeToRead().lowerEntry(applyAt).getValue().containsAll(executes))
                         replicaExecuteFastApply(unsafeStore, ballot, txnId, route, txn, data, applyAt, executes);
