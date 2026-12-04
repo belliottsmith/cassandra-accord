@@ -179,8 +179,8 @@ public class FeatureCoverage
     static final List<Item> ITEMS = List.of(
         // the schedule director at its defaults: what the existing lines exercise
         schedule("schedule-defaults", 40,
-                 "S.scheduleGeneration", "late=SEQUENCE", "placeCoord=LOW", "crashModel=RUN", "idle=JUMP", "seqFate=TOTAL", "seqClock=TAIL",
-                 "placeAwayFromCoords=true", "seqHeadRank=true", "neitherQuorum=true", "neitherHeadChances", "restSupersededDrop",
+                 "S.scheduleGeneration", "late=SEQUENCE", "placeCoord=LOW", "crashModel=RUN", "idle=JUMP", "seqFate=TOTAL",
+                 "seqHeadRank=true", "neitherQuorum=true", "neitherHeadChances", "restSupersededDrop",
                  "seqOlderFirst", "gapShares", "timeoutDelayWeights",
                  "secondRecoveryChance", "competingRecoveryChance", "waitingChance",
                  "fateWeights", "homeRuns=TAIL", "deadCrashAt=IMMEDIATE", "faultChance", "maxFaults", "healChance", "targetWeights",
@@ -188,17 +188,21 @@ public class FeatureCoverage
                  "cutLevelWeights", "preAcceptCutWeights",
                  "preAcceptCutProfileWeights", "crashReplyWeights", "kindActivity",
                  "catchUpPreAccept", "catchUpAccept", "catchUpCommit", "catchUpAux", "placeBeforeChance",
-                 "suspectChance", "recoveryAnchorWeights", "coordinatorAnchorWeights", "coordinatorAnchorProfileWeights",
+                 "suspectChance", "recoveryAnchorWeights", "coordinatorAnchorWeights",
                  "anchorOtherChance", "cutHeadWeights", "suspectDeliverChance",
                  "replyImmediateChance", "replyLevelWeights", "sources=IMPLEMENTATION",
                  "unplannedChance", "placeWeights", "entryWeights",
-                 "fetchChances", "fetchPhaseWeights", "faultAnchorWeights", "faultLateChance", "tailActionChance",
-                 "crashNodeChance", "coordinatorRoleWeights",
-                 "voteChance", "voteCountWeights", "voteRoleWeights", "voteMaxRejectChance", "electorateChance",
+                 "fetchChances", "fetchPhaseWeights", "faultAnchorWeights", "faultLateChance",
+                 "coordinatorRoleWeights",
+                 "voteChance", "voteCountWeights", "voteRoleWeights", "electorateChance",
                  "electorateGenes", "S.keys", "S.minOps", "S.maxOps", "S.rfs", "S.electorateChance", "S.voteChance",
                  "S.singleRecovery=true", "S.director=SCHEDULE", "S.arrivalFeatures=false"),
+        // (R63: seqClock, placeAwayFromCoords, coordinatorAnchorProfileWeights, tailActionChance, crashNodeChance and
+        //  voteMaxRejectChance moved here from schedule-defaults' 40 runs, insensitive there with generation 6's pending
+        //  fate-mode or relation laws)
         schedule("schedule-defaults-line", 200,
-                 "suspectWeights", "coordinatorAnchorProfileChance", "faultRecoveryWeights", "recoveryYHeadWeights",
+                 "seqClock=TAIL", "placeAwayFromCoords=true", "coordinatorAnchorProfileWeights", "tailActionChance", "crashNodeChance",
+                 "voteMaxRejectChance", "suspectWeights", "coordinatorAnchorProfileChance", "faultRecoveryWeights", "recoveryYHeadWeights",
                  "voteRejectDrawChance", "S.gateChance"),
         scheduleKeys2("schedule-keys2-defaults", 100, "anchorAllChance", "invalidateHomeWeight", "perShardChance"),
         scheduleGuided("schedule-guided", false, 150),
