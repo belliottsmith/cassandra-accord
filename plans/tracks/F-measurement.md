@@ -2193,6 +2193,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   fast-quorum-medium-path not found). Queue 60 gate: Request 17's schedule lines clean (NP5, keys 1 and 2); Request 18
   running. A resumed: re-record KnownDetections at generation 6.
 
+- **21:23, A R65: KnownDetections re-recorded at generation 6** (track-A-gen6 `9fdaa3c6`, notes `f933f0ca`; all tests,
+  BurnTest unchanged): 11 schedule detections from the re-record candidates, CONFORMANCE/HARD lines from genome
+  5031658210138652144; fast-quorum-medium-path, the privileged-multi-key passed checks and the pinned-parameter lines stay
+  at generation 5. **Final generation-6 Fingerprints:** Scenario `3b97ed3b913d544d`, schedule `0e94702cd5b4de5b`,
+  known-schedule `3cf06791e5f60584`, features `abd6af3a4f6268c0`. Merge into directed-burntest after queue 73's controls.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
