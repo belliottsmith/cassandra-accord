@@ -526,6 +526,8 @@ public final class Relations
                 break;
             }
         }
+        if (schedule.relVersion >= 3 && (own.kind == Levels.RoundKind.ACCEPT || own.kind == Levels.RoundKind.COMMIT))
+            own.anyFlow = true; // (R59: the partner's Accept or decision by any flow, as the oracle sees it)
         if (anchors.containsKey(r.label) || schedule.anchorGenes.containsKey(r.label)) counts.merge("relation anchor taken " + r.value + " R", 1, Integer::sum);
         else { anchors.put(r.label, own); r.anchor = own.spec(); }
         for (Object[] c : coords)

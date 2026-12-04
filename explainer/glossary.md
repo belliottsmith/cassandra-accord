@@ -384,8 +384,8 @@ unmet and its message rejoins the pending set; while live no other rule releases
 
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene
-- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation trace`
-- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast, relVersion
+- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation trace`, `relation crash exempt`
+- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast, relVersion, relPartnerNoCrash
 - code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
 - design: R-coverage.md Part C; A-control.md "The relation gene"
 - see: anchors, rank-heads
@@ -407,6 +407,11 @@ At `relVersion` 2 (R57, the default; 1 = R55-R56's, texts without the token): th
 from every recipient, and L's PreAccept from those X's has reached, until L has decided; R starts at a reachable
 replica X's PreAccept has reached, as a Recover; R's anchor follows the partner's recovery rounds when its coordinator
 can no longer reach the point; and R's partner is re-resolved by TxnId order once both are issued, if inverted.
+At `relVersion` 3 (R59, the default): R's anchor on the partner's Accept or decision counts any flow's rounds (a
+decision also by Apply), unreachable only once the partner is complete (anchor text kind suffix `*`); and a relation
+hold still live is released before any quiescence start. `relPartnerNoCrash` (off by default): a coordinator whose
+decision a gene needs (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E) does not crash (counted
+`relation crash exempt`); text: a sixth `relations` token `noPartnerCrash`.
 **Randomised:** per gene, keyed by R's label and k: the value (NONE at least 0.2; a focus run, `relFocusChance`, gives
 one value 0.6), its spread and partner; a later key redraws without an earlier key's value at `relContrast`. Text
 `relations w,w,w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
