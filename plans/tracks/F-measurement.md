@@ -2069,6 +2069,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   **Coordinator: not built** (too close to single-fault steering); for the user. BC's funnel probe bug fixed (a
   ClassCastException in its hook made two spurious failures; earlier counts unaffected).
 
+- **02:41, R60 merged (track-A `48074d9a`/`9705c30c`, fast-forward; features `adcc8aa258e5375a`; tests pass):**
+  compilation 4 (default): L's Accept also held from X's reach until L decides; `relQuiesceHolds` OWN_FIRST (default) /
+  OLDEST (R59) / OWN_ONLY. Achieved LATE_BLIND_DECIDED 11.9/17.0/14.7% (v3 8.7/13.1/12.9%; CIs separate), others flat.
+  Remaining witnessing: X's node votes in L's PreAccept (~25% of traced genes). Queue 68: relcheck (h). A: one last
+  tuning step (hold L's PreAccept to X's node by node), then the gene goes to its controls and screen.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
