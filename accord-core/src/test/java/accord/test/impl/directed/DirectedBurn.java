@@ -577,8 +577,13 @@ public class DirectedBurn
     {
         if (Long.getLong("materialise.seed") != null) seed = Long.getLong("materialise.seed");
         // (materialise.args: other options, for diagnosis; with "-keys 1", the odd runs at 2 keys)
-        String narrow = System.getProperty("materialise.args", "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 60 -director schedule");
-        for (int i = 0 ; i < 8 ; ++i)
+        assertLevelsMaterialised(seed, System.getProperty("materialise.args", "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -max-run-seconds 60 -director schedule"), 8);
+    }
+
+    /** @param narrow the options (with "-keys 1", the odd runs at 2 keys); @param genomes how many, from seed on */
+    public static void assertLevelsMaterialised(long seed, String narrow, int genomes)
+    {
+        for (int i = 0 ; i < genomes ; ++i)
         {
             ScenarioOptions options = ScenarioOptions.fromArgs(i % 2 == 0 ? narrow : narrow.replace("-keys 1", "-keys 2"));
             Genome genome = Genome.random(seed + i, options);
