@@ -4,6 +4,18 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-06: Request 22 read (queue 71, at `b0b64d99`; `bench/BC-tds2`); Request 23 written.**
+  **Clean:** with `-data-latency 0.3/1 -data-latency-ms 5/200` and the conformance oracle, the 8 @control configs
+  under the schedule director pass 2500/2500 runs each at keys 1 and at keys 2 (40k runs, 0 FAIL lines), and under
+  Scenario 1 x 40s each in both modes (~0.6M runs, 0 detections). Funnels (MB arm, keys 2, blind writes, 10k each):
+  `replica-execution-detects-fixed` 0 failures (its check catches a future write in 7.25e-2 of runs);
+  `replica-execution-detects` 726 failing runs (7.3e-2 per run, the same rate: every opened window fails),
+  702 unattributed at that commit (no site-2 counter yet; attributed since `b4545d5d`); the TUNED
+  `replica-execution` and its `-fixed` twin both fail 743 runs (7.4e-2), identically, i.e. the harm is the
+  configuration both share, so attribution against `-fixed` can never credit the TUNED fault (relevant to the
+  user's question on redefining it). **Request 23** (Requests; ~6.2 CPU-h, `bench/BC-tds/r23.sh`): the full
+  false-positive run with the timed store on, and replica-execution-detects' detection rate.
+
 - **Checkpoint 2026-12-05 (night): Request 21 done, and site 2 counted** (Results, "The timed data store",
   "Attribution"; `bench/BC-reattr`). (1) `replica-execution-fixed` is out of @control (ungrouped, kept, its description
   and a comment naming it the configuration `Configure.validate` forbids); `replica-execution-detects-fixed` stays the
@@ -542,6 +554,21 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 22 read (queue 71, at `b0b64d99`, `bench/BC-tds2`; 2026-12-06)
+
+| part | runs | result |
+|---|---|---|
+| schedule director, 8 @control configs, keys 1 / keys 2, conformance on | 2500 per config and keys (40k) | 0 failures |
+| Scenario (ParallelBench 1 x 40s per config, modes directed and guided), keys 1 | ~0.6M | 0 detections (16 trials) |
+| funnel `replica-execution-detects-fixed` (MB, keys 2, blind writes) | 10k | 0 failures; own-read check fails (handled) in 7.25e-2 |
+| funnel `replica-execution-detects` | 10k | 726 failing (7.3e-2), invariant; 24 attributed (site 1 too), 702 unattributed (no site-2 counter at this commit) |
+| funnel `replica-execution` (TUNED) / `replica-execution-fixed` | 10k each | 743 / 743 failing, identical; unattributed / (no faults) |
+
+The detects pair is what the timed store was for: the fault fails exactly where its fix's check catches a future
+write (7.3e-2 vs 7.25e-2 per run). The TUNED fault's failures are the forbidden configuration's, shared with its
+`-fixed` twin, so they are never attributable. Under the scenario director the controls ran ~860-1540 runs/s
+(epochs configs ~42-147), about as without the option.
 
 ### The timed data store (the coordinator's task, 2026-12-05; `5d07fb92`, `bench/BC-tds`)
 
@@ -1671,6 +1698,21 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 23 (the timed data store's false-positive run and replica-execution-detects' detection rate; at
+`b4545d5d` or a later notes-only commit, from a clean worktree; ~6.2 CPU-hours; queue after queue 63).** Script:
+`bench/BC-tds/r23.sh` (set `WT` to the worktree and `CPF` to its classpath file; outputs `bench/BC-r23-*`).
+(a) False positives (~5.3 CPU-h, ParallelBench `-jobs 3 -modes directed`): `@control` (8 configs) x 2 trials x 300s,
+`-conformance true -data-latency 0.3/1 -data-latency-ms 5/200`, loop seed 91, four lines: schedule keys 1; schedule
+keys 2 with `-blind-writes 0/0.2/0.5`; Scenario keys 1; Scenario keys 2 with blind writes. **Acceptance:** zero
+failures of any kind and zero `conformance` detections (keep every reproducer). (b) Value (~0.5 CPU-h):
+`replica-execution-detects,replica-execution-detects-fixed`, 4 trials x 120s, loop seed 92, same latency law, schedule
+and Scenario (expected: the fault detected in every trial within seconds, attributed; the fixed arm clean).
+(c) Failing-run rates (~0.2-0.4 CPU-h, ActivationRates `-failures true`, matched seeds): the detects pair at NARROW
+(keys 1, ops 1-2) with and without the latency (20k runs per arm; expected ~0.2 per run with it, 0 without), at keys 2
+ops 1-4 with blind writes (10k; expected ~7e-2), and the TUNED `replica-execution` with `-fixed` (10k each, NARROW;
+expected equal unattributed rates, for the user's question). Read: rates per run and per CPU-second, attribution
+counts, fixed arms 0.
 
 **Request 21 (done 2026-12-05 night, option (a): ungrouped, documented; Status).** `replica-execution-fixed` under the timed data store. It fails ~37% of runs with
 `-data-latency` on because it runs a configuration the implementation forbids (Results, "The timed data store").
