@@ -1929,6 +1929,170 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   A fresh: generation 6 prepared on track-A-gen6 (workload one switch; fate modes and blind writes one line each).
   R fresh: building RelationCensus.
 
+- **16:47, RelationCensus merged (track-R3 `b34b8e6c`/`fbb1f4c3`, merge `e87c8c1f`; gates pass, Fingerprints
+  identical):** per recovery, other transaction and key, B1-B10 from replicas' states at reply time. Smoke (@control 300
+  runs): ops 1-2 B1 2, B3 1, B4a 14, B9 0; ops 2-4 B1 79, B3 43, B4a 100. Correction: @control includes the privileged
+  configs (privileged-multi-key-fixed etc.), so privileged branches are exercised there; only `control` itself lacks them.
+  Request R-census (~1 CPU-h, six matched arms, `bench/R-census/census.sh` at `b34b8e6c`): with queue 62.
+
+- **17:41, BC's not-accept-precommitted round search merged (track-BC `6bbe7bf6`; gates pass):** 0 of 1.06M variants on
+  near-miss `0x5EED1BC9`; the promise half is reachable (a source that learns only from the recovery's Apply), the
+  NotAccept half not on this genome (late NotAccepts only in the tail; early ones lead to invalidation). **For A:** the
+  route needs per replica one fate for a recovery's ballot rounds (BeginRecovery, Accept, Commit/Stable) and an
+  independent one for its Apply (SHARED ties them; FINAL only by chance, ~p_lost^3), and an earlier flow's message held
+  per replica across the recovery. BC now: whether ListStore satisfies dataStoreDetectsFutureReads (replica-execution's
+  second site). Sighting: an empty block where a switch line was removed in Commands.commit (Decisions 19).
+
+- **17:45, A R53: generation 6 prepared on `track-A-gen6`** (`32d6ae53`, notes `35f778d0`; gates pass there: schedule
+  `7c5aa48f07b4fcbc`, features `1e4c14267184f18f`, Scenario/known-schedule unchanged, BurnTest unchanged): GEN6 = TJ + RUN
+  crashes with M's laws + G6 in every run + electorates 1/1/2; `-schedule-defaults 5` legacy; one-line switches for fate
+  modes, ops, keys mix (`-keys 1-2` per-genome draw; GuidedSearch crosses only equal key counts), blind writes;
+  `BENCH_OPTIONS` the one workload line. Fate modes in -> schedule `14820f487828c29d` and three FeatureCoverage claims +
+  OperatorEffect's ELECTORATE need re-picks. Caveat: G6-always and electorates 1/1/2 were not in the measured M arm (the
+  post-rebaselining checks cover them). A materialisation fix (`cbd9d846`: per-shard flag of a single-shard round, which
+  broke replay under neitherHeadChances+neitherQuorum; drawn runs unaffected) cherry-picked (`c77e3897`; gates pass).
+  A resumed: SPLIT fate mode (BC's pattern) as an option + MFS arm for queue 62; the ELECTORATE question.
+
+- **17:51, BC (notes `3a5951ac`, merged):** the list store satisfies dataStoreDetectsFutureReads (per-key latest-write
+  timestamps incl. unique HLC; ListData.validateReply rejects at/above the read's HLC); burn() already sets the flag in
+  half of runs, fast read/write execution from all three values, so controls exercise it. Never run: ReplicaExecution.ALL
+  with the flag on (both replica-execution configs force it off). **Note: today's `replica-execution-fixed` runs ALL with
+  the flag off, which Configure.validate permits only via a fault flag** (an invalid configuration as a control). BC
+  resumed: Request 19 built (a replica-execution-detects pair, the -fixed one into @control; ProtocolConfig fast
+  execution overrides), with blind writes in its checks.
+
+- **18:40, R54 merged (track-A `c95495f8`, merge `a4d34d8e`; features `76f4ebcfcaf46118`, others identical; tests pass):**
+  fate mode SPLIT (`fateSplitShare`: ballot rounds PreAccept/BeginRecovery/BeginInvalidation/Accept/NotAccept/Commit/
+  Stable/CommitInvalidate share one fate per recipient, Apply another; auxiliary rounds fresh); arm MFS (shared
+  0.05/0.25/0.45, final 0.05/0.2/0.35, split 0.1/0.25/0.4). OperatorEffect's ELECTORATE near-inert at every setting
+  (1/90): it redraws one of 8 electorate genes, most unread; a fix (redraw read entries) for generation 6.
+  **Queue 62 written** (waits for 61 CLEAN and `bench/F62-workload.txt`): MFS controls (gate) + R's census, then
+  failing-run rates M|MF|MB[|MFS] keys 1 on five faults (committed-no-wait dropped: cannot resolve), MB on
+  replica-execution(-fixed) keys 2, and probes on not-accept-precommitted / privileged-multi-key keys 2. At -ops 1-4
+  3 chunks per fault (equal failures per CPU-hour; ~48 CPU-h), at 1-2 5 chunks. Queue 60 after 62.
+
+- **18:15, BC Request 19 built (track-BC `197f977e`/`bd9bda5c`, merge `93072fec`; gates pass, BurnTest unchanged):**
+  `replica-execution-detects` (ungrouped) and `-fixed` (in @control, default selection): ReplicaExecution.ALL,
+  dataStoreDetectsFutureReads, fastWriteExecution MAY_BYPASS_SAFESTORE via new ProtocolConfig overrides applied after
+  burn()'s draws. Correction: replica-execution-fixed passes validate because validate never sees per-run values (burn()
+  sets them by reflection), not via a fault flag. Smoke clean; the fault activates, undetected in 60 s. **Queue 63**
+  (after 60): Request 19 false positives (gate) then value. Sighting: UNSEEN names (as in PLAN section 5) on a group line.
+
+- **19:34, queue 59 done (M at -ops 1-4 vs 1-2, matched seeds, 5M each; failures | per CPU-hour):**
+  | fault | M 1-2 | M 1-4 |
+  |---|---|---|
+  | discard-preaccept-deps | 66 / 42.4 | 128 / 44.7 |
+  | recover-accept-skip-wait | 14 / 9.0 | 26 / 8.7 |
+  | privileged-skip-earlier-wait | 17 / 10.4 | 30 / 9.9 |
+  | privileged-coord-wp | 19 / 11.5 | 35 / 11.5 |
+  | medium-path-quorum | 9 / 5.8 | 27 / 9.4 |
+  | committed-no-wait | 3 / 2.0 | 9 / 3.2 |
+  Per run ~2x; **per CPU-hour equal** (pooled 14.5 vs 13.5 per CPU-h; runs cost ~1.8x); medium-path-quorum 1.6x per
+  CPU-h (p ~0.15) and committed-no-wait 1.6x (n.s.). **Verdict: `-ops 1-4`** (the user's interim choice): no loss per CPU
+  on the known faults, and it admits 3-4 transaction runs, which R's relationships need (intervening transactions, B9;
+  relationship classes 40-100x rarer at 1-2). Written to `bench/F62-workload.txt` ("-ops 1-4 3": 3 chunks per fault).
+
+- **21:56, queue 61 done: controls CLEAN** for M|MF|MB|MFB (ActivationRates 200k x 8 controls x keys 1/2: 64 lines, 0
+  failed; ParallelBench @control directed+guided 2 x 120 s, MF and MFB at keys 1/2: 0 bad of 32 trials each). Queue 62
+  started (-ops 1-4, 3 chunks): MFS controls + census, then the failing-run rates.
+
+- **23:01, queue 62 gate:** MFS controls clean (16 lines, 0 failed): MFS joins the arms; R's census done
+  (`bench/R-census/census.txt`; e.g. arm a: recoveries with a quorum in 83% of runs, B1 ~4.5e-3 per run, B2 0.10, B3
+  0.011). R resumed: first relation-gene categories from the census. Failing-run rates running (~12 h).
+
+- **23:20, R Part C merged (track-R3 `0ba73599`/`e8dd0ca4`, merge `2fea360f`; gates pass, Fingerprints identical):**
+  census fix (read-read pairs were counted: queue 62's B1/B3/B9 rows ~4-5x too high; at ops 1-4 B1 0.187 -> 0.035 per
+  run; TJ = M on every row); rows also for recoveries that must infer X's fast path (38% of recoveries). Rare relative to
+  potential (ops 1-4, inferring): B1 1.3%, B3 2.8%, C-rr-3a 0.9%, C-rec-8b 1-2% of awaits, B9 0.17% of runs. **Relation
+  gene** proposed: per planned recovery and shared key, values NONE / LATE_BLIND_DECIDED(one|some|all) /
+  LATE_BLIND_ACCEPTED / EARLY_ABOVE_DEP / EARLY_ABOVE_BLIND_DECIDES / EARLY_COMMITTED_BLIND / BRIDGE / PRIVILEGED_BLIND;
+  NONE mode 0.45, a focus chance 0.15, per-key contrast; needs partner choice, four anchor points (Accept at a quorum;
+  Commit at one/quorum-1/all), a cut-head family by another round's reach; est. +5-15% CPU per run. Marks for the
+  requested-vs-achieved check fixed (>= 50% achieved, >= 30% among inferring, voids <= 30%, targeted rare >= 3x).
+  **A fresh: building it** (off by default). Open for the user (still): privileged fast paths in controls.
+
+- **23:50, R55 merged (track-A `5c0f0324`/`b8687baa`, merge `b1daab91`; features `f3a54aa33336e2ba`, others identical;
+  tests pass incl. new RelationsTest; BurnTest unchanged):** the relation gene, three of R's values (LATE_BLIND_DECIDED
+  with spread, LATE_BLIND_ACCEPTED, EARLY_ABOVE_DEP), partner choice, four anchors, REACHED/UNREACHED cut heads, per-key
+  draws, focus and contrast, voids counted (~1.2 requests and ~0.5 voids per run at keys 1, voids mostly in 1-transaction
+  runs; the recovery's anchor reached ~58%). Not yet: the Z values (need a per-recipient hold, also BC's second
+  ingredient), BRIDGE, PRIVILEGED_BLIND. Gate list gains RelationsTest and WritesTest. **Queue 64** (one runner beside
+  62): MR controls on the 9 controls. R resumed: census requested-vs-achieved (A's Request b). A's 2x2 screen (c, ~60
+  CPU-h) after (a) and (b).
+
+- **00:16, R's requested-vs-achieved census merged (track-R3 `4f0878dc`/`7d96ddef`, merge `2be85597`; gates pass, 11
+  tests):** the R55 gene achieves about the base rate: LATE_BLIND_DECIDED 0.7-1.0% of non-void requests (off 1.3%),
+  LATE_BLIND_ACCEPTED 4.0% (2.8%), EARLY_ABOVE_DEP 7.4% (6.5%); per run B1 +6%, B3 +28%, B4a +19% (focus runs +12/41/34%):
+  far below the 3x mark. Losses: 44% void (no later conflicting transaction: workload), 16% TxnId order inverted, anchor
+  reached 51%, 37% of non-void requests without a recovery quorum (R becomes an invalidation: its start node lacks X's
+  PreAccept, which the compilation holds back), and L's deps combine its whole PreAccept quorum (at rf 5 at most two
+  replicas outside X's reach). R's proposals (D.3): a cross-flow hold (X's requests to unreached replicas wait until L's
+  PreAccept quorum replied), start R where X is known, a longer fallback for relation anchors, re-resolve partners by
+  TxnId. **A's 2x2 screen (c) held** until the gene passes R's marks (D.4); A is building the hold now. R-relcheck run
+  deferred to A's next compilation.
+
+- **00:25, R56 merged (track-A `6a7a48a5`/`2e1a2123`, merge `1d973541`; features `7e1b61dd71d5eb57`, others identical;
+  tests pass; BurnTest unchanged):** the hold across a recovery (`holdChance`, `holdAllChance` 0.3, `holdKindWeights`
+  PA/AC/CM 0.2/0.6/0.2: a planned recovery R of X holds one kind of its holder's requests to recipients outside the cut,
+  delivered stale when R's BeginRecovery/BeginInvalidation reaches them); the remaining relation values (two Z values via
+  a generalised hold, BRIDGE, PRIVILEGED_BLIND): void ~85% at keys 1 (need 3 conflicting transactions on a key). Controls
+  sanity clean. A resumed on R's D.3 fixes (cross-flow hold, start R where X is known, longer anchor fallback, partner by
+  TxnId), then R's relcheck; (d) MRZ/MH controls and (e) wait. BC resumed: not-accept-precommitted with the hold and
+  SPLIT (1 core, ~1.5 CPU-h).
+
+- **01:03, R57 merged (track-A `6c404c87`/`e4d21a1d`, merge `46785016`; features `404a695efc04287d`, others identical;
+  tests pass):** relation compilation 2 (`relVersion` 2 default; texts without it = 1): cross-flow hold (X's PreAccept
+  held from all but X's node until L decides; L's held from replicas X reached), R started where X is known (quorum 63%
+  -> 91%; invalidations 304 -> 47), anchors follow the partner's recovery, partner re-resolved by TxnId (rarely helps;
+  inversions come from TxnIdSkew). Achieved: LATE_BLIND_DECIDED 6.9/10.6/11.6% (was ~1%), LATE_BLIND_ACCEPTED 14.5%
+  (4.0%), EARLY_ABOVE_DEP 7.9%; per run B1 3.6x (passes 3x), B1-all 2.7x, B3 2.0x, **B4a 0.81x** (spill-over).
+  Queue 65: relcheck (f). A resumed: trace misses, B4b, B4a spill-over, R56's values to version 2.
+
+- **01:27, R58 merged (track-A `b4f68959`/`7db7739c`, merge `f8e5ef17`; features `32f6e4dffbc20b15`; tests pass):**
+  traced misses: in 38% of "L decided witnessing X" L's coordinator was X's node (now no partner: void, 12.6% of runs;
+  misses 222 -> 107); R56's four values at compilation 2. Achieved: LATE_BLIND_DECIDED 8.3/12.8/13.3%, LATE_BLIND_ACCEPTED
+  19.6%, EARLY_ABOVE_DEP 8.5%; per run B1 3.4x, B3 2.0x, B4a 0.88x. Largest loss: R starts at quiescence (38% of SOME's
+  non-void requests): L never decides, mostly its coordinator crashes under M's laws and no recovery commits L.
+  **Coordinator's decision** (within the user's guidance: relationships defined by the oracle): anchor R on L's decision
+  by any flow (oracle-defined) first; exempting the partner's coordinator from the crash draw for such genes as an
+  option, measured. Queue 66: relcheck at R58 after queue 65's R57 run. Open for R: why E's accepted deps lack X (B4b).
+
+- **02:01, R59 merged (track-A `bbe9eefc`/`2ef143ef`; features `62aaa59fe2399d21`; tests pass) and BC's hold funnel
+  (`4a09f723`, merge `9962726d`):** compilation 3 (default): R anchored on L's Accept/decision by any flow; live relation
+  holds released before a quiescence start; `relPartnerNoCrash` (off; arm MRC). Achieved ~unchanged (LATE_BLIND_DECIDED
+  8.4/13.1/12.7%, MRC 9.5/15.5/14.7%; LATE_BLIND_ACCEPTED 20.6%; EARLY_ABOVE_DEP 10.1%); anchor reached 72% (passes),
+  but releasing holds before quiescence let X reach L's voters (misses 107 -> 186). Queue 67: relcheck (g) after 66.
+  **BC on not-accept-precommitted with the hold and SPLIT (1M runs, keys 2):** step 4 unchanged in every arm (~1.3e-4),
+  step 5 0: a met hold delivers the NotAccept right after BeginRecovery reaches the replica (just promised: rejected);
+  hold and SPLIT fates are independent per replica; 95% of holds are the original coordinator's. BC proposes a per-hold
+  release after the target's fetch, coupling a recipient's lost SPLIT ballot fate with it, and invalidation holders.
+  **Coordinator: not built** (too close to single-fault steering); for the user. BC's funnel probe bug fixed (a
+  ClassCastException in its hook made two spurious failures; earlier counts unaffected).
+
+- **02:41, R60 merged (track-A `48074d9a`/`9705c30c`, fast-forward; features `adcc8aa258e5375a`; tests pass):**
+  compilation 4 (default): L's Accept also held from X's reach until L decides; `relQuiesceHolds` OWN_FIRST (default) /
+  OLDEST (R59) / OWN_ONLY. Achieved LATE_BLIND_DECIDED 11.9/17.0/14.7% (v3 8.7/13.1/12.9%; CIs separate), others flat.
+  Remaining witnessing: X's node votes in L's PreAccept (~25% of traced genes). Queue 68: relcheck (h). A: one last
+  tuning step (hold L's PreAccept to X's node by node), then the gene goes to its controls and screen.
+
+- **02:59, R61 (track-A `76441f66`/`e57522d7`, trace only; merged):** item 1 (L's PreAccept/Accept held to X's node by
+  node) null (SOME 16.8 vs 17.1%), not kept; X's node votes for L almost only when L's own hold is released before
+  quiescence (L short of a quorum). Gene frozen at v4 for the screen. **Queue 64 killed** (MR controls of gene v1,
+  obsolete); **queue 69** (one runner): Request (d), MR/MRZ v4 controls on 9 controls, keys 1/2, ops 1-4. Request (c)
+  (2x2 with SHARED, 1 chunk, ~30 CPU-h) after (d) clean and R's relcheck reading.
+
+- **03:39, R's Part E merged (track-R3 `1664e683`/`1b7dc280`; gates pass):** the gene at v4 scored: per-request marks fail
+  structurally (preconditions order+anchor+quorum hold in 32-74% of non-void requests; ~20% of orders inverted by
+  TxnIdSkew; given preconditions 21-34% achieved for LATE values, 14% EARLY_ABOVE_DEP; largest loss L invalidated at Q,
+  19%). **Marks revised (agreed):** per-request marks become diagnostics; the screen gate is per-run >= 3x among
+  inferring recoveries + cost/recovery guards. Pass: B1 part 4.6x per run (8.9x inferring), B1 all 4.5x, B3 3.1x
+  (inferring); CPU +3%. EARLY_ABOVE_DEP null (B4b: PreAccept deps are bounded by t0(E), so X enters E's deps only at
+  Commit: re-anchor on E's Commit, after the screen). Spill-over favourable (C-rr-3a 1.43x, B6 2.2x, B9 1.54x; B4a 0.92x).
+  R59's MRC arm was truncated from its file (600-line limit; now 3000).
+  **Queue 70** (after 62 and 69 clean): the screen, CHUNKS=2, arms MR|MS|MRS (M reused from queue 62: same params,
+  seeds k=0..1, identical runs with the gene off), ~46 CPU-h. **Queue 60 now after 70** (its wait on queue 62 used a
+  'done:' pattern queue 62 never prints; fixed), then 63.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.

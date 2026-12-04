@@ -160,7 +160,7 @@ cannot express is **void** (renormalised away or one step down); one not reachab
 ## fate | Fate of the rest
 - kind: gene
 - match: `levels fate`, `levels deferred`
-- params: fateWeights, fateSharedShare, fateFinalShare
+- params: fateWeights, fateSharedShare, fateFinalShare, fateSplitShare
 - code: RoundEngine#open, RoundEngine#fateOf, Schedule#drawKey
 - design: R §5 step 1
 - see: pending-set, cut
@@ -171,7 +171,10 @@ event); DROP drops now (the sender times out later); FAIL fails now (the sender 
 **Fate structure per flow** (Track A R52, off by default): each planned flow draws a mode, keyed by its label:
 FRESH (every round its own genes), SHARED (`fateSharedShare`: all the flow's rounds draw with the flow's key, so each
 recipient keeps one rank, sequence and rest fate across them, e.g. a replica misses a whole recovery) or FINAL
-(`fateFinalShare`: the flow's COMMIT and APPLY rounds share one key, the others FRESH); text `fateModes`. Blind
+(`fateFinalShare`: the flow's COMMIT and APPLY rounds share one key, the others FRESH) or SPLIT (`fateSplitShare`,
+R54: two fates per recipient, one shared by the ballot rounds PreAccept, BeginRecovery/BeginInvalidation,
+Accept/NotAccept and Commit/Stable/StableThenRead/CommitInvalidate, an independent one by Apply; others FRESH, e.g. a
+replica that misses a recovery's ballot rounds but receives its Apply); text `fateModes s f [p]`. Blind
 writes (scenario option `-blind-writes`: a share of writes read no keys, appended at apply) are a workload option.
 
 ## pending-set | Pending set
@@ -367,6 +370,65 @@ planned recovery (index 2 on) starts at the previous recovery's node once that o
 log retries at its node; counted `rec same node as previous`, `... void`), else as placed.
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
+
+## holds | The hold across a recovery
+- kind: gene
+- match: `hold drawn`, `hold held`, `hold released`, `levels release hold`
+- params: holdChance, holdAllChance, holdKindWeights
+- code: Relations#holds, RoundEngine#holdState, RoundEngine#holdsAtDecision
+- design: B-rules.md "(c), round search"; A-control.md "The hold across a recovery"
+- see: pending-set, relations
+
+A planned recovery R of X may carry a hold (off by default: `holdChance` 0): the requests of one kind (PreAccept,
+Accept/NotAccept or Commit/Stable, by `holdKindWeights`) of its holder (X's coordinator, or X's previous recovery)
+are held to each recipient outside the round's cut (or, at `holdAllChance`, to every recipient but the sender) until
+R's BeginRecovery or BeginInvalidation has reached that recipient; then delivered at once (stale: after R's promise).
+A hold whose recipient R can no longer reach (R crashed, X complete, or R's request to it resolved otherwise) ends
+unmet and its message rejoins the pending set; while live no other rule releases it, except at quiescence.
+**Randomised:** per planned recovery, keyed by its label: whether it holds, the holder, the kind, the scope. Text
+`holds chance PA,AC,CM all`.
+
+## relations | The relation gene (steering relationships between conflicting transactions)
+- kind: gene
+- match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`, `relation partner`, `relation start`, `relation PRIVILEGED_BLIND`, `relation trace`, `relation crash exempt`
+- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast, relVersion, relQuiesceHolds, relPartnerNoCrash
+- code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
+- design: R-coverage.md Part C; A-control.md "The relation gene"
+- see: anchors, rank-heads
+
+Per planned recovery R of X and key k of X shared with a conflicting planned transaction (either a write), a value
+naming a relationship at R's quorum (off by default: all weights 0): LATE_BLIND_DECIDED (a later L, started at X's
+PreAccept, reaches first the replicas X's PreAccept has not; R starts once L's Commit is delivered to one,
+quorum-minus-one or all (its spread), its BeginRecovery ranking first one or all of L's deciders), LATE_BLIND_ACCEPTED
+(R at L's Accept delivered to a quorum; L's Commit first outside R's promises; R first at L's acceptors), and
+EARLY_ABOVE_DEP (an earlier E, X started at E's PreAccept, E's PreAccept first at X's voters; R at E's Accept delivered
+to one or a quorum, first at E's acceptors); with a third Z (R56): EARLY_ABOVE_BLIND_DECIDES and EARLY_COMMITTED_BLIND
+(E < X < Z; E's PreAccept held to each recipient until Z's has reached it, so E lands above t0(X) without X; R at E's
+Accept delivered to a quorum, E's Commit first outside R's promises, or at E's Commit delivered to one) and BRIDGE
+(X < Z < L; Z first at X's voters, L first where Z's PreAccept has been and X's has not; R at L's Commit); and
+PRIVILEGED_BLIND (X's PreAccept first at all but L's coordinator; R at L's PreAccept delivered to one). The heads are knowledge-relative (REACHED/UNREACHED of another
+transaction's phase), ranked first in the shard holding the key; the partner is a keyed choice by order, key and
+kind, else the gene is void (counted, never replaced). A flow's anchor is set by the first gene naming it.
+At `relVersion` 2 (R57, the default; 1 = R55-R56's, texts without the token): the LATE values hold X's PreAccept
+from every recipient, and L's PreAccept from those X's has reached, until L has decided; R starts at a reachable
+replica X's PreAccept has reached, as a Recover; R's anchor follows the partner's recovery rounds when its coordinator
+can no longer reach the point; and R's partner is re-resolved by TxnId order once both are issued, if inverted.
+At `relVersion` 3 (R59): R's anchor on the partner's Accept or decision counts any flow's rounds (a
+decision also by Apply), unreachable only once the partner is complete (anchor text kind suffix `*`); and a relation
+hold still live is released before any quiescence start. `relPartnerNoCrash` (off by default): a coordinator whose
+decision a gene needs (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E) does not crash (counted
+`relation crash exempt`); text: a sixth `relations` token `noPartnerCrash`.
+At `relVersion` 4 (R60, the default): the LATE values and BRIDGE also hold L's Accept from the recipients X's PreAccept
+has reached until L has decided (an Accept's replies add deps). At `relVersion` 5 (R62, not the default): EARLY_ABOVE_DEP anchors R on E's
+Commit delivered to one or quorum-minus-one (E's PreAccept deps are bounded by t0(E): X enters E's deps only at
+Commit), R's BeginRecovery first at E's committed-not-stable replicas, E's decision rounds first outside R's promises. `relQuiesceHolds` (R60; texts without the token:
+OLDEST, R59's) orders the releases before a quiescence start: OWN_FIRST (the default) first the holds of the flow the
+release anchor waits on (its own messages), then the others; OWN_ONLY only those, the others kept through the
+quiescence start (released by their anchor, or when nothing else can happen); OLDEST the oldest of any (counted
+`hold released before quiescence starts own|other`); text: a `relations` token `quiesce=<value>`.
+**Randomised:** per gene, keyed by R's label and k: the value (NONE at least 0.2; a focus run, `relFocusChance`, gives
+one value 0.6), its spread and partner; a later key redraws without an earlier key's value at `relContrast`. Text
+`relations w,w,w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
 
 ## run-profiles | Run profiles (metarandomised weights)
 - kind: gene

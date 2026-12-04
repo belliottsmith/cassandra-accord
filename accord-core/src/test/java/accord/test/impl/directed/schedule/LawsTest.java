@@ -130,5 +130,30 @@ public class LawsTest
         String scheduleText = s.toText();
         Assertions.assertTrue(scheduleText.contains("fateModes 0.4 0.3"), scheduleText);
         Assertions.assertEquals(scheduleText, Schedule.parse(scheduleText).toText());
+        // SPLIT: the ballot rounds share one key, Apply another, the others their own; with a split share, the flows
+        // that were SHARED or FINAL stay so (its interval follows FINAL's)
+        s.fateSharedShare = 0f; s.fateFinalShare = 0f; s.fateSplitShare = 1f;
+        for (String k : new String[] { "T0.REC1/BR#0", "T0.REC1/AC#1", "T0.REC1/CM#0", "T0.COORD/PA#0" })
+            Assertions.assertEquals(k.substring(0, k.indexOf('/')) + "/ballot", s.drawKey(k));
+        Assertions.assertEquals("T0.REC1/final", s.drawKey("T0.REC1/AP#0"));
+        Assertions.assertEquals("T0.WAITING1/CHECK_STATUS#0", s.drawKey("T0.WAITING1/CHECK_STATUS#0"));
+        Schedule.RoundGenes br = s.drawnRoundGenes("T0.REC1/BR#0", Levels.RoundKind.RECOVER), stable = s.drawnRoundGenes("T0.REC1/CM#1", Levels.RoundKind.COMMIT);
+        Assertions.assertEquals(br.cutSeed, stable.cutSeed);
+        Assertions.assertNotEquals(br.cutSeed, s.drawnRoundGenes("T0.REC1/AP#0", Levels.RoundKind.APPLY).cutSeed);
+        s.fateSharedShare = 0.4f; s.fateFinalShare = 0.3f; s.fateSplitShare = 0.2f;
+        int[] m = new int[4];
+        for (int op = 0 ; op < 3000 ; ++op)
+        {
+            Schedule.FateMode mode = s.fateMode("T" + op + ".COORD");
+            m[mode.ordinal()]++;
+            s.fateSplitShare = 0f;
+            Schedule.FateMode without = s.fateMode("T" + op + ".COORD");
+            s.fateSplitShare = 0.2f;
+            Assertions.assertEquals(mode == Schedule.FateMode.SPLIT ? Schedule.FateMode.FRESH : mode, without);
+        }
+        Assertions.assertEquals(0.2, m[Schedule.FateMode.SPLIT.ordinal()] / 3000.0, 0.03);
+        scheduleText = s.toText();
+        Assertions.assertTrue(scheduleText.contains("fateModes 0.4 0.3 0.2"), scheduleText);
+        Assertions.assertEquals(scheduleText, Schedule.parse(scheduleText).toText());
     }
 }

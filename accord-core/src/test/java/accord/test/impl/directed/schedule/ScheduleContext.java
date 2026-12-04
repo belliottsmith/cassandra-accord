@@ -94,6 +94,16 @@ public interface ScheduleContext
     {
         return null;
     }
+    /** @return whether the transaction's plan is a write (known from the start; true if unknown: every pair then conflicts) */
+    default boolean isWrite(int op)
+    {
+        return true;
+    }
+    /** @return the index, in {@link #shards}' order, of the shard holding the transaction's key {@code keyIndex} (by its plan's order), or -1 if unknown or not issued */
+    default int shardOfKey(int op, int keyIndex)
+    {
+        return -1;
+    }
     /** @return the transaction's definition, as its client submitted it, once issued (see {@code Schedule.RecoveryStart#RECOVER}) */
     default @Nullable accord.primitives.Txn txn(int op)
     {

@@ -276,7 +276,7 @@ public class RoundEngine extends ScheduleDirector
             for (Map.Entry<InFlight, Schedule.Fate> e : q.held.entrySet())
             {
                 InFlight m = e.getKey();
-                if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                if (e.getValue() != Schedule.Fate.DELIVER || !cut.contains(m.dst()) || !pendingSet.containsKey(m) || !inFlightSet.contains(m) || holding(m)) continue;
                 if (latest == null)
                 {
                     latest = parts.latestOf(q.round.flow);
@@ -666,6 +666,8 @@ public class RoundEngine extends ScheduleDirector
                 String hit = recoveryReady(flow);
                 if (hit == null) continue;
                 Decision start = starts.directStart(simulation, flow);
+                if (start != null && relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum);
+                if (start != null && relations != null) relationStarts.put(flow.genes.label(), hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached");
                 if (start != null && anchorOf(flow).recovered) counts.merge("levels anchor recovery other " + (hit.contains("early") ? "fallback early" : hit.contains("suspect") ? "suspect level" : "reached"), 1, Integer::sum);
                 if (start != null && schedule.anchorOtherCoordChance > 0) { Anchor drawn = anchor(schedule, flow.genes); if (drawn.other && !drawn.recovered && anchorOf(flow).op != flow.genes.op) counts.merge("levels anchor recovery other coord " + (hit.contains("early") ? "fallback early" : "reached"), 1, Integer::sum); }
                 if (start != null) { counts.merge(hit, 1, Integer::sum); if (lastReleased) counts.merge("levels anchor reached through a release", 1, Integer::sum); return start; }
@@ -753,6 +755,17 @@ public class RoundEngine extends ScheduleDirector
         //    waiters served first), then the oldest a waiter needs (a flow still running whose latest round is short of its
         //    quorum or reply level, 14.2), then the oldest
         reserved = reservations();
+        if (!heldBy.isEmpty())
+        {
+            InFlight met = holdsAtDecision();
+            if (met != null)
+            {
+                pendingSet.remove(met);
+                counts.merge("hold released met", 1, Integer::sum);
+                noteHeldRelease(met, "met");
+                return released(true, count(deliver(met, "levels release hold met", null)));
+            }
+        }
         InFlight release = anchorPending(choices);
         if (release != null && early(release, "early anchor"))
             return redecide(simulation, choices);
@@ -796,6 +809,32 @@ public class RoundEngine extends ScheduleDirector
             return redecide(simulation, choices);
         // (a flow whose anchor is never reached starts at quiescence, counted: heals first, then held coordinators in their
         //  order, then recoveries)
+        if (schedule.relVersion >= 3 && !heldBy.isEmpty() && !simulation.isWorkComplete())
+        {
+            // (R59: before any quiescence start, a relation hold (one released by an anchor) still live is released, oldest
+            //  first: its flow may need the held message to progress, and a recovery started now would preempt it)
+            //  (R60, relQuiesceHolds: OWN_FIRST, first the holds of the flow the release anchor waits on, its own messages;
+            //  OWN_ONLY, only those, the others kept through the quiescence start: releasing X's PreAccept to L's voters
+            //  before L has decided lets L witness X)
+            Schedule.QuiesceHolds mode = schedule.relQuiesceHolds;
+            for (int pass = mode == Schedule.QuiesceHolds.OLDEST ? 1 : 0 ; pass < (mode == Schedule.QuiesceHolds.OWN_ONLY ? 1 : 2) ; ++pass)
+            {
+                for (Map.Entry<InFlight, Relations.Hold> e : heldBy.entrySet())
+                {
+                    InFlight m = e.getKey();
+                    Relations.Hold h = e.getValue();
+                    if (h.releaseAnchor == null || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                    boolean own = h.holder.equals("T" + h.releaseAnchor.op + ".COORD");
+                    if (pass == 0 && !own) continue;
+                    heldBy.remove(m);
+                    pendingSet.remove(m);
+                    counts.merge("hold released before quiescence starts", 1, Integer::sum);
+                    counts.merge("hold released before quiescence starts " + (own ? "own" : "other"), 1, Integer::sum);
+                    noteHeldRelease(m, "before quiescence starts");
+                    return released(true, count(deliver(m, "levels release hold quiescence", null)));
+                }
+            }
+        }
         if (faultsAndHeals(simulation, true))
             return redecide(simulation, choices);
         {
@@ -818,6 +857,8 @@ public class RoundEngine extends ScheduleDirector
                 if (start != null)
                 {
                     counts.merge("levels anchor recovery fallback quiescence", 1, Integer::sum);
+                    if (relations != null && relations.anchors.get(flow.genes.label()) == anchorOf(flow)) counts.merge("relation anchor R fallback quiescence", 1, Integer::sum);
+                    if (relations != null) relationStarts.put(flow.genes.label(), "fallback quiescence");
                     if (anchorOf(flow).recovered) counts.merge("levels anchor recovery other fallback quiescence", 1, Integer::sum);
                     counts.merge("levels anchor fallback quiescence why " + whyUnreached(anchorOf(flow), isSuspect(flow) ? "REC suspect" : "REC"), 1, Integer::sum);
                     return start;
@@ -847,6 +888,12 @@ public class RoundEngine extends ScheduleDirector
         if (tail == null)
         {
             release = oldestPending(false);
+            if (release == null && !heldBy.isEmpty())
+            {
+                // (nothing else can happen: the oldest live held message is released)
+                for (InFlight m : heldBy.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) { release = m; break; }
+                if (release != null) { heldBy.remove(release); counts.merge("hold released quiescence", 1, Integer::sum); noteHeldRelease(release, "quiescence"); }
+            }
             if (release != null && early(release, simulation.isWorkComplete() ? "drain" : "at quiescence"))
                 return redecide(simulation, choices);
             if (release != null)
@@ -1226,6 +1273,18 @@ public class RoundEngine extends ScheduleDirector
         {
             counts.merge("levels cut " + genes.cut, 1, Integer::sum);
             java.util.function.Predicate<Id> head = anchorHeads(round, skip);
+            if (Relations.on(schedule))
+            {
+                String rl = Roles.labelOf(round);
+                SFlow sf = flowOf(round.flow);
+                List<Id> recipients = new ArrayList<>();
+                for (InFlight m : requests) recipients.add(m.dst());
+                relationHeadsNow = rl == null || opOf(rl) < 0 ? null : relations().headsFor(round, sf == null ? null : sf.genes.label(), opOf(rl), recipients);
+                if (rl != null && opOf(rl) >= 0 && round.roundKind == Levels.RoundKind.ACCEPT && round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && relationTracedE.add(opOf(rl)))
+                    relationTraceEarly(opOf(rl));
+                if (rl != null && opOf(rl) >= 0 && round.roundKind == Levels.RoundKind.COMMIT && round.flow.kind == Flow.Kind.COORD && round.ballot == 0 && relationTraced.add(opOf(rl)))
+                    relationTrace(opOf(rl));
+            }
             String yRole = null;
             if (head == null)
             {
@@ -1233,6 +1292,7 @@ public class RoundEngine extends ScheduleDirector
                 if (y != null) { yRole = (String) y[0]; head = (java.util.function.Predicate<Id>) y[1]; }
             }
             cut = cutOf(round, requests, genes, head);
+            relationHeadsNow = null;
             if (yRole != null)
             {
                 boolean inCut = false;
@@ -1262,6 +1322,12 @@ public class RoundEngine extends ScheduleDirector
         }
         for (InFlight message : requests)
         {
+            if ((schedule.holdChance > 0 || Relations.on(schedule)) && holdAtEvent(round, message, cut))
+            {
+                pendingSet.put(message, event.index);
+                awaited.add(message);
+                continue;
+            }
             if (cut.contains(message.dst())) { inCut.add(message); continue; }
             Schedule.Fate fate = fateOf(round, genes, message.dst());
             if (!message.dst().equals(round.flow.node)) { lateFates.add(fate); round.notes.add("late " + message.dst() + ' ' + fate); }
@@ -1613,6 +1679,7 @@ public class RoundEngine extends ScheduleDirector
                 for (InFlight m : candidates)
                 {
                     if (have >= target) break;
+                    if (holding(m)) continue;
                     picked.add(m);
                     ++have;
                     pendingSet.remove(m);
@@ -1657,6 +1724,7 @@ public class RoundEngine extends ScheduleDirector
             return true;
         for (InFlight m : messages)
         {
+            if (holding(m)) continue;
             pendingSet.remove(m);
             if (fate == 1) { with.add(new Action(m, Choice.Verb.DROP, "levels superseded drop")); continue; }
             boolean isBefore = unit(mixKey(genes.modeSeed ^ mixKey(keyP.hashCode()) ^ m.dst().id ^ 0xBEF0L)) < schedule.placeBeforeChance;
@@ -1699,6 +1767,7 @@ public class RoundEngine extends ScheduleDirector
                 for (InFlight m : candidates)
                 {
                     if (have >= target) break;
+                    if (holding(m)) continue;
                     picked.add(m);
                     ++have;
                     pendingSet.remove(m);
@@ -1768,7 +1837,7 @@ public class RoundEngine extends ScheduleDirector
                 if (have >= target) { counts.merge(what + " no-op", 1, Integer::sum); continue; }
                 List<InFlight> candidates = new ArrayList<>();
                 for (InFlight m : e.getValue())
-                    if (!picked.contains(m) && members.contains(m.dst()) && (!electors || shard.isInFastPath(m.dst()))) candidates.add(m);
+                    if (!picked.contains(m) && members.contains(m.dst()) && (!electors || shard.isInFastPath(m.dst())) && !holding(m)) candidates.add(m);
                 candidates.sort((a, b) -> Long.compare(mixKey(genes.modeSeed ^ a.dst().id), mixKey(genes.modeSeed ^ b.dst().id)));
                 for (InFlight m : candidates)
                 {
@@ -2006,6 +2075,12 @@ public class RoundEngine extends ScheduleDirector
          * (text {@code T?<unit>o}); if there is none, the anchor is void and the recovery's own draw applies
          */
         boolean other;
+        /**
+         * (R59, the relation gene's compilation 3) the point on the transaction's rounds of the kind by any flow, as the
+         * oracle sees its decision: a COMMIT point also counts Apply deliveries, and it can no longer be reached only once
+         * the transaction is complete (text: kind suffix {@code *})
+         */
+        boolean anyFlow;
 
         Anchor(int op, @Nullable Levels.RoundKind kind, char side, Levels.Level level, boolean all, int shard)
         {
@@ -2024,6 +2099,7 @@ public class RoundEngine extends ScheduleDirector
             Anchor a = new Anchor(op, kind, side, level, all, shard, opUnit, unrelated);
             a.recovered = recovered && (kind == Levels.RoundKind.ACCEPT || kind == Levels.RoundKind.COMMIT);
             a.other = other;
+            a.anyFlow = anyFlow;
             return a;
         }
 
@@ -2092,7 +2168,7 @@ public class RoundEngine extends ScheduleDirector
 
         String spec()
         {
-            return (isDrawnByKeys() ? "T?" + opUnit + (other ? "o" : unrelated ? "u" : "") : "T" + op) + '/' + (kind == null ? "END" : KINDS[kind.ordinal()] + (recovered ? "+" : "")) + ':' + side + ':' + level + ':' + (shard >= 0 ? "s" + shard : all ? "all" : "any");
+            return (isDrawnByKeys() ? "T?" + opUnit + (other ? "o" : unrelated ? "u" : "") : "T" + op) + '/' + (kind == null ? "END" : KINDS[kind.ordinal()] + (recovered ? "+" : "") + (anyFlow ? "*" : "")) + ':' + side + ':' + level + ':' + (shard >= 0 ? "s" + shard : all ? "all" : "any");
         }
 
         static Anchor parse(String spec)
@@ -2100,8 +2176,10 @@ public class RoundEngine extends ScheduleDirector
             int slash = spec.indexOf('/');
             String[] f = spec.substring(slash + 1).split(":");
             Levels.RoundKind kind = null;
-            boolean recovered = f[0].endsWith("+");
-            String k = recovered ? f[0].substring(0, f[0].length() - 1) : f[0];
+            boolean anyFlow = f[0].endsWith("*");
+            String k0 = anyFlow ? f[0].substring(0, f[0].length() - 1) : f[0];
+            boolean recovered = k0.endsWith("+");
+            String k = recovered ? k0.substring(0, k0.length() - 1) : k0;
             for (int i = 0 ; i < KINDS.length ; ++i) if (KINDS[i].equals(k)) kind = Levels.RoundKind.values()[i];
             int shard = f[3].startsWith("s") ? Integer.parseInt(f[3].substring(1)) : -1;
             String op = spec.substring(1, slash);
@@ -2113,7 +2191,9 @@ public class RoundEngine extends ScheduleDirector
                 a.other = other;
                 return a;
             }
-            return new Anchor(Integer.parseInt(op), kind, f[1].charAt(0), Levels.REACH.parse(f[2]), f[3].equals("all"), shard).recovered(recovered);
+            Anchor a = new Anchor(Integer.parseInt(op), kind, f[1].charAt(0), Levels.REACH.parse(f[2]), f[3].equals("all"), shard).recovered(recovered);
+            a.anyFlow = anyFlow;
+            return a;
         }
     }
 
@@ -2183,6 +2263,285 @@ public class RoundEngine extends ScheduleDirector
         point(Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.QUORUM));
 
     final Map<SFlow, Anchor> anchorOf = new IdentityHashMap<>();
+    /** the relation genes (null until first needed, and always while off: {@link Relations#on}) */
+    private @Nullable Relations relations;
+    /** the run's holds (null until first needed; see {@link Relations#holds}) and the messages held, in the order held */
+    private @Nullable List<Relations.Hold> holds;
+    private final Map<InFlight, Relations.Hold> heldBy = new LinkedHashMap<>();
+
+    private List<Relations.Hold> holds()
+    {
+        if (holds == null)
+        {
+            holds = Relations.holds(schedule, counts);
+            if (Relations.on(schedule)) holds.addAll(relations().holds);
+        }
+        return holds;
+    }
+
+    private @Nullable SFlow flowLabelled(String label)
+    {
+        for (SFlow f : flows) if (f.genes.label().equals(label)) return f;
+        return null;
+    }
+
+    /** @return the hold's state for the recipient: 1 met (its release flow's round of its kind, e.g. R's BeginRecovery/BeginInvalidation, reached it), 0 live, -1 ended unmet */
+    private int holdState(Relations.Hold h, Id to)
+    {
+        if (h.releaseAnchor != null)
+            return reached(h.releaseAnchor, "hold") != null ? 1 : never(h.releaseAnchor, null) ? -1 : 0;
+        SFlow r = flowLabelled(h.releaseFlow);
+        if (r == null) return -1;
+        boolean opened = false;
+        for (Round round : parts.roundsOf("T" + h.releaseOp, h.releaseKind))
+        {
+            if (flowOf(round.flow) != r) continue;
+            opened = true;
+            if (Roles.witness(round, to)) return 1;
+        }
+        if (r.crashed || context.isComplete(h.releaseOp)) return -1;
+        if (!opened) return 0;
+        for (InFlight m : inFlightNow)
+        {
+            if (m.isReply() || !m.dst().equals(to)) continue;
+            Round p = parts.round(m);
+            if (p != null && p.roundKind == h.releaseKind && flowOf(p.flow) == r) return 0;
+        }
+        return -1;
+    }
+
+    /** @return true if the request is held by a live hold (and marks it), at its round's event (see {@link #open}) */
+    private boolean holdAtEvent(Round round, InFlight message, Set<Id> cut)
+    {
+        if (holds().isEmpty() || message.dst().equals(round.flow.node)) return false;
+        SFlow sf = flowOf(round.flow);
+        if (sf == null) return false;
+        String label = sf.genes.label();
+        for (Relations.Hold h : holds)
+        {
+            if (!h.holder.equals(label) || h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
+            if (h.onlyReachedBy != null && !roles.voted(h.onlyReachedBy, message.dst())) continue;
+            if (h.onlyNode != null && !h.onlyNode.equals(message.dst())) continue;
+            if (holdState(h, message.dst()) != 0) continue;
+            heldBy.put(message, h);
+            counts.merge("hold held " + Anchor.KINDS[h.kind.ordinal()] + (cut.contains(message.dst()) ? " (cut)" : " (rest)"), 1, Integer::sum);
+            return true;
+        }
+        return false;
+    }
+
+    /** @return a held message whose hold is met, to deliver now; the live ones are added to {@link #reserved} (no rule releases them) */
+    private @Nullable InFlight holdsAtDecision()
+    {
+        InFlight met = null;
+        for (java.util.Iterator<Map.Entry<InFlight, Relations.Hold>> it = heldBy.entrySet().iterator() ; it.hasNext() ; )
+        {
+            Map.Entry<InFlight, Relations.Hold> e = it.next();
+            InFlight m = e.getKey();
+            if (!pendingSet.containsKey(m) || !inFlightSet.contains(m)) { it.remove(); continue; }
+            int state = holdState(e.getValue(), m.dst());
+            if (state == 1 && met == null) { it.remove(); met = m; continue; }
+            if (state == -1) { it.remove(); counts.merge("hold released unmet", 1, Integer::sum); noteHeldRelease(m, "unmet"); continue; }
+            if (state == 0)
+            {
+                if (reserved == null) reserved = Collections.newSetFromMap(new IdentityHashMap<>());
+                reserved.add(m);
+            }
+        }
+        return met;
+    }
+
+    /** @return true if the message is held by a live hold (composition, catch-up, older-first and superseded leave it) */
+    private boolean holding(InFlight m)
+    {
+        return !heldBy.isEmpty() && heldBy.containsKey(m);
+    }
+
+    /** the relation heads of the round whose cut is being drawn (see {@link #open}) */
+    private @Nullable Map<Integer, List<java.util.function.Predicate<Id>>> relationHeadsNow;
+
+    private Relations relations()
+    {
+        if (relations == null)
+        {
+            relations = new Relations(schedule, context, counts);
+            relations.rolesSupplier = () -> roles;
+            relations.compute();
+        }
+        return relations;
+    }
+
+    /** (measurement, while the relation gene is on) per planned recovery's label, how it started: reached, fallback early, suspect level, fallback quiescence (absent: not started, or by another path) */
+    public final Map<String, String> relationStarts = new HashMap<>();
+
+    /**
+     * (measurement, R58) at L's first decision round, for each LATE gene on L: how L's PreAccept repliers knew X before
+     * L's PreAccept reached them (counted {@code relation trace ...}): not at all, as X's node, by X's PreAccept, or by
+     * another of X's rounds (by kind and flow kind); and whether L's coordinator is X's
+     */
+    private final Set<Integer> relationTraced = new HashSet<>(), relationTracedE = new HashSet<>();
+
+    /** (measurement, R58) at E's first Accept, for each EARLY_ABOVE_DEP gene on E: how many of E's PreAccept repliers X's PreAccept had reached first */
+    private void relationTraceEarly(int e)
+    {
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.partner != e || r.anchor == null || r.value != Relations.Value.EARLY_ABOVE_DEP) continue;
+            int first = 0, repliers = 0;
+            for (Round pa : parts.roundsOf("T" + e, Levels.RoundKind.PRE_ACCEPT))
+            {
+                if (pa.flow.kind != Flow.Kind.COORD || pa.ballot != 0) continue;
+                for (Id v : pa.replied.keySet())
+                {
+                    ++repliers;
+                    if (roles.firstReached("T" + r.x, Levels.RoundKind.PRE_ACCEPT, v) < Roles.witnessedAt(pa, v)) ++first;
+                }
+            }
+            counts.merge("relation trace EARLY_ABOVE_DEP E's repliers X reached first " + (first == 0 ? "none" : first == repliers ? "all" : "some"), 1, Integer::sum);
+        }
+    }
+
+    /** (measurement, R60) per held request released, by its flow's label, round kind and recipient: how it was released */
+    private final Map<String, String> heldReleases = new HashMap<>();
+
+    private void noteHeldRelease(InFlight m, String why)
+    {
+        if (relations == null) return;
+        Round p = parts.round(m);
+        SFlow sf = p == null ? null : flowOf(p.flow);
+        if (sf != null) heldReleases.putIfAbsent(sf.genes.label() + ' ' + p.roundKind + ' ' + m.dst(), why);
+    }
+
+    private void relationTrace(int l)
+    {
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.partner != l || r.anchor == null || !r.value.late() || r.value.needsThird()) continue;
+            String xl = "T" + r.x, what = "relation trace " + r.value + ' ';
+            Id xNode = context.coordinator(r.x), lNode = context.coordinator(l);
+            counts.merge(what + "L's coordinator " + (lNode.equals(xNode) ? "is X's" : "is not X's"), 1, Integer::sum);
+            Set<String> how = new java.util.TreeSet<>();
+            // (R60: also L's Accept repliers, whose replies add deps too, and for X's held PreAccept how it was released)
+            List<Round> lrounds = new ArrayList<>(parts.roundsOf("T" + l, Levels.RoundKind.PRE_ACCEPT));
+            lrounds.addAll(parts.roundsOf("T" + l, Levels.RoundKind.ACCEPT));
+            for (Round pa : lrounds)
+            {
+                if (pa.flow.kind != Flow.Kind.COORD || pa.ballot != 0) continue;
+                String in = pa.roundKind == Levels.RoundKind.ACCEPT ? "AC: " : "";
+                for (Id v : pa.replied.keySet())
+                {
+                    long at = Roles.witnessedAt(pa, v);
+                    if (v.equals(xNode))
+                    {
+                        // (R61: and whether L's request to X's node was held, and how released)
+                        SFlow lf = flowOf(pa.flow);
+                        String held = lf == null ? null : heldReleases.get(lf.genes.label() + ' ' + pa.roundKind + ' ' + v);
+                        how.add(in + "X's node" + (held == null ? " (not held)" : " (held, released " + held + ")"));
+                        continue;
+                    }
+                    for (Levels.RoundKind k : KIND_ORDER)
+                        for (Round xr : parts.roundsOf(xl, k))
+                            if (Roles.witnessedAt(xr, v) < at)
+                            {
+                                SFlow xf = flowOf(xr.flow);
+                                String held = xf == null ? null : heldReleases.get(xf.genes.label() + ' ' + xr.roundKind + ' ' + v);
+                                how.add(in + xr.flow.kind + " " + xr.kind + (held == null ? "" : " (held, released " + held + ")"));
+                            }
+                    for (Round xr : parts.roundsOf(xl, Levels.RoundKind.RECOVER))
+                        if (Roles.witnessedAt(xr, v) < at) how.add(in + xr.flow.kind + " " + xr.kind);
+                }
+            }
+            if (how.isEmpty()) how.add("none (L's voters lacked X when reached)");
+            for (String h : how) counts.merge(what + "voter knew X by " + h, 1, Integer::sum);
+        }
+    }
+
+    private final Set<String> crashExempted = new HashSet<>();
+
+    /**
+     * (R59, option relPartnerNoCrash) @return true if the flow is a coordinator whose transaction a relation gene needs
+     *         decided (LATE_BLIND_DECIDED's and BRIDGE's L, EARLY_COMMITTED_BLIND's E), so its crash is not enacted
+     */
+    private boolean crashExempt(SFlow flow)
+    {
+        if (!schedule.relPartnerNoCrash || relations == null || flow.genes.type != Schedule.FlowType.COORD) return false;
+        for (Relations.Request r : relations.requests)
+        {
+            if (r.anchor == null || r.partner != flow.genes.op) continue;
+            if (r.value != Relations.Value.LATE_BLIND_DECIDED && r.value != Relations.Value.BRIDGE && r.value != Relations.Value.EARLY_COMMITTED_BLIND) continue;
+            if (crashExempted.add(flow.genes.label())) counts.merge("relation crash exempt " + r.value, 1, Integer::sum);
+            return true;
+        }
+        return false;
+    }
+
+    /** the recoveries whose relation partner's TxnId order has been checked */
+    private final Set<String> relationOrderChecked = new HashSet<>();
+
+    /**
+     * (R57, D.3) @return R's relation anchor, updated: once X and the partner are issued, re-resolved to a partner in
+     *         the requested TxnId order if inverted; and, when the partner's coordinator can no longer reach the point
+     *         (crashed or complete), the same point on its recovery rounds if a live planned recovery of it remains
+     */
+    private Anchor relationAnchorUpdate(SFlow flow, Anchor anchor)
+    {
+        String label = flow.genes.label();
+        Relations.Request r = relations.anchoring(label);
+        if (r == null) return anchor;
+        if (!relationOrderChecked.contains(label) && context.txnId(r.x) != null && context.txnId(r.partner) != null)
+        {
+            relationOrderChecked.add(label);
+            boolean later = context.txnId(r.partner).compareTo(context.txnId(r.x)) > 0;
+            if (later == r.value.late()) counts.merge("relation partner order as requested", 1, Integer::sum);
+            else
+            {
+                Relations.Request again = relations.reresolve(r, flow.genes);
+                counts.merge("relation partner order inverted " + (again != null ? "re-resolved" : "kept"), 1, Integer::sum);
+                if (again != null)
+                {
+                    relationOrderChecked.add(label);
+                    Anchor moved = relations.anchors.get(label);
+                    if (moved != null) return moved;
+                }
+            }
+        }
+        if (!anchor.recovered && !anchor.anyFlow && (anchor.kind == Levels.RoundKind.ACCEPT || anchor.kind == Levels.RoundKind.COMMIT) && reached(anchor, "x") == null && never(anchor, null))
+        {
+            for (SFlow f : flows)
+            {
+                if (f.genes.type != Schedule.FlowType.REC || f.genes.op != anchor.op || f.crashed) continue;
+                Anchor follow = new Anchor(anchor.op, anchor.kind, anchor.side, anchor.level, anchor.all).recovered(true);
+                relations.anchors.put(label, follow);
+                counts.merge("relation anchor R follows the partner's recovery", 1, Integer::sum);
+                return follow;
+            }
+        }
+        return anchor;
+    }
+
+    /** (R57, D.3) @return R's start node under a relation gene: keyed among the reachable replicas X's PreAccept has reached, or null (as drawn) */
+    @Override
+    @Nullable Id relationStart(SFlow flow)
+    {
+        if (relations == null || schedule.relVersion < 2 || flow.genes.type != Schedule.FlowType.REC) return null;
+        Relations.Request r = relations.anchoring(flow.genes.label());
+        if (r == null) return null;
+        String xl = "T" + r.x;
+        java.util.TreeSet<Id> known = new java.util.TreeSet<>();
+        for (Shard shard : context.shards(r.x))
+            for (Id id : shard.nodes)
+                if (!isolated.containsKey(id) && roles.voted(xl, id)) known.add(id);
+        counts.merge("relation start " + (known.isEmpty() ? "none where X is known (as drawn)" : "where X is known"), 1, Integer::sum);
+        if (known.isEmpty()) return null;
+        List<Id> list = new ArrayList<>(known);
+        return list.get(Math.min(list.size() - 1, (int) (unit(mixKey(schedule.levelsSeed ^ mixKey(("relation start:" + flow.genes.label()).hashCode()))) * list.size())));
+    }
+
+    /** @return the run's relation genes as drawn (R-coverage.md C.6; empty while off) */
+    public List<Relations.Request> relationRequests()
+    {
+        return Relations.on(schedule) ? Collections.unmodifiableList(relations().requests) : List.of();
+    }
     /** the ops whose client submission has been delivered (under anchors) */
     final Set<Integer> submitted = new HashSet<>();
     /** whether the engine's last decision was a release of a pending message (to count anchors reached through one) */
@@ -2281,6 +2640,16 @@ public class RoundEngine extends ScheduleDirector
     /** @return the flow's anchor on a concrete transaction (keyed draws resolved by keys; a void other-transaction anchor replaced by its own draw) */
     private Anchor resolvedAnchor(SFlow flow, @Nullable Map<String, Integer> counts)
     {
+        if (Relations.on(schedule) && !schedule.anchorGenes.containsKey(flow.genes.label()))
+        {
+            // (an anchor the relation gene set: on the partner's coordinator rounds, or for a coordinator on an earlier op's)
+            Anchor set = relations().anchors.get(flow.genes.label());
+            if (set != null)
+            {
+                if (counts != null) counts.merge("relation anchor set " + flow.genes.type, 1, Integer::sum);
+                return set;
+            }
+        }
         Anchor drawn = anchor(schedule, flow.genes);
         if (drawn.other)
         {
@@ -2340,6 +2709,8 @@ public class RoundEngine extends ScheduleDirector
             rounds = roundsOf(label, kind, anchor.recovered);
             fallback = true;
         }
+        if (anchor.anyFlow && kind == Levels.RoundKind.COMMIT)
+            rounds.addAll(roundsOf(label, Levels.RoundKind.APPLY));
         if (!levelMet(x, kind, rounds, anchor.side, anchor.level, anchor.all, anchor.shard))
             return null;
         return what + (fallback ? " reached (kind fallback)" : " reached");
@@ -2408,6 +2779,11 @@ public class RoundEngine extends ScheduleDirector
         {
             if (suspectLevelReached(op)) return "levels suspect start at level";
             return never(new Anchor(op, Levels.RoundKind.PRE_ACCEPT, 'd', Levels.Level.SUSPECT_FAST, true), null) ? "levels anchor fallback early recovery" : null;
+        }
+        if (relations != null && schedule.relVersion >= 2 && relations.anchors.get(flow.genes.label()) == anchor)
+        {
+            Anchor again = relationAnchorUpdate(flow, anchor);
+            if (again != anchor) { anchorOf.put(flow, again); return null; }
         }
         String hit = reached(anchor, "levels anchor recovery");
         if (hit == null && never(anchor, null)) return "levels anchor fallback early recovery";
@@ -2492,7 +2868,7 @@ public class RoundEngine extends ScheduleDirector
                 if (flow.genes.type == Schedule.FlowType.REC && flow.genes.op == x && !flow.crashed) live = true;
             ended = context.isComplete(x) || !live;
         }
-        else ended = (coordinator != null && coordinator.crashed) || context.isComplete(x);
+        else ended = anchor.anyFlow ? context.isComplete(x) : (coordinator != null && coordinator.crashed) || context.isComplete(x);
         if (!ended)
             return false;
         String label = "T" + x;
@@ -2932,7 +3308,7 @@ public class RoundEngine extends ScheduleDirector
     private void crashBefore(Round round)
     {
         SFlow flow = flowOf(round.flow);
-        if (flow == null || flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done)
+        if (flow == null || flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done || crashExempt(flow))
             return;
         int slot = slotOf(flow, round);
         if (slot < flow.genes.crashAfter)
@@ -3042,7 +3418,7 @@ public class RoundEngine extends ScheduleDirector
         for (Map.Entry<SFlow, Round> e : lastRoundOf.entrySet())
         {
             SFlow flow = e.getKey();
-            if (flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done) continue;
+            if (flow.crashed || flow.genes.crashAfter < 0 || flow.crash == null || flow.crash.done || crashExempt(flow)) continue;
             if (busy == null)
             {
                 busy = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -3305,6 +3681,24 @@ public class RoundEngine extends ScheduleDirector
         return wait ? Schedule.Fate.DELIVER : fate;
     }
 
+    /** (measurement; FaultFunnels' round search) the keys of the rounds opened so far, with their kinds, sorted; computes no key the engine has not */
+    public java.util.SortedMap<String, Levels.RoundKind> openedRoundKeys()
+    {
+        java.util.TreeMap<String, Levels.RoundKind> out = new java.util.TreeMap<>();
+        for (Round round : events.keySet())
+        {
+            String key = keys.get(round);
+            if (key != null) out.put(key, round.roundKind);
+        }
+        return out;
+    }
+
+    /** (measurement) the key of a round, if the engine has computed it, else null */
+    public @Nullable String computedKeyOf(Round round)
+    {
+        return keys.get(round);
+    }
+
     /**
      * @return the run's schedule with every keyed draw it used made explicit (step 8): the genes of each round opened
      *         (with its shards' own, if per shard), each flow's and fault's anchor, each recovery's suspect feature on or
@@ -3480,6 +3874,12 @@ public class RoundEngine extends ScheduleDirector
                 counts.merge("levels cut one other", 1, Integer::sum);
             }
             List<java.util.function.Predicate<Id>> heads = new ArrayList<>();
+            if (relationHeadsNow != null)
+            {
+                // (the relation gene's knowledge-relative heads, first, in the shard holding its key: Relations)
+                List<java.util.function.Predicate<Id>> rel = relationHeadsNow.containsKey(si) ? relationHeadsNow.get(si) : relationHeadsNow.get(-1);
+                if (rel != null) for (java.util.function.Predicate<Id> h : rel) heads.add(electors ? id -> h.test(id) && shard.isInFastPath(id) : h);
+            }
             if (head != null) heads.add(electors ? id -> head.test(id) && shard.isInFastPath(id) : head);
             java.util.function.Predicate<Id> role = cutHead(round, shard, si, members, self, op);
             if (role != null && schedule.neitherQuorum && round.ballot > 0 && lastCutHead.equals("NEITHER_COORD") && cutLevel != Levels.Level.NONE)
@@ -3751,6 +4151,9 @@ public class RoundEngine extends ScheduleDirector
         for (int i = weights.length - 1 ; i >= 0 ; --i) if (weights[i] > 0) return i;
         return 0;
     }
+
+    static double unitOf(long hash) { return unit(hash); }
+    static int pickOf(float[] weights, double u) { return pick(weights, u); }
 
     private static double unit(long hash)
     {

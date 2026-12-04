@@ -222,6 +222,14 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
     private long lastCall = -1;
 
     final List<SFlow> flows = new ArrayList<>();
+
+    /** (measurement) per planned flow's label, the parts flows it began (empty if it began none) */
+    public Map<String, List<Flow>> plannedPartsFlows()
+    {
+        Map<String, List<Flow>> out = new HashMap<>();
+        for (SFlow flow : flows) out.put(flow.genes.label(), new ArrayList<>(flow.partsFlows));
+        return out;
+    }
     final SFlow[] coordinators;
     final List<List<SFlow>> recoveries = new ArrayList<>();
     /** per transaction, its Waiting fetches (at most one, unless the schedule is extracted or hand-written), in order */
@@ -557,6 +565,12 @@ public abstract class ScheduleDirector implements DirectedSimulation.Director
     /*
      * Classification
      */
+
+    /** @return a start node the relation gene requires for a recovery (RoundEngine, R57), or null */
+    @Nullable Id relationStart(SFlow flow)
+    {
+        return null;
+    }
 
     @Nullable SFlow flowOf(Flow flow)
     {

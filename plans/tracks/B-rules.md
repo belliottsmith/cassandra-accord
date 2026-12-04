@@ -4,6 +4,53 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-05: not-accept-precommitted re-run with Track A's hold (R56) and SPLIT (R54)** (Results, "(c)
+  with Track A's hold and SPLIT"; `bench/BC-naphold`; ~1 CPU-hour, one core). **The funnel stops at step 5 as
+  before: 0 of 1.0M runs**. Step 4 (a PreCommitted store with a NotAccept in flight) is unchanged at 1.0-1.4e-4 in
+  every arm (M, MH, MHS, MHSA, MHX, MHXA), and every activation is at a store promised beyond. **Missing:** the hold
+  releases on R's BeginRecovery reaching r, which makes the NotAccept stale and rejected; X needs it released after
+  its own fetch, with R's ballot rounds lost to X (a release AFTER_FETCH coupled to SPLIT's lost ballot fate for the
+  same recipient), and a NotAccept holder that is an earlier invalidation. No genome detects. The funnel probe's
+  local-activation crash (an artefact counted as an attributed failure) is fixed (`FaultFunnels`, measurement only).
+
+- **Checkpoint 2026-12-04 (later): the coordinator's coverage task (does the list store satisfy
+  `dataStoreDetectsFutureReads`?) done, report only** (Results, "dataStoreDetectsFutureReads and the list store").
+  **Yes:** per key it stores the latest write's timestamp (with its unique HLC, merged by maximum), every read
+  returns it, and `ListData.validateReply` rejects any value at or above the read's unique HLC (asserting the rest),
+  which is what `ReadData` relies on when it skips listeners or bypasses the safe store. The flag is already on in
+  half of all directed control runs (`burn()` draws it unless overridden), with MAY_BYPASS_SAFESTORE writes in ~1/6;
+  only ReplicaExecution.ALL with detection is never run. **Request 19**: a `replica-execution-detects` pair
+  (test-side config, an optional fastWriteExecution override in `ProtocolConfig`), its false-positive check (~1.3
+  CPU-h) and value run (~1.3 CPU-h). No code changed. **Implemented (coordinator's follow-up) at `197f977e`**:
+  the pair (the -fixed one in @control, the fault one ungrouped) and `ProtocolConfig.fastReadExecution` /
+  `fastWriteExecution` overrides applied after `burn()`'s draws; adding the configs changes no Fingerprint line
+  (all four identical: Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`,
+  features `db2959332feafd9c`, as Fingerprint's corpora name their configs explicitly); the nine gate tests pass;
+  `BurnTest -s 1` 956/0/41/2/1; smoke clean (`bench/BC-red-smoke`). Request 19 re-pinned there, with
+  `-blind-writes 0/0.2/0.5` and a no-blind-writes copy of the check. Branch fast-forwarded to `directed-burntest`
+  `b1cd8612` first (for `-blind-writes`). No glossary entry needed (no director option; the glossary has no config
+  list); PLAN.md section 5's CONTROL list should gain `replica-execution-detects-fixed` (the coordinator's file).
+  Held-out names: a filtered print of FaultBench's group lines showed UNSEEN names on a continuation line, the same
+  names PLAN.md section 5 lists; no descriptions or sites.
+
+- **Checkpoint 2026-12-04: the coordinator's task (the not-accept-precommitted search over the recovery-round seeds
+  on the near-miss genome `0x5EED1BC9`) done** (Results, "(c), round search"; `bench/BC-napsearch`; ~1.1 CPU-hours,
+  one core). New `FaultFunnels -search-schedule` (Decisions 19; measurement only; Fingerprints identical: Scenario
+  `3b97ed3b913d544d`, schedule `083921c2eb400c45`, known-schedule `89c18d243ec7d15d`, features `d40cca4b04d9eb60`;
+  KnownDetections, DirectedHarness, DirectedBurn x2 pass). **Verdict: not reached; 0 of 1.06M variants reach step 5.**
+  The promise half is reachable by round genes alone: a shard-A replica that learns T only from the recovery's Apply
+  (the only promise-free source: BeginRecovery, Accept and Commit/Stable raise the promise to their ballot) and X = 7
+  PreCommitted with promise ZERO by fetching from it, in ~110k variants. But no variant both sends a NotAccept and
+  reaches the recovery's Apply: on this genome the only NotAccept is the original coordinator's ballot-0 proposal,
+  sent late only in the liveness tail (which runs only while the outcome is unknown, i.e. before any Apply) or early
+  (G6 timeout) before the recovery, which then invalidates. Settling needs a genome whose stale NotAccept comes from
+  an invalidation at b1 < b2 (Scenario's route). **For Track A:** the route needs per recipient **two fates in the
+  deciding recovery: one shared by its ballot rounds (BR, Accept, Commit/Stable), one for its Apply** (S = lost,
+  delivered; X = lost, lost; quorum = delivered, any), plus a per-recipient hold of the earlier NotAccept across the
+  recovery's rounds; SHARED cannot express S, FINAL expresses it only at ~p_lost^3 per replica (table in Results).
+  Requests 17/18 are queued (queue 60). **Next:** read Requests 17/18; optionally a round search seeded at a genome
+  with an invalidation-ballot NotAccept, if Track A's modes produce one.
+
 - **Checkpoint 2026-12-03 (16:00): the coordinator's 14:10 task (achievability funnels for the four TUNED faults
   the schedule director never detects) done** (Results, "Achievability funnels"; `bench/BC-funnels`; ~1.3 CPU-h,
   one core). New tools `FaultTrace` and `FaultFunnels` (measurement only). **Verdicts:**
@@ -352,6 +399,18 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    my filter (`grep -v 'h2_'`, case-sensitive in that command) let through the condition line of an `H2_02`
    switch (a ballot comparison on non-NotAccept Accepts). Nothing in this task uses it; HELDOUT2 results of later
    oracle work that touches Accept ballots should be read with that in mind.
+19. **Round search (2026-12-04).** `FaultFunnels -search-schedule F [-search-keys R] [-search-targets T]
+   [-search-salts S] [-search-steps N] [-search-seed s] [-search-restart K] [-search-out D] [-search-list true]`:
+   hill-climbing with neutral drift over the genes of one schedule's rounds on one genome (each step 1-2 changes:
+   a field stepped as `LEVELS_ROUND` does, `Mutations.mutateRound`, or 1 in 3 a fresh draw from the schedule's
+   distribution, `Mutations.redrawRound`; or a salt redrawn), scored by the probe (`Probe.score`, sub-goals per
+   fault) after per-recipient targets. Restarts from the base after K steps without a gain. Measurement only: the
+   `levelsRound` operator was split into `mutateRound` with identical draws, and `RoundEngine.openedRoundKeys` /
+   `computedKeyOf` only read keys the engine computed; Fingerprints identical. ~370 replays per CPU-second on this
+   genome. Not fault-specific steering of any generator: it is a construction tool for one reproducer question.
+   **Sighting (2026-12-04):** a filtered print of `Commands.commit` showed an empty block (`{ }`) where an
+   `activatedIf` line had been removed, in the StableFastPath-after-promise branch; no condition or effect visible.
+   Nothing here uses it.
 
 ## The rules
 
@@ -565,6 +624,153 @@ Y's fetch reaching only such replicas. To settle reachability by construction, e
 per-recipient fate override (a tool change for Track A), or one searches over the levels seeds of the recovery's
 rounds on this genome. Under the fault `-schedule-fetch-gate` plays no part.
 
+**(c), round search (the coordinator's task, 2026-12-04; `bench/BC-napsearch`, README there; one core, ~1.1
+CPU-hours).** Tool: `FaultFunnels -search-schedule F` (Decisions 19): a local search over the genes of the rounds
+whose keys match `-search-keys`, from the schedule's materialised form, on genome `-seed`; optional per-recipient
+targets and salt redraws. Probe sub-goals added to the not-accept-precommitted funnel (measurement only): **P** an
+Apply sent; **A** a replica knows the decision with promise ZERO; **B** a store PreCommitted with promise <= the
+NotAccept ballot (with or without a NotAccept in flight). *Reading the implementation first* (filtered): BeginRecovery,
+Accept and Commit/Stable all raise a replica's promise to their ballot (`Command.stable`: `Ballot.max(ballot,
+promised)`; `commit`: promised = ballot), and a fetch merges its sources' promises, so **the only fetch source that
+passes on no promise is a replica that learnt the decision from an Apply alone** (confirmed: in the variants below,
+replicas reaching A are PreApplied via Apply only). On this genome the stale NotAccept has ballot 0 (the original
+coordinator 6's), so X must end with promise ZERO: no recovery round at 102 may reach X, and X's fetch sources must
+all be Apply-only replicas of the other shard (a same-shard source gives deps too: Committed/Applied, not PreCommitted).
+
+| batch | start | keys searched | targets | variants | P | A | B | NotAccept sent (depth >= 2) | P and depth >= 2 | depth 5 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| t1-t6 | base, best-2210 (+G6, +pl) | T0's REC, then all T0 | none / X=6,S=2 | 64.5k | 50k | 43k | 0 | 13k | **0** | 0 |
+| r1, r5 | base-g6-pl, base | all T0 rounds, salts | none | 200k | 6.7k | 2.5k | 0 | 191k | **0** | 0 |
+| r2-r4 | base-g6-pl | all T0 rounds, salts | X=6/S=2, X=7/S=2, X=7/S=1 | 300k | 230k | 191k | 10.6k | 61k | **0** | 0 |
+| s1-s3 | to1 (6's PreAccept times out in round events: NotAccept(0) at call 14) | all T0 rounds, salts | X=7/S=2, X=7/S=1, none | 300k | 213k | 206k | 99k | 78k | **0** | 0 |
+| q1-q2 | to1, 6's PreAccept round frozen | REC, WAITING, COORD/AC (the NotAccept round) | none, X=7/S=2 | 200k | 0 | 0 | 0 | 200k | **0** | 0 |
+
+(targets: the recovery's BeginRecovery, Accept and Commit delivered to 3 and 5 and not to S or X, its Apply delivered
+to S and not to X; salts `plog:T0`, `unplanned:T0.HOME`, `unplanned:T0.WAITING`; G6 = `timeoutDelays`, pl =
+`progressLog`; counts rounded.) **Verdict: not reached on this genome; the fetch half is reachable, the stale
+NotAccept half excludes it.** (1) *The promise half is in the director's vocabulary:* with the targets met (round
+genes only), an Apply-only source exists (A) and X = 7 becomes PreCommitted with promise ZERO by fetching from it
+(B) in ~110k variants. (2) *But in ~1.06M variants a NotAccept was never sent in a run whose recovery reached Apply*
+(P), so step 5 is never reached. Traced why (`b2210.trace`, `to/to*.trace`, `q2best.trace`): on this genome the
+only NotAccept is the original coordinator's ballot-0 invalidation proposal, sent either **late**, by its Home
+progress-log run in the liveness tail, which runs only while the client's outcome is unknown (a recovery that
+reaches Apply completes the work and the run ends at once, ~call 70, before 6 times out); or **early** (when its
+PreAccept round times out in round events, G6), at call 14, before the recovery begins, when it is delivered to the
+recoverer (node 4) or its quorum, which then invalidates T (`q2best.trace`: CommitInvalidate at 44), or else wins
+the invalidation; in 200k variants of the NotAccept round's and the recovery's genes with the early timeout kept,
+the recovery never reached Apply. Neither is a missing capability: holding an early NotAccept to every replica of
+the recovery's quorum (and the recoverer) until they have promised 102, and to X until X's fetch is answered, is
+expressible; it is a conjunction the per-round draws do not reach locally. **What would settle it:** a genome where
+the stale NotAccept comes from an invalidation at b1 < b2 (Scenario's route) rather than the original coordinator's
+ballot 0, or a search seeded at a Scenario-like genome; I did not do that (no such schedule-director genome is
+known; the budget was this genome). Today's per-round fates make the route a product of ~10 per-recipient
+conditions; the precise pattern is below, for Track A.
+
+**The per-recipient fate pattern the route needs (for Track A's SHARED/FINAL modes).** Flows: N = the stale
+proposer's NotAccept round (ballot b1); R = the deciding recovery at b2 > b1 (rounds BeginRecovery, Accept,
+Commit/Stable: the *ballot rounds*, each raising the recipient's promise to b2; then Apply: ballot-free); F = X's
+Waiting fetch (Await, then CheckStatus rounds). Recipients, per shard (T spans shards A and B; N goes to the home
+shard B):
+
+| recipient | R's ballot rounds (BR, Accept, Commit/Stable) | R's Apply | N (NotAccept, b1) | F (X's fetch) |
+|---|---|---|---|---|
+| Q: a quorum per shard, incl. the recoverer's own store | delivered, replies heard | any | not delivered before R's BeginRecovery reaches it (dropped, or held past it) | its answers not heard by X before S's |
+| S: a replica of shard A only | **none delivered** (lost, or held past F's answer) | **delivered**, before F reaches S | (not a recipient) | F's CheckStatus to S delivered and answered first |
+| X: a replica of shard B outside Q | **none delivered** before N reaches X | none delivered before N reaches X | **held** until F has made X PreCommitted, then delivered | X's own flow |
+
+So per recipient *per flow*, R needs **two fates: one shared by its ballot rounds and an independent one for its
+final (Apply) round**, with S = (lost, delivered), X = (lost, lost), Q = (delivered, any). **SHARED** (one fate per
+recipient for all of R's rounds) cannot express S at all (it ties Apply to the ballot rounds). **FINAL** (a
+per-recipient final-round fate, intervening rounds random) expresses S's and X's Apply fates, but each still needs
+its three intervening ballot rounds all lost (~p_lost^3 each, ~p^6 jointly). The mode that expresses it is SHARED
+for the ballot rounds plus FINAL for the Apply, i.e. **(ballot-round fate, final-round fate) per recipient**. Across
+flows, N needs a per-recipient **hold of an earlier flow's request across a later flow's rounds** (held to Q until R's
+BeginRecovery, to X until after F), which neither mode addresses; and on genomes like this one, N must be sent early
+(G6 timeouts), as the late NotAccept only exists while the outcome is unknown, i.e. before any Apply.
+
+**(c) with Track A's hold and SPLIT (the coordinator's task, 2026-12-04/05; `bench/BC-naphold`, README there; one
+core, ~1 CPU-hour; branch fast-forwarded to `directed-burntest` `a02be8ae` for R56).** Funnel at keys 2 on
+not-accept-precommitted, arms M (TJ + M's crash laws), MH (+ `holdChance` 0.5, `holdKindWeights` 0.1/0.8/0.1), MHS
+(+ `fateSplitShare` 0.3), MHSA (+ `holdAllChance` 0.7), and the strongest MHX (`holdChance` 1, kinds 0/1/0, SPLIT 0.6)
+and MHXA (+ `holdAllChance` 1); 1.0M runs in all (`seed + i` matched within each file):
+
+| arm (runs, ops) | 2 NotAccept sent | 3 decided, NotAccept in flight | 4 PreCommitted, NotAccept in flight | 5 not promised beyond | activated (all rejected: promised beyond) | failed | B: a store PreCommitted unpromised (marginal) |
+|---|---|---|---|---|---|---|---|
+| M (100k, 1-2) | 0.31 | 0.22 | 1.3e-4 | **0** | | 0 | 8.7e-3 |
+| MH (100k, 1-2) | 0.33 | 0.23 | 1.3e-4 | **0** | | 0 | 7.8e-3 |
+| MHS (100k, 1-2) | 0.32 | 0.23 | 1.3e-4 | **0** | | 0 | 6.9e-3 |
+| MHSA (100k, 1-2) | 0.34 | 0.24 | 1.3e-4 | **0** | | 0 | 6.4e-3 |
+| M/MH/MHS/MHSA (50k each, 1-4) | | | 1.0-1.2e-4 | **0** | | 0 | |
+| MHX (200k, 1-2) | 0.33 | 0.24 | 1.1e-4 | **0** | 5.5e-5 | 0 | 5.1e-3 |
+| MHXA (200k, 1-2) | 0.36 | 0.26 | 1.4e-4 | **0** | 6.5e-5 | 0 | 3.3e-3 |
+
+Holds are drawn and enacted (`inv-MHS.txt`, 2,000 runs: a hold drawn in ~70% of runs, an AC round held in 25%,
+released met 19%, unmet 18%). **Verdict: the funnel stops where it did, at step 5 (0 in 1.0M runs, vs Scenario 2 in
+10k); the hold and SPLIT leave step 4 unchanged (1.0-1.4e-4 in every arm), and every activation is at a store
+already promised beyond the NotAccept's ballot.** The hold makes the unpromised PreCommitted replica (B) *rarer*
+(8.7e-3 -> 3.3e-3). **Why, and what is still missing.** (1) *The release is at the wrong moment for X.* A met hold
+delivers the held NotAccept to r immediately after R's BeginRecovery reached r, i.e. just after r promised R's
+ballot, so the NotAccept is always rejected: the hold builds the *stale* case (the replicas of R's quorum) but not
+X's. X needs the NotAccept held **past X's own fetch** (release when r's Waiting fetch of T is answered, or once r is
+PreCommitted), and with R's BeginRecovery, Accept and Commit never reaching r. A's R56 notes list this release ("X's
+hold until its fetch F is answered") as not built. The unmet path (R's BeginRecovery to r lost) rejoins the pending
+set with no condition on X's fetch. (2) *No coupling of the same recipient across the two genes.* The route needs
+the recipient whose held NotAccept is released late to be the recipient for whom R's SPLIT ballot fate is lost
+(X), and S (Apply only) to be in the other shard. The hold's draw (keyed by R's label) and R's SPLIT fates (keyed per
+recipient) are independent, so the conjunction is still a product. (3) *The NotAccept's source.* The hold's holder
+is X's coordinator in ~95% of drawn holds, whose AC rounds are mostly Accepts; the NotAccept of the Scenario route
+comes from an invalidation at b1 by an earlier flow (holder "previous recovery", ~5% of drawn holds, and only for R's
+index > 1). I did not measure which holds held a NotAccept (the funnel does not see the hold). **Proposal for Track
+A (general, not fault-specific):** a release mode for a held request to r, *after r's next fetch of the transaction
+is answered* (a Waiting/Home CheckStatus reply delivered to r), drawn per hold (e.g. `holdReleaseWeights` MET /
+AFTER_FETCH / UNMET), and, for SPLIT flows, a keyed option to make one recipient's ballot fate lost *together with*
+its held request's AFTER_FETCH release (the X row), plus a holder that is the previous flow's invalidation.
+**A probe bug, fixed:** the funnel's activation hook cast the last delivered message to NotAccept; an activation
+by a local NotAccept (at its sender, not a delivery) then threw inside the run, which counted as an attributed
+failure (seed `0x5EED8C45`, ops 1-4, arms M and MH: `ClassCastException`, passes without the probe). It now marks
+"activated outside a NotAccept delivery (local?)". FAIL lines print the root cause. The two Scenario detections
+of `nap-scn-1-2.txt` re-checked with the fixed probe: genuine (`Cannot instantiate NotAcceptedWithoutDefinition for
+status PreCommitted`). Earlier schedule-director funnels recorded no FAIL, so none was affected. **No genome
+detects.**
+
+**dataStoreDetectsFutureReads and the list store (the coordinator's coverage task, 2026-12-04; from the code, no
+fault sites read; report only).** *What the flag promises* (`accord.api`, `accord.messages.ReadData`; there is no
+javadoc): with it, (1) a read whose execute flags carry a unique HLC does not register listeners during its
+execution (`requiresListenersDuringExecution`), and (2) reads (`fastReadsMayBypassSafeStore`) and writes
+(`fastWritesMayBypassSafeStore`) may bypass the safe store; in both cases `ReadData.reply` instead asks the data
+to validate itself, `Data.validateReply(txnId, executeAt, safeToReadHlc)` with `safeToReadHlc` = the read's unique HLC
+(or executeAt's hlc), and answers Redundant if it fails. `Configure.validate` also requires the flag for
+`ReplicaExecution.ALL` ("it does not validate the command state after a read, and so the read may race with its own
+write"). So the promise is: **for every key a read returns, the returned data carries the timestamp of the latest
+write applied to it, so that any write with a unique HLC at or above the read's is recognisable.** The default
+`Data.validateReply` asserts `safeToReadHlc == 0`, i.e. a store that cannot detect must never be asked.
+*The list store satisfies it:* (a) `ListStore` keeps per key one `Timestamped<int[]>`, the write's executeAt with
+its unique HLC (`ListWrite.applySync` → `write(key, executeAt, ...)`), merged by maximum timestamp
+(`Timestamped.merge`, which asserts that timestamp order and unique-HLC order agree and that values are prefixes in
+that order), so an applied later write is never hidden by an earlier one applied after it; (b) `ListRead` puts each
+key's stored `Timestamped` into `ListData` (keys: the stored value or EMPTY at `Timestamp.NONE`; ranges: every
+present key, so a key a later write created is included); (c) `ListData.validateReply` returns false if any value's
+unique HLC >= `safeToReadHlc` (this includes the read's own write, stored at the read's executeAt), and asserts
+for the rest that the value precedes executeAt and its hlc is below `safeToReadHlc`, so a miss is an invariant
+failure, not silent; (d) fetched (bootstrap) data is merged with its timestamps (`writeUnsafe` → merge), and reads
+of unowned or retired keys are refused by `checkReadAccess`. Caveats, none a gap: detection is per key (all the
+protocol needs: a future write conflicts on a key), conservative (a value in an unavailable range can make a read
+Redundant), and a deleted key would be invisible, but the list store never deletes a key's value outside range
+removal, which `checkReadAccess` guards. *Already exercised:* `BurnTestBase.burn` (used by the directed harness too)
+draws `dataStoreDetectsFutureReads` at random per run unless a config overrides it, and then fast read/write
+execution from all three values; so every `@control` run has it on half the time and MAY_BYPASS_SAFESTORE for
+writes in ~1/6 of runs (confirmed in directed runs' logs, `bench/BC-cases-replay`, privileged-* configs that leave the flag unset as
+the controls do: "fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFutureReads=true"), with no false positives over ~10^7 control runs; plain `BurnTest` draws
+`ReplicaExecution` at random as well. The configuration never run by the directed tests is **ReplicaExecution.ALL
+with detection on**: the only configs with ALL (`replica-execution`, `-fixed`) force it off. **Verdict: yes, the list
+store genuinely detects future reads; Request 19 proposes the config pair.** Note for the coordinator: per
+`Configure.validate`, ALL without detection is permitted only through a `Faults` flag, so today's
+`replica-execution-fixed` control is a configuration the implementation declares invalid. *Correction
+(2026-12-04, implementing Request 19):* it passes because `Configure.validate` checks only the static `Configure`
+fields, while `burn()` sets the per-run values on `ProtocolModifiers` by reflection afterwards, so no per-run
+combination is validated; the new override code applies the MAY_BYPASS_SAFESTORE rule itself.
+`replica-execution-detects-fixed` is the valid control.
+
 **(d) privileged-multi-key: never detected; no harm route known.** *Switch:* `TopologyCollector` allows privileged
 coordinator fast paths for transactions of several keys or shards (cf. `fc4a76988`: "disable ... for multi key
 transactions (even when locally owned) until correctly implemented"; no test in that commit, no reproducer
@@ -592,7 +798,7 @@ failures although the switch fires in 5% of runs. So no current rule sees any of
 |---|---|---|---|
 | propose-no-mark-unstable | **yes** (a TJ reproducer exists; ~7e-9 per run) | an Accept round discovering an undecided earlier write (4-9%); then that write decided *before* the later transaction while a replica already holds the later one Stable without it (joint < 1e-5) | little mass (late recoveries of the earlier transaction); an oracle rule could see the switch at 1-5% of runs (Open question 9) |
 | replica-execution | **no: unreachable in this harness** | step 1: no blind write has an empty read (ListRead), and the second site needs a mode the configuration forbids | out of scope (harness data model); never genuinely detected |
-| not-accept-precommitted | **not shown** (0 in 14.6M; no schedule built) | a PreCommitted replica with a stale NotAccept in flight (~1e-4, as Scenario) that has *not* promised the deciding recovery's ballot (0/12; Scenario 2/2) | little mass: needs a replica absent from a whole recovery flow (per-flow, correlated absences); the fetch gate is not the binding step |
+| not-accept-precommitted | **not shown** (0 in 14.6M; no schedule built; round search on the near-miss genome: 0 of 1.06M variants, 2026-12-04) | a PreCommitted replica with a stale NotAccept in flight (~1e-4, as Scenario) that has *not* promised the deciding recovery's ballot (0/12; Scenario 2/2) | little mass: needs a replica absent from a whole recovery flow (per-flow, correlated absences); the fetch gate is not the binding step |
 | privileged-multi-key | **unknown** (no harm route known) | no failure after its plausible precondition (~1% of runs) | never genuinely detected; needs a route (the authors?) before any generator work |
 
 **General recommendations for Track A** (no fault-specific steering; each is a structural distribution change, to
@@ -1296,6 +1502,37 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 19 (replica execution with future-read detection; implemented at **`197f977e`**, run from a clean worktree
+of it or a later notes-only commit; ~4.5 CPU-hours at -jobs 3; the coordinator's call).** The pair is in place
+(`replica-execution-detects` with the fault, ungrouped (OTHER), so @tuned is unchanged; `replica-execution-detects-fixed`
+in @control): `ReplicaExecution.ALL`, `dataStoreDetectsFutureReads(true)`, `fastWriteExecution(MAY_BYPASS_SAFESTORE)`
+(new `ProtocolConfig` overrides, applied after `burn()`'s draws; reads stay random). Blind writes (`-blind-writes`,
+Track A R52) are what make replica execution activate, so every line but one carries them. (a) False positives
+(acceptance: zero failures of any kind and zero `conformance` detections; keep any reproducer):
+```
+PB="java -cp $CP accord.test.impl.directed.ParallelBench -jobs 3 -modes directed"
+C="-configs replica-execution-detects-fixed -trials 2 -budget-seconds 600 -loop-seed 71 -conformance true"
+W="-blind-writes 0/0.2/0.5"
+$PB -out $B/BC-red-fp-schedule        $C $W -director schedule          > $B/BC-red-fp-schedule.out 2>&1
+$PB -out $B/BC-red-fp-keys2-schedule  $C $W -director schedule -keys 2  > $B/BC-red-fp-keys2-schedule.out 2>&1
+$PB -out $B/BC-red-fp-scenario        $C $W                              > $B/BC-red-fp-scenario.out 2>&1
+$PB -out $B/BC-red-fp-keys2-scenario  $C $W -keys 2                      > $B/BC-red-fp-keys2-scenario.out 2>&1
+$PB -out $B/BC-red-fp-noblind-schedule $C -director schedule            > $B/BC-red-fp-noblind-schedule.out 2>&1
+```
+(~1.7 CPU-h.) (b) Value, after (a) is clean: the fault config and its matched control (same loop seed, so the arms
+match genome by genome; attribution against `-fixed`):
+```
+V="-trials 4 -budget-seconds 600 -loop-seed 72 $W"
+$PB -out $B/BC-red-val-schedule       -configs replica-execution-detects,replica-execution-detects-fixed $V -director schedule -keys 2 > $B/BC-red-val-schedule.out 2>&1
+$PB -out $B/BC-red-val-scenario       -configs replica-execution-detects,replica-execution-detects-fixed $V -keys 2                    > $B/BC-red-val-scenario.out 2>&1
+$PB -out $B/BC-red-val-keys1-schedule -configs replica-execution-detects $V -director schedule                                         > $B/BC-red-val-keys1-schedule.out 2>&1
+```
+(~2.8 CPU-h; the -fixed arms double as more false-positive runs.) Smoke at the commit (`bench/BC-red-smoke`, 1 x
+60s per config, keys 1, `-blind-writes 0/0.2/0.5 -conformance true`): the new pair and `replica-execution-fixed`
+clean under both directors (~45k schedule / ~90k Scenario runs per config); the fault activates (89/s schedule,
+278/s Scenario) but is not detected in 60s. A run's modifiers were checked (`ProtocolModifiers:
+replicaExecution=ALL ... fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFutureReads=true`).
 
 **Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
 As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`
