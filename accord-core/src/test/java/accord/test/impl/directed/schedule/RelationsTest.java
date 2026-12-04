@@ -91,7 +91,7 @@ public class RelationsTest
         Map<String, Integer> values = new TreeMap<>();
         for (int seed = 0 ; seed < 300 ; ++seed)
         {
-            Schedule s = Schedule.random(new DefaultRandom(seed), keys.length, new Schedule.Options().set("coordinatorCrashChance=1,relLateBlindDecided=0.3,relLateBlindAccepted=0.3,relEarlyAboveDep=0.3,relContrast=0.5"));
+            Schedule s = Schedule.random(new DefaultRandom(seed), keys.length, new Schedule.Options().set("coordinatorCrashChance=1,relLateBlindDecided=0.15,relLateBlindAccepted=0.15,relEarlyAboveDep=0.15,relEarlyAboveBlindDecides=0.15,relEarlyCommittedBlind=0.15,relBridge=0.15,relPrivilegedBlind=0.15,relContrast=0.5"));
             String text = s.toText();
             Assertions.assertTrue(text.contains("relations "), text);
             Assertions.assertEquals(text, Schedule.parse(text).toText());
@@ -109,17 +109,56 @@ public class RelationsTest
                 for (int k : keys[p]) shares |= k == keys[q.x][q.k];
                 Assertions.assertTrue(shares, q.toString());
                 if (q.anchor != null) Assertions.assertEquals(p, r.anchors.get(q.label).op, q.toString());
+                if (q.value.needsThird())
+                {
+                    int z = q.third;
+                    Assertions.assertTrue(z >= 0 && z != p && z != q.x && (q.value == Relations.Value.BRIDGE ? z > q.x && z < p : z > q.x), q.toString());
+                    Assertions.assertTrue(writes[z] || writes[p], q.toString());
+                }
+                else Assertions.assertEquals(-1, q.third, q.toString());
             }
             // every anchor a gene sets is on an earlier op than the coordinator it holds (no cycles)
             for (Map.Entry<String, RoundEngine.Anchor> e : r.anchors.entrySet())
                 if (e.getKey().endsWith(".COORD"))
                     Assertions.assertTrue(e.getValue().op < Integer.parseInt(e.getKey().substring(1, e.getKey().indexOf('.'))), e.toString());
         }
-        for (Relations.Value v : new Relations.Value[] { Relations.Value.LATE_BLIND_DECIDED, Relations.Value.LATE_BLIND_ACCEPTED, Relations.Value.EARLY_ABOVE_DEP })
+        for (Relations.Value v : Relations.Value.values())
+        {
+            if (v == Relations.Value.NONE) continue;
         {
             Assertions.assertTrue(values.getOrDefault(v.toString(), 0) > 0, values.toString());
             Assertions.assertTrue(values.getOrDefault(v + " void", 0) > 0, values.toString());
         }
+        }
+    }
+
+    @Test
+    public void holds()
+    {
+        Assertions.assertTrue(Relations.holds(Schedule.random(new DefaultRandom(1), 3, new Schedule.Options()), new TreeMap<>()).isEmpty());
+        int prev = 0, all = 0, n = 0;
+        for (int seed = 0 ; seed < 200 ; ++seed)
+        {
+            Schedule s = Schedule.random(new DefaultRandom(seed), 3, new Schedule.Options().set("coordinatorCrashChance=1,secondRecoveryChance=1,holdChance=1"));
+            String text = s.toText();
+            Assertions.assertTrue(text.contains("holds 1.0 0.2,0.6,0.2 0.3"), text);
+            Assertions.assertEquals(text, Schedule.parse(text).toText());
+            java.util.Set<String> labels = new java.util.HashSet<>();
+            int recs = 0;
+            for (Schedule.FlowGenes f : s.flows) { labels.add(f.label()); if (f.type == Schedule.FlowType.REC) ++recs; }
+            List<Relations.Hold> holds = Relations.holds(Schedule.parse(text), new TreeMap<>());
+            Assertions.assertEquals(recs, holds.size());
+            for (Relations.Hold h : holds)
+            {
+                Assertions.assertTrue(labels.contains(h.holder), h.toString());
+                Assertions.assertTrue(h.holder.startsWith("T" + h.releaseOp + '.') && !h.holder.equals(h.releaseFlow) && h.releaseFlow.equals(h.name), h.toString());
+                if (!h.holder.endsWith("COORD")) ++prev;
+                if (h.all) ++all;
+                ++n;
+            }
+        }
+        Assertions.assertTrue(prev > 0, "previous recovery holders");
+        Assertions.assertEquals(0.3, all / (double) n, 0.08);
     }
 
     @Test

@@ -365,10 +365,27 @@ log retries at its node; counted `rec same node as previous`, `... void`), else 
 **Randomised:** per flow, keyed by its label: the anchor from the recovery or coordinator anchor weights, all/any
 shards by `anchorAllChance`.
 
+## holds | The hold across a recovery
+- kind: gene
+- match: `hold drawn`, `hold held`, `hold released`, `levels release hold`
+- params: holdChance, holdAllChance, holdKindWeights
+- code: Relations#holds, RoundEngine#holdState, RoundEngine#holdsAtDecision
+- design: B-rules.md "(c), round search"; A-control.md "The hold across a recovery"
+- see: pending-set, relations
+
+A planned recovery R of X may carry a hold (off by default: `holdChance` 0): the requests of one kind (PreAccept,
+Accept/NotAccept or Commit/Stable, by `holdKindWeights`) of its holder (X's coordinator, or X's previous recovery)
+are held to each recipient outside the round's cut (or, at `holdAllChance`, to every recipient but the sender) until
+R's BeginRecovery or BeginInvalidation has reached that recipient; then delivered at once (stale: after R's promise).
+A hold whose recipient R can no longer reach (R crashed, X complete, or R's request to it resolved otherwise) ends
+unmet and its message rejoins the pending set; while live no other rule releases it, except at quiescence.
+**Randomised:** per planned recovery, keyed by its label: whether it holds, the holder, the kind, the scope. Text
+`holds chance PA,AC,CM all`.
+
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene
 - match: `relation request`, `relation void`, `relation anchor`, `relation head`, `relation focus`, `relation contrast`
-- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relFocusChance, relContrast
+- params: relLateBlindDecided, relLateBlindAccepted, relEarlyAboveDep, relEarlyAboveBlindDecides, relEarlyCommittedBlind, relBridge, relPrivilegedBlind, relFocusChance, relContrast
 - code: Relations#compute, Relations#headsFor, RoundEngine#relationRequests
 - design: R-coverage.md Part C; A-control.md "The relation gene"
 - see: anchors, rank-heads
@@ -379,12 +396,16 @@ PreAccept, reaches first the replicas X's PreAccept has not; R starts once L's C
 quorum-minus-one or all (its spread), its BeginRecovery ranking first one or all of L's deciders), LATE_BLIND_ACCEPTED
 (R at L's Accept delivered to a quorum; L's Commit first outside R's promises; R first at L's acceptors), and
 EARLY_ABOVE_DEP (an earlier E, X started at E's PreAccept, E's PreAccept first at X's voters; R at E's Accept delivered
-to one or a quorum, first at E's acceptors). The heads are knowledge-relative (REACHED/UNREACHED of another
+to one or a quorum, first at E's acceptors); with a third Z (R56): EARLY_ABOVE_BLIND_DECIDES and EARLY_COMMITTED_BLIND
+(E < X < Z; E's PreAccept held to each recipient until Z's has reached it, so E lands above t0(X) without X; R at E's
+Accept delivered to a quorum, E's Commit first outside R's promises, or at E's Commit delivered to one) and BRIDGE
+(X < Z < L; Z first at X's voters, L first where Z's PreAccept has been and X's has not; R at L's Commit); and
+PRIVILEGED_BLIND (X's PreAccept first at all but L's coordinator; R at L's PreAccept delivered to one). The heads are knowledge-relative (REACHED/UNREACHED of another
 transaction's phase), ranked first in the shard holding the key; the partner is a keyed choice by order, key and
 kind, else the gene is void (counted, never replaced). A flow's anchor is set by the first gene naming it.
 **Randomised:** per gene, keyed by R's label and k: the value (NONE at least 0.2; a focus run, `relFocusChance`, gives
 one value 0.6), its spread and partner; a later key redraws without an earlier key's value at `relContrast`. Text
-`relations w/w/w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
+`relations w,w,w focus contrast`, explicit genes `relation <label> <k> <VALUE>[/<spread>] T<partner>`.
 
 ## run-profiles | Run profiles (metarandomised weights)
 - kind: gene

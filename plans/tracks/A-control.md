@@ -4,6 +4,44 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-04 later (the coordinator's task after R55's merge b1daab91: the rest of R's values, the hold first;
+  checkpoint R56, in progress).** `track-A` fast-forwarded to b1daab91. Semantics first (Design, "The hold across a
+  recovery").
+  - **Built `565e8416` (off by default): the hold across a recovery**, options `holdChance` (0 = off),
+    `holdAllChance` 0.3, `holdKindWeights` PA/AC/CM 0.2/0.6/0.2; text `holds c w,w,w a`. Fingerprints off:
+    **Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; features
+    af97296daae6df91** (item `hold`: 3 claims COVERED 12/10/10 of 60). RelationsTest (5), ExplainerSync,
+    LawsTest, FeatureCoverageTest, KnownDetections, DirectedHarness, DirectedBurnTest pass; BurnTest -s 1
+    956/0/41/2/1; materialisation with holds and relations on replays. Inventory (control, TJ+M+holdChance 0.5, ops
+    1-4, keys 1, 2,000 runs, `bench/A-r55/inv-H-k1.txt`): a hold drawn in ~75% of runs (holder coordinator ~95%; AC
+    65%), messages held in ~50% (AC rest 30%, PA rest 19%, AC cut 12%), released met in 40% of runs (3.1 per run
+    with), unmet 36%, quiescence 0. Sanity (`sanity-h.sh` -> `ARH-*.txt`, AR -failures true 1,500 runs, control and
+    control-epochs, keys 1 and 2, M|MH): 0 failed.
+  - Glossary fix: texts are comma-separated (`relations w,w,w focus contrast`), not slashes as R55's notes said.
+  - **Built `6a7a48a5` (off by default): the relation gene's remaining four values** (semantics in Design, "The
+    relation gene", R56 addendum; written with the code, a short step on the hold), options
+    `relEarlyAboveBlindDecides`, `relEarlyCommittedBlind`, `relBridge`, `relPrivilegedBlind`; the hold generalised
+    (any release flow and kind). Texts keep three weights unless a later one is positive, so MR's texts and runs
+    are unchanged. Fingerprints: **Scenario, schedule, known-schedule identical; features 7e1b61dd71d5eb57** (item
+    `relation-gene-3`, `-ops 3-4`, 4 claims COVERED 18/9/6/16 of 60). Same tests pass; BurnTest -s 1 956/0/41/2/1;
+    materialisation (keys 2, ops 3-4, all four values + holds) replays. Sanity (`sanity-z.sh` -> `ARZ-*.txt`,
+    M|MRZ, MRZ = MR + R's C.3 laws for the four): 0 failed on control/control-epochs, keys 1 and 2.
+  - **Inventory (`inv-Z-k1.txt`; control, keys 1, ops 1-4, the four at 0.2 each):** requests ~0.55 per run each;
+    the three-transaction values are **void ~85%** at ops 1-4 keys 1 (they need three conflicting transactions on
+    the key; voids by reason counted), PRIVILEGED_BLIND void 52% and **L never privileged on `control`** (counted
+    `relation PRIVILEGED_BLIND L privileged no`: it is meaningful only on privileged configs). Heads enacted vs
+    empty (runs with): Z/PA UNREACHED(X,PA) 11%/0.4%, BRIDGE L/PA 6%/3%, E/CM 2.7%/0.3%, R/BR heads about even.
+    E's PreAccept held in ~30% of runs; released met 15%, unmet 11%, quiescence 0.
+  - **Requests (short; at `6a7a48a5`):** (d) `bench/A-r55/request-r56-controls.sh`: arms MRZ (`mrz.params`) and MH
+    (`mh.params`: M + holdChance 0.5), 200,000 runs on the 8 controls, keys 1/2, ops 1-4, ~5-6 CPU-h; clean = 32
+    lines, 0 failed, no FAIL. (e) If (d) is clean in time, add to (c) (`request-screen.sh`, set `C=6a7a48a5`) two
+    arms: MRZ (replacing MR is fine if budget is short: MR's genes are a subset with the same draws) and MH
+    (not-accept-precommitted at keys 2 is the point of MH). (b) R's census can read the new values' requests as
+    before (`Request.third` holds Z).
+  - **Not built / next:** BC's X row (a hold released on another flow's reply side, e.g. until X's fetch is
+    answered) and a NotAccept from an invalidation at b1 < b2; PRIVILEGED_BLIND needs privileged configs to be
+    non-void (FaultBench's privileged controls); the ELECTORATE proposal (R54). **Checkpoint R56.**
+
 - **2026-12-04 (the coordinator's task: the relation gene, the user's direction 3; checkpoint R55).** `track-A`
   fast-forwarded to `directed-burntest` (2fea360f). Semantics first (Design, "The relation gene", `6ed2ea1d`),
   then **built `5c0f0324` (off by default)**. Bench `bench/A-r55/` (`mr.params`, `sanity.sh` -> `AR-*.txt`,
@@ -2575,6 +2613,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
+### The hold across a recovery: semantics (2026-12-04 R56; written before coding)
+
+BC's second ingredient (B-rules.md "(c), round search"): a per-recipient **hold of an earlier flow's request across a
+later flow's rounds**, so that it arrives stale (after the later ballot's promise) or late (after a fetch). General
+form, per planned recovery R of X (option `holdChance`, 0 by default: nothing drawn or computed; Fingerprints
+identical off):
+- **Draw** (keyed by the levels seed and `hold:<R's label>`, no stream draw): with chance `holdChance` R carries a
+  hold. Its **holder A**: X's coordinator flow, or, for R's index > 1, with chance 0.5 the previous recovery of X.
+  Its **kind K** by `holdKindWeights` over PA (PreAccept), AC (Accept/NotAccept), CM (Commit/Stable/Read) (default
+  0.2/0.6/0.2; BC's case is AC: a NotAccept). Its **scope**: the rest of each of A's K rounds (the recipients outside
+  the round's cut), or, with chance `holdAllChance` (default 0.3), every recipient but A's own node (A then waits for
+  its quorum until R's promises: its timeouts, G6, may fire).
+- **Enacted** at the event of each of A's rounds of kind K: a request in scope to recipient r whose hold is live is
+  deferred (fate DELIVER, outside any sequence) and marked held. **Live** while R has not crashed, X is not complete,
+  and R's BeginRecovery/BeginInvalidation has not reached r, unless R has opened one and none of its requests to r is
+  still in flight (r will never hear R: the hold ends unmet).
+- **Release:** once R's round has reached r (met), the held request is delivered at the next decision, before every
+  other liveness rule (counted `levels release hold met`); unmet, it rejoins the pending set as any deferred message.
+  While live, no rule releases it (liveness, anchor, callback, composition, catch-up, older-first, superseded); at
+  quiescence, when nothing else can happen, the oldest held one is released (counted `... hold quiescence`).
+- **Counts:** `hold drawn <A> <K> <scope>`, `hold held <K>`, `hold released met/unmet/quiescence`.
+- **Not built here:** X's hold until its fetch F is answered (BC's X row) and BC's NotAccept at b1 from an
+  invalidation: the hold's release on another flow's reply side is the same mechanism with a different condition,
+  left for after the screen. The Z values (below) reuse the hold with A = E's coordinator (PA) and the release on Z's
+  PreAccept.
+
 ### The relation gene (R-coverage.md Part C): semantics (2026-12-04 R55; written before coding)
 
 **Option and default.** Seven `Schedule.Options` floats, the weights of the non-NONE values (law-able, like any
@@ -2624,6 +2688,22 @@ shards if unknown), before today's heads (anchor/Y/role heads still follow). A h
   that names them; later genes keep only their heads (counted `relation anchor taken`). Anchors are always on an
   earlier op (L on X, X on E), so no cycles. A coordinator anchor set by a gene replaces its keyed draw; explicit
   anchor genes (text) still win.
+
+**R56 addendum (the remaining values, as built at `6a7a48a5`).** A third transaction Z: keyed among the planned
+ops that share X's key k and conflict as stated, in op order (EARLY_*: Z > X conflicting with E; BRIDGE: X < Z < L
+conflicting with X and L); the partner pool keeps only partners that have one, else void (`... with a third`).
+- **EARLY_ABOVE_BLIND_DECIDES** (C-rr-4b, then C-rec-8b) and **EARLY_COMMITTED_BLIND** (C-rr-3a): X's coordinator at
+  E/PA s NONE, Z's at X/PA s NONE; a **relation hold**: E's PreAccept held to every recipient (but E's node) until
+  Z's PreAccept has reached it (the hold's release generalised from "R's BeginRecovery" to any flow and kind); Z's
+  PreAccept head UNREACHED(X, PA). So E's replicas see Z before E (E above t0(Z) > t0(X)) and, where X's PreAccept has
+  not reached, lack X. DECIDES: R at E/AC d QUORUM, E's Commit head UNREACHED(X, BR), R's BR head REACHED(E, AC) and
+  not decided; COMMITTED: R at E/CM d ONE, R's BR head exactly one of E's deciders.
+- **BRIDGE** (B9): Z's coordinator at X/PA d ONE, L's at Z/PA d ONE; Z's PreAccept head REACHED(X, PA); L's
+  [REACHED(Z, PA) and UNREACHED(X, PA), then UNREACHED(X, PA)]; R at L/CM d ONE, R's BR head REACHED(L, CM).
+- **PRIVILEGED_BLIND** (B6): L's coordinator at X/PA s NONE; X's PreAccept head: every member but L's coordinator
+  (known from the start), so L's coordinator's own vote lacks X; R at L/PA d ONE, R's BR head REACHED(L, PA); whether
+  L's TxnId is privileged is counted at R's round (void-like on unprivileged configs; the census decides).
+- Explicit genes: `relation <label> <k> <VALUE>[/<spread>] T<p> [T<z>]`.
 
 **Record.** `RoundEngine.relationRequests()`: per gene (R's label, X's op, k, key, value, spread, partner op, void
 reason or null, anchor and heads as set); counts `relation request/void/anchor/head ...` for the coverage report.

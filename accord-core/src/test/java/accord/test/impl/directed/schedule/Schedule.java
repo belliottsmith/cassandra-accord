@@ -771,8 +771,22 @@ public class Schedule
          * all 0, the default: no gene (see {@code RoundEngine.relations})
          */
         public float relLateBlindDecided = 0f, relLateBlindAccepted = 0f, relEarlyAboveDep = 0f;
+        /**
+         * (R56) the weights of EARLY_ABOVE_BLIND_DECIDES (C-rr-4b then C-rec-8b: E accepted above X's TxnId without X,
+         * then committed after R's quorum awaits it), EARLY_COMMITTED_BLIND (C-rr-3a), BRIDGE (B9: X < Z < L, L
+         * witnessing Z and Z X, L not X) and PRIVILEGED_BLIND (B6: L's coordinator's own vote without X); 0 by default
+         */
+        public float relEarlyAboveBlindDecides = 0f, relEarlyCommittedBlind = 0f, relBridge = 0f, relPrivilegedBlind = 0f;
         /** a focus run's chance (one value 0.6, NONE 0.3, the others 0.1) and the contrast chance between a recovery's keys (B10) */
         public float relFocusChance = 0f, relContrast = 0f;
+        /**
+         * the chance a planned recovery R carries a hold (Track A R56; BC's second ingredient; A-control.md "The hold
+         * across a recovery"): the rest of its holder's (X's coordinator, or the previous recovery) rounds of one kind,
+         * by {@link #holdKindWeights} (PA, AC, CM), or every recipient at {@link #holdAllChance}, are held to each
+         * recipient until R's BeginRecovery/BeginInvalidation has reached it (0, the default: none)
+         */
+        public float holdChance = 0f, holdAllChance = 0.3f;
+        public float[] holdKindWeights = { 0.2f, 0.6f, 0.2f };
         /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
         public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
@@ -1205,6 +1219,7 @@ public class Schedule
             m.put("otherAnchorWeights", RoundEngine.OTHER_ANCHORS);
             m.put("otherCoordAnchorWeights", RoundEngine.OTHER_COORD_ANCHORS);
             m.put("fetchPhaseWeights", RoundEngine.FETCH_ANCHORS);
+            m.put("holdKindWeights", Relations.HOLD_KINDS);
             return m;
         }
 
@@ -1322,6 +1337,8 @@ public class Schedule
             copy.fateSplitShare = fateSplitShare;
             copy.relLateBlindDecided = relLateBlindDecided; copy.relLateBlindAccepted = relLateBlindAccepted; copy.relEarlyAboveDep = relEarlyAboveDep;
             copy.relFocusChance = relFocusChance; copy.relContrast = relContrast;
+            copy.relEarlyAboveBlindDecides = relEarlyAboveBlindDecides; copy.relEarlyCommittedBlind = relEarlyCommittedBlind; copy.relBridge = relBridge; copy.relPrivilegedBlind = relPrivilegedBlind;
+            copy.holdChance = holdChance; copy.holdAllChance = holdAllChance; copy.holdKindWeights = holdKindWeights.clone();
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
@@ -1553,9 +1570,12 @@ public class Schedule
     public float recSameNodeChance;
     /** see {@link Options#fateSharedShare}, {@link Options#fateFinalShare}, {@link Options#fateSplitShare} (text {@code fateModes}) */
     public float fateSharedShare, fateFinalShare, fateSplitShare;
-    /** see {@link Options#relLateBlindDecided} (text {@code relations w/w/w focus contrast}); null if no weight is positive */
+    /** see {@link Options#relLateBlindDecided} (text {@code relations w,w,w focus contrast}); null if no weight is positive */
     public @javax.annotation.Nullable float[] relationWeights;
     public float relFocusChance, relContrast;
+    /** see {@link Options#holdChance} (text {@code holds chance kindWeights all}; 0: none) */
+    public float holdChance, holdAllChance;
+    public @javax.annotation.Nullable float[] holdKindWeights;
     /** explicit relation genes by {@code <recovery label>:<key index>}: {@code <VALUE>[/<spread>] <partner op>} or {@code NONE} (text {@code relation <label> <k> ...}) */
     public final java.util.TreeMap<String, String> relationGenes = new java.util.TreeMap<>();
 
@@ -1768,6 +1788,9 @@ public class Schedule
             schedule.fateFinalShare = options.fateFinalShare;
             schedule.fateSplitShare = options.fateSplitShare;
             schedule.relationsFrom(options);
+            schedule.holdChance = options.holdChance;
+            schedule.holdAllChance = options.holdChance > 0 ? options.holdAllChance : 0;
+            schedule.holdKindWeights = options.holdChance > 0 ? options.holdKindWeights.clone() : null;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -1892,6 +1915,9 @@ public class Schedule
             schedule.fateFinalShare = options.fateFinalShare;
             schedule.fateSplitShare = options.fateSplitShare;
             schedule.relationsFrom(options);
+            schedule.holdChance = options.holdChance;
+            schedule.holdAllChance = options.holdChance > 0 ? options.holdAllChance : 0;
+            schedule.holdKindWeights = options.holdChance > 0 ? options.holdKindWeights.clone() : null;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2353,6 +2379,7 @@ public class Schedule
             if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
             if (fateSharedShare > 0 || fateFinalShare > 0 || fateSplitShare > 0)
                 sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append(fateSplitShare > 0 ? " " + fateSplitShare : "").append('\n');
+            if (holdChance > 0) sb.append("holds ").append(holdChance).append(' ').append(floats(holdKindWeights)).append(' ').append(holdAllChance).append('\n');
             if (relationWeights != null) sb.append("relations ").append(floats(relationWeights)).append(' ').append(relFocusChance).append(' ').append(relContrast).append('\n');
             for (java.util.Map.Entry<String, String> e : relationGenes.entrySet())
             {
@@ -2690,8 +2717,9 @@ public class Schedule
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
                     case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
+                    case "holds": schedule.holdChance = Float.parseFloat(tokens[1]); schedule.holdKindWeights = parseFloats(tokens[2]); schedule.holdAllChance = Float.parseFloat(tokens[3]); break;
                     case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); break;
-                    case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], tokens.length > 4 ? tokens[3] + ' ' + tokens[4] : tokens[3]); break;
+                    case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], String.join(" ", java.util.Arrays.copyOfRange(tokens, 3, tokens.length))); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
                     case "suspect":
@@ -2819,10 +2847,13 @@ public class Schedule
      */
     void relationsFrom(Options options)
     {
-        float[] w = { options.relLateBlindDecided, options.relLateBlindAccepted, options.relEarlyAboveDep };
+        float[] all = { options.relLateBlindDecided, options.relLateBlindAccepted, options.relEarlyAboveDep,
+                        options.relEarlyAboveBlindDecides, options.relEarlyCommittedBlind, options.relBridge, options.relPrivilegedBlind };
+        // (the text keeps R55's three weights unless a later one is positive)
+        int n = 3;
         boolean any = false;
-        for (float f : w) any |= f > 0;
-        relationWeights = any ? w : null;
+        for (int i = 0 ; i < all.length ; ++i) { any |= all[i] > 0; if (all[i] > 0) n = Math.max(n, i + 1); }
+        relationWeights = any ? java.util.Arrays.copyOf(all, n) : null;
         relFocusChance = any ? options.relFocusChance : 0;
         relContrast = any ? options.relContrast : 0;
     }
