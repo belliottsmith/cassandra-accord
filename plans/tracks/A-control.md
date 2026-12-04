@@ -4,6 +4,48 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-04 night (the coordinator's task after R56's merge 1d973541 and R's Part D: D.3's proposals; checkpoint
+  R57).** `track-A` fast-forwarded to 1d973541. **Built `6c404c87`: the relation gene's compilation 2** (option
+  `relVersion`, default 2; 1 = R55-R56's; text: a fifth `relations` token if > 1, absent = 1, so old texts replay;
+  explicit-only genes without weights stay 1). Semantics (as built; written with the code in small measured steps):
+  - **(1) Cross-flow hold for the LATE values:** X's PreAccept held from every recipient (but X's node) until L has
+    decided (release anchor L/CM sent: an Accept's replies add deps too, so L/AC sent was not enough, measured), and
+    L's PreAccept held from the recipients X's PreAccept has reached (e.g. X's node) until then. The hold gained a
+    release by anchor (`Hold.releaseAnchor`: reached = met, never = unmet) and a reach scope (`onlyReachedBy`).
+  - **(2) R where X is known:** R's start node keyed among the reachable replicas of X's shards that X's PreAccept
+    has reached (`RoundEngine.relationStart`, a hook in `Starts.startNodeOf`), and its entry Recover (a drawn
+    Invalidate/MaybeRecover counted `relation start entry RECOVER (drawn ...)`).
+  - **(3) Anchor follow:** a relation anchor on the partner's Accept/Commit that its coordinator can no longer reach
+    follows the same point on the partner's recovery rounds if a live planned recovery remains (counted), instead of
+    falling back early. (A longer fixed wait was not built: early fallbacks mostly mean the point can never be met.)
+  - **(4) Re-resolution by TxnId:** once X and the partner are issued, an inverted order re-resolves R's anchor and
+    heads to an issued partner in the requested order (`Request.reresolvedTo`; the new request follows in the list)
+    or keeps it (counted). In practice rarely possible (1.1% re-resolved vs 8.9% kept, runs with): when inverted,
+    no other issued partner exists. The inversion comes from TxnIdSkew's node offsets.
+  - **Measured (RelationCensus 40 s per arm, @control, ops 1-4, keys 1, off|MR; `bench/A-r57/prelim{,2,3,4}.txt`,
+    each step):** ACHIEVED of non-void, R55 -> step 1 (hold to L/PA QUORUM replies) -> +L's hold -> +Recover entry,
+    release at L/AC sent -> release at L/CM sent (final): LATE_BLIND_DECIDED ONE 0.7 -> 2.8 -> 3.4 -> 5.6 -> **6.9%**,
+    SOME 1.0 -> 4.9 -> 5.9 -> 8.1 -> **10.6%**, ALL 0.9 -> 5.0 -> 5.7 -> 9.0 -> **11.6%**; LATE_BLIND_ACCEPTED 4.0 ->
+    10.6 -> 11.9 -> 16.6 -> **14.5%**; EARLY_ABOVE_DEP 7.4 -> ~9 -> **7.9%** (unchanged: its B4b miss is not
+    addressed). R with a quorum (SOME) 63% -> **91%** (invalidations 304 -> 47). **Per run vs off (matched,
+    ~15k runs each):** B1 part 0.018 -> 0.065 (**3.6x**), B1 all 0.023 -> 0.062 (2.7x), B3 0.040 -> 0.079 (2.0x),
+    **B4a 0.113 -> 0.092 (0.81x: spill-over, down)**; recoveries with Q +0.6%. So D.4 marks 3b (quorum) and 5
+    (recoveries) pass; 4 passes for B1 part only; 1 (>= 50% achieved) fails everywhere.
+  - **Still missing (largest rows):** LATE_BLIND_DECIDED/SOME's misses are still mostly **B2, L decided witnessing X
+    (222)**: L sees X despite the holds. Suspects (not checked): L coordinated at X's node (the `Y_COORD`
+    coordinator role), or X known to L's voters through another flow (X's recovery, a fetch, the progress log). R's
+    anchor reached ~60%, quiescence fallback ~35% (the anchor follows L's recovery, which may never reach the point).
+    B4a's fall suggests the LATE holds delay X and so remove natural B4a cases.
+  - Gates: Fingerprints **Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d
+    identical; features 404a695efc04287d** (relation-gene's runs at v2, its new claim relVersion COVERED 38/100).
+    RelationsTest, ExplainerSync, LawsTest, FeatureCoverageTest, KnownDetections, DirectedHarness, DirectedBurnTest
+    pass; BurnTest -s 1 956/0/41/2/1. Sanity (`bench/A-r55/sanity.sh` rerun, overwriting R55's `AR-*.txt`): MR at v2
+    0 failed on control and control-epochs, keys 1 and 2.
+  - **Request (short):** (f) `bench/A-r57/request-relcheck.sh` (R's relcheck command at `6c404c87`, 300 s per arm,
+    off|MR|MRF; ~15 CPU-minutes, one JVM -> `bench/A-r57/relcheck.txt`). (d)/(e) wait, as the coordinator said.
+  - **Next:** find why L still witnesses X (trace a B2 miss: L's coordinator and the source of X at L's voters); B4b
+    for EARLY_ABOVE_DEP (R's open question: E's PreAcceptOk deps); then the four R56 values at v2. **Checkpoint R57.**
+
 - **2026-12-04 later (the coordinator's task after R55's merge b1daab91: the rest of R's values, the hold first;
   checkpoint R56, in progress).** `track-A` fast-forwarded to b1daab91. Semantics first (Design, "The hold across a
   recovery").
