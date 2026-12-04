@@ -1658,7 +1658,7 @@ preference: it is also the old fault's fixed twin only in the code sites, not in
 and never combine it with `-data-latency`; (c) keep it, documented as expected to fail with the timed store.
 
 **Request 22 (the remaining check, ~1 CPU-hour, one core, from a clean worktree of `5d07fb92` or a later notes-only
-commit):** `bench/BC-tds/run.sh` with `CTL` lacking `replica-execution-fixed` (per Request 21 (a)): the 8 controls at
+commit):** `WT=<clean worktree> CP=<its classpath file contents> bench/BC-tds/run.sh` (edited for the rerun: `CTL` now lacks `replica-execution-fixed`, per Request 21 (a); output to `OUT`, default `bench/BC-tds2`; the first run's files in `bench/BC-tds`): the 8 controls at
 keys 1 and 2 (2500 runs each), the Scenario controls (ParallelBench 1 x 40s each), and the four replica-execution
 funnels (10k each). Acceptance: 0 failures on the 8 controls; `replica-execution-detects` failing,
 `-detects-fixed` not. Then, if clean, the coordinator's full false-positive run with `-data-latency` on (e.g.
