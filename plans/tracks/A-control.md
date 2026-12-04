@@ -4,6 +4,41 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-05 late evening (the coordinator's generation-6 decision after queue 70: MRS; checkpoint R64).** `track-A`
+  fast-forwarded to 0204120d. **`track-A-gen6`:** `0f798bd4` merges track-A and `directed-burntest` (BC's timed data
+  store, replica-execution attribution, @control change; one conflict, `ScenarioOptions.toString`, both sides kept:
+  gen-6's key range and BC's dataLatency fields); **`b1cf8e4d`** flips `GEN6_FATE_MODE_LAWS` = MS's
+  `+fateSharedShare:0.1/0.35/0.6` and `GEN6_RELATION_LAWS` = MR's laws (FINAL, SPLIT, holds stay options, off);
+  residual re-fits: seqClock=TAIL left to the existing `seq-clock-tail` item (insensitive in schedule-defaults-line's
+  200 runs: under idle=JUMP a segment's slot rarely waits on the tail), recoveryYHeadWeights to a new features item
+  `recovery-y-heads` (`-ops 2-3`, `0.3/0`; at `0.5/0.5` it was insensitive too); glossary (`relation NONE` match,
+  gen-6's laws), parameters.md.
+  - **Gates at `b1cf8e4d`:** every `accord.test.impl.directed.*` test (DirectedHarness, ExplainerSync, FeatureCoverage,
+    KnownDetections, OperatorEffect, ParallelBenchHeldOutTest, ProtocolModelTest, LawsTest, LevelsTest, RelationsTest)
+    and WritesTest pass; DirectedBurnTest x3 (nanoTime seeds); BurnTest -s 1 956/0/41/2/1.
+  - **Generation-6 Fingerprints:** Scenario **3b97ed3b913d544d** (identical), schedule **0e94702cd5b4de5b** (as
+    predicted at R63 for MS+MR), known-schedule **89c18d243ec7d15d** (identical: KnownDetections pins generation 5),
+    features **abd6c24e006b3bc3** (over 3688 lines; new item and the merged corpora).
+  - **Smoke of request (1)'s pipeline** (`bench/A-r64/smoke`, 40 s): instability detected at generation 6 in 5.8 s;
+    Reproducers replays it (invariant; passed without the fault).
+  - **Requests, in order (scripts in `bench/A-r64/`, all at `C=b1cf8e4d`, each from a clean worktree):**
+    (1) `request-1-rerecord.sh`: the re-recording searches for R63's list, on KnownDetections' NARROW workload
+    (`-defaults false`, keys 1, ops 1-2; discard also at keys 2): directed 2 x 300 s for the 11 keys-1 faults and
+    discard k2, then guided 2 x 300 s for the configs not detected, then Reproducers `-nearby 20` on each trials file
+    (`candidates.tsv` from the reproduce column); 2 jobs, nice 10, ~3.5-4.5 CPU-h -> `bench/A-g6-rerecord/`. I then
+    re-record KnownDetections (`SCHEDULE` to `-schedule-defaults 6`, CONFORMANCE/HARD re-derived from the
+    recover-accept-skip-wait and privileged-skip-earlier-wait candidates by single replays) and the known-schedule
+    baseline. The two privileged-multi-key "passed" lines and SCHEDULE_PINNED stay at generation 5.
+    (2) `request-2-controls.sh`: all 8 @control configs, directed+guided, 2 x 120 s, `-liveness-detects true`, keys 1
+    and keys 2, on BENCH_OPTIONS (ops 1-4, blind writes), 3 jobs, ~2.1 CPU-h -> `bench/A-g6-controls-k{1,2}`.
+    (3) `request-3-benchmarks.sh` (after (2) is clean; `SECTIONS` picks parts): quick 4 x 120 s (0.5 CPU-h), hard
+    8 x 600 s on the 9 hard configs (12 CPU-h), @unseen powered 16 x 600 s per config (2.7 CPU-h per config, group
+    scores only), @heldout2 12 x 120 s per config (0.4 CPU-h per config, group scores only); all on BENCH_OPTIONS (the
+    keys 1-2 mix, ops 1-4, blind writes): a new baseline, not matched to the previous keys-1 ops-1-2 ones.
+  - **Open for the coordinator:** whether KnownDetections should move to the benchmarks' workload at generation 6
+    (I kept NARROW: cheaper, and its lines stay short); whether @heldout2's 12 x 120 s is discriminating enough (E's
+    call). **Checkpoint R64.**
+
 - **2026-12-05 evening (the coordinator's generation-6 decisions after queues 62/69; checkpoint R63).**
   - **Bug found and fixed on `track-A`, `92dc7123`:** a run with the relation gene did not replay from its
     materialised schedule (found flipping gen-6's relation laws with SHARED: `testLevelsMaterialised` failed on
