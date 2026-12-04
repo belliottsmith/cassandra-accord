@@ -2048,6 +2048,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (4.0%), EARLY_ABOVE_DEP 7.9%; per run B1 3.6x (passes 3x), B1-all 2.7x, B3 2.0x, **B4a 0.81x** (spill-over).
   Queue 65: relcheck (f). A resumed: trace misses, B4b, B4a spill-over, R56's values to version 2.
 
+- **01:27, R58 merged (track-A `b4f68959`/`7db7739c`, merge `f8e5ef17`; features `32f6e4dffbc20b15`; tests pass):**
+  traced misses: in 38% of "L decided witnessing X" L's coordinator was X's node (now no partner: void, 12.6% of runs;
+  misses 222 -> 107); R56's four values at compilation 2. Achieved: LATE_BLIND_DECIDED 8.3/12.8/13.3%, LATE_BLIND_ACCEPTED
+  19.6%, EARLY_ABOVE_DEP 8.5%; per run B1 3.4x, B3 2.0x, B4a 0.88x. Largest loss: R starts at quiescence (38% of SOME's
+  non-void requests): L never decides, mostly its coordinator crashes under M's laws and no recovery commits L.
+  **Coordinator's decision** (within the user's guidance: relationships defined by the oracle): anchor R on L's decision
+  by any flow (oracle-defined) first; exempting the partner's coordinator from the crash draw for such genes as an
+  option, measured. Queue 66: relcheck at R58 after queue 65's R57 run. Open for R: why E's accepted deps lack X (B4b).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
