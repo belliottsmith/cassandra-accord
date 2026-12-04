@@ -41,7 +41,7 @@ public class RelationsTest
             @Override public int txnCount() { return keys.length; }
             @Override public TxnId txnId(int op) { return null; }
             @Override public List<Shard> shards(int op) { return List.of(); }
-            @Override public Id coordinator(int op) { return new Id(1); }
+            @Override public Id coordinator(int op) { return new Id(op + 1); }
             @Override public List<Shard> keyShards() { return List.of(); }
             @Override public boolean notifyClient(int op, java.util.function.Predicate<Id> reachable) { return false; }
             @Override public boolean giveUpIfUnknown(int op, java.util.function.Predicate<Id> reachable) { return false; }
