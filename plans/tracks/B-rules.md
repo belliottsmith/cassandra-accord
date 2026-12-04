@@ -4,6 +4,27 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-05 (evening): the timed data store built (`5d07fb92`); its check stopped at a control
+  failure, as instructed** (Results, "The timed data store"; `bench/BC-tds`; ~0.3 CPU-hours). Scenario options
+  `-data-latency` (law of a genome's chance per data-store operation) and `-data-latency-ms` (law of the maximum
+  delay, default 100): a delayed ListRead/ListWrite runs on the node's scheduler after 1..max ms, outside the store's
+  FIFO queue (`TimedDataStore`; Scenario's ListRead now takes the workload's executor, identity unless the option is
+  on). Off by default: Scenario, schedule and known-schedule Fingerprints identical; **features `f1f395c758d0d96a`**
+  (the new item `data-latency` only: `adcc8aa258e5375a` without it); the ten gate tests pass; `BurnTest -s 1`
+  956/0/41/2/1; glossary entry `data-store`. **It opens site 2's window:** `validateReply` in replica execution
+  detects a future write in 7.6e-2 of runs (0 in 150k before), and `replica-execution-detects` now fails (invariant
+  in `ListUpdate.apply` via `replicaExecuteFastApply`; unattributed only because site 2 has no activation count),
+  while `-detects-fixed` passes. **Control finding:** with `-data-latency 0.3/1 -data-latency-ms 5/200`,
+  `replica-execution-fixed` fails in **36.6% of runs** (keys 1, 914/2500; keys 2 also, 379 before the stop); the other
+  8 controls pass at keys 1 (2500 runs each, conformance on), and control, medium-path-quorum-fixed and
+  no-medium-path-fixed at keys 2. Diagnosis (3 reproducers alike): `Commands.replicaExecuteSlowApply` computes the
+  writes from the replica's own read, which (delayed) saw a write at or after executeAt, before its status check:
+  the race `Configure.validate` names when it forbids ReplicaExecution.ALL without `dataStoreDetectsFutureReads`
+  ("the read may race with its own write"). So it is **not a protocol bug: `replica-execution-fixed` is a
+  configuration the implementation declares invalid** (my 2026-12-04 note), and the timed store makes that
+  visible. Not run (stopped): keys-2 controls after the third, Scenario controls, the detects funnels. **Requests 21
+  (the control's fate) and 22 (the remaining check)** below.
+
 - **Checkpoint 2026-12-05 (later): the coordinator's replica-execution funnel task done** (Results, "replica-execution
   with blind writes"; `bench/BC-refunnel`; ~0.3 CPU-hours, one core). **Verdict: neither site's harm is reachable in
   this harness, and `replica-execution-detects` does not change that; no failure in 330k runs.** (1) Site 1 (the
@@ -507,6 +528,51 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### The timed data store (the coordinator's task, 2026-12-05; `5d07fb92`, `bench/BC-tds`)
+
+*Build.* `TimedDataStore.wrap(genome, base)` returns `base` unless `-data-latency` is set; else, per operation
+(each `executor.apply(store)` of a ListRead read or a ListWrite apply), with the genome's chance a per-store
+`AbstractAsyncExecutor` whose `execute` is `node.scheduler().once(run, 1 + nextInt(max), ms)`. Chance and maximum
+are drawn per genome from laws (`Genome.fromLaw`, shared with `-blind-writes`, whose draws are unchanged) on a
+stream seeded by the genome's base seed (`^ 0xDA7A57E0`), and the per-operation draws follow in execution order
+(deterministic). In the directed simulation the clock is frozen, so a delayed operation completes at a later clock
+advance, after any number of director decisions, in delay order among delayed operations and outside the store's
+FIFO order; its callback (a ReadData reply, a replica's apply, a command's Applied) runs there. Bootstrap fetches keep
+the store's queue (ListFetchCoordinator builds its own ListRead). `ScenarioOptions` prints both options in reproducer
+arguments (absent = off = legacy). FeatureCoverage item `data-latency` (` -data-latency 0.3/0.9 -data-latency-ms
+5/200`, 40 runs) claims `S.dataLatency`, `S.dataLatencyMillis`.
+
+*Effect on replica-execution (FaultFunnels, arm MB, keys 2, ops 1-4, blind writes, `-data-latency 0.5/1`, 2000
+runs):* under `-detects-fixed`, `validateReply` in `Commands` (replica execution) detects a future write in 7.6e-2
+of runs (passes in 2.0e-1), in ReadData 1.1e-2; 0 failures. Under `replica-execution-detects` many of the same seeds
+fail (`ListUpdate.apply`'s `prev.timestamp < executeAt` invariant from `replicaExecuteFastApply`: the skipped check);
+FaultBench reports them unattributed ("faults not activated, but it passes without them") because site 2 has no
+activation count (one, `0x5EED004F`, also activated site 1 and is attributed). So the fault becomes detectable by
+a general harness mechanism. Its rate was not measured (the check stopped first).
+
+*Controls (ActivationRates, schedule director, arm D = `-data-latency 0.3/1 -data-latency-ms 5/200`, `-conformance
+true`, 2500 matched runs per config, seed 0x5EED0000):*
+
+| config | keys 1 failed | keys 2 failed |
+|---|---|---|
+| control, medium-path-quorum-fixed, no-medium-path-fixed | 0 | 0 |
+| replica-execution-fixed | **0.366** (914, all invariant) | 379 before the stop |
+| track-stable-fixed, privileged-multi-key-fixed, control-epochs, privileged-epochs-fixed, replica-execution-detects-fixed | 0 | not run |
+
+*The control failure.* `ProtocolModifiers: replicaExecution=ALL ... fastWriteExecution=DISABLED
+dataStoreDetectsFutureReads=false` (the config forces detection off). Reproducer (`bench/BC-tds`, seed 0x5EED0447):
+`DirectedBurn -config replica-execution-fixed -director schedule -schedule-defaults 5 -keys 1 -conformance true
+-data-latency 0.3/1 -data-latency-ms 5/200 -genome 1592591431`. Stack: `ListUpdate.apply` (the read value is not
+before executeAt) < `Txn.execute` < `Commands.replicaExecuteSlowApply`, the same in 0x5EED0450, 0x5EED05A1, 0x5EED09C0.
+Without detection the replica's slow apply computes the writes (and the result it reports through
+`reportLocalExecution`) from the delayed read before checking the command's state; the read saw this write's own value
+or a later one (the coordinator's Apply landed while the read waited). `Configure.validate` forbids exactly this
+configuration ("ReplicaExecution.ALL requires dataStoreDetectsFutureReads ... the read may race with its own write"),
+and only the REPLICA_EXECUTION fault flag lets it through, which `-fixed` keeps by setting the per-run values directly.
+**Verdict: an invalid control, not a protocol bug.** The valid control (`replica-execution-detects-fixed`) passes.
+If the coordinator wants it confirmed beyond reading: the same reproducer with `dataStoreDetectsFutureReads` on should
+pass (that is `replica-execution-detects-fixed`'s setting, which passed 2500/2500 at keys 1).
 
 ### replica-execution with blind writes (the coordinator's task, 2026-12-05; `bench/BC-refunnel`)
 
@@ -1584,6 +1650,19 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 21 (decision, no CPU): `replica-execution-fixed` under the timed data store.** It fails ~37% of runs with
+`-data-latency` on because it runs a configuration the implementation forbids (Results, "The timed data store").
+Options: (a) remove it from @control and keep `replica-execution-detects-fixed` as the valid control (my
+preference: it is also the old fault's fixed twin only in the code sites, not in the configuration); (b) keep it
+and never combine it with `-data-latency`; (c) keep it, documented as expected to fail with the timed store.
+
+**Request 22 (the remaining check, ~1 CPU-hour, one core, from a clean worktree of `5d07fb92` or a later notes-only
+commit):** `bench/BC-tds/run.sh` with `CTL` lacking `replica-execution-fixed` (per Request 21 (a)): the 8 controls at
+keys 1 and 2 (2500 runs each), the Scenario controls (ParallelBench 1 x 40s each), and the four replica-execution
+funnels (10k each). Acceptance: 0 failures on the 8 controls; `replica-execution-detects` failing,
+`-detects-fixed` not. Then, if clean, the coordinator's full false-positive run with `-data-latency` on (e.g.
+@control 2 x 600s, both directors, keys 1 and 2).
 
 **Proposal 20 (not a run; the coordinator's call): a timed data store.** A per-store data executor for
 ListRead/ListWrite with simulated latency (option, e.g. `-data-latency`, legacy value 0 = today's FIFO store tasks),
