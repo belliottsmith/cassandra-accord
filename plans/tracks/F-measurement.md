@@ -2122,6 +2122,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   rule both "do not lose"; the trend is negative on the known faults. Adoption of fate modes decided with queue 70
   (MS = SHARED only; MR, MRS). Blind writes: adopt (neutral here, enables replica-execution activation).
 
+- **13:23, R63 (track-A `92dc7123`/`07cf97e6`, merge `e92c75a1`; Fingerprints identical; tests pass):** a fix: a run with the
+  relation gene replayed from its materialised schedule took other decisions (drawn runs unaffected; queue 70's counts
+  stand). track-A-gen6 (`7575cc71`/`6b682aca`): flipped -ops 1-4, blind writes 0/0.2/0.5 (keys 1-2 mix and ELECTORATE
+  READ already in); FeatureCoverage re-fit ahead of the pending switches; would-be schedule Fingerprints: MS
+  `14cc2a7642c2aaef`, MR `b149a0bb8d1feb7e`, MS+MR `0e94702cd5b4de5b`, neither `851b5b51ea80e2be`. To re-record after the
+  last switches: KnownDetections SCHEDULE_DEFAULTS 14 lines (12 detections + 2 passed), CONFORMANCE 2, HARD 2; U/E's
+  held-out lines; then gen-6 controls on all 9 controls. Replica-execution (A's reading): its first site's window may
+  never open with instant data-store operations. **BC fresh:** a funnel to settle that (1 core).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
