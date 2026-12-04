@@ -4,6 +4,15 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-05: not-accept-precommitted re-run with Track A's hold (R56) and SPLIT (R54)** (Results, "(c)
+  with Track A's hold and SPLIT"; `bench/BC-naphold`; ~1 CPU-hour, one core). **The funnel stops at step 5 as
+  before: 0 of 1.0M runs**. Step 4 (a PreCommitted store with a NotAccept in flight) is unchanged at 1.0-1.4e-4 in
+  every arm (M, MH, MHS, MHSA, MHX, MHXA), and every activation is at a store promised beyond. **Missing:** the hold
+  releases on R's BeginRecovery reaching r, which makes the NotAccept stale and rejected; X needs it released after
+  its own fetch, with R's ballot rounds lost to X (a release AFTER_FETCH coupled to SPLIT's lost ballot fate for the
+  same recipient), and a NotAccept holder that is an earlier invalidation. No genome detects. The funnel probe's
+  local-activation crash (an artefact counted as an attributed failure) is fixed (`FaultFunnels`, measurement only).
+
 - **Checkpoint 2026-12-04 (later): the coordinator's coverage task (does the list store satisfy
   `dataStoreDetectsFutureReads`?) done, report only** (Results, "dataStoreDetectsFutureReads and the list store").
   **Yes:** per key it stores the latest write's timestamp (with its unique HLC, merged by maximum), every read
@@ -678,6 +687,51 @@ for the ballot rounds plus FINAL for the Apply, i.e. **(ballot-round fate, final
 flows, N needs a per-recipient **hold of an earlier flow's request across a later flow's rounds** (held to Q until R's
 BeginRecovery, to X until after F), which neither mode addresses; and on genomes like this one, N must be sent early
 (G6 timeouts), as the late NotAccept only exists while the outcome is unknown, i.e. before any Apply.
+
+**(c) with Track A's hold and SPLIT (the coordinator's task, 2026-12-04/05; `bench/BC-naphold`, README there; one
+core, ~1 CPU-hour; branch fast-forwarded to `directed-burntest` `a02be8ae` for R56).** Funnel at keys 2 on
+not-accept-precommitted, arms M (TJ + M's crash laws), MH (+ `holdChance` 0.5, `holdKindWeights` 0.1/0.8/0.1), MHS
+(+ `fateSplitShare` 0.3), MHSA (+ `holdAllChance` 0.7), and the strongest MHX (`holdChance` 1, kinds 0/1/0, SPLIT 0.6)
+and MHXA (+ `holdAllChance` 1); 1.0M runs in all (`seed + i` matched within each file):
+
+| arm (runs, ops) | 2 NotAccept sent | 3 decided, NotAccept in flight | 4 PreCommitted, NotAccept in flight | 5 not promised beyond | activated (all rejected: promised beyond) | failed | B: a store PreCommitted unpromised (marginal) |
+|---|---|---|---|---|---|---|---|
+| M (100k, 1-2) | 0.31 | 0.22 | 1.3e-4 | **0** | | 0 | 8.7e-3 |
+| MH (100k, 1-2) | 0.33 | 0.23 | 1.3e-4 | **0** | | 0 | 7.8e-3 |
+| MHS (100k, 1-2) | 0.32 | 0.23 | 1.3e-4 | **0** | | 0 | 6.9e-3 |
+| MHSA (100k, 1-2) | 0.34 | 0.24 | 1.3e-4 | **0** | | 0 | 6.4e-3 |
+| M/MH/MHS/MHSA (50k each, 1-4) | | | 1.0-1.2e-4 | **0** | | 0 | |
+| MHX (200k, 1-2) | 0.33 | 0.24 | 1.1e-4 | **0** | 5.5e-5 | 0 | 5.1e-3 |
+| MHXA (200k, 1-2) | 0.36 | 0.26 | 1.4e-4 | **0** | 6.5e-5 | 0 | 3.3e-3 |
+
+Holds are drawn and enacted (`inv-MHS.txt`, 2,000 runs: a hold drawn in ~70% of runs, an AC round held in 25%,
+released met 19%, unmet 18%). **Verdict: the funnel stops where it did, at step 5 (0 in 1.0M runs, vs Scenario 2 in
+10k); the hold and SPLIT leave step 4 unchanged (1.0-1.4e-4 in every arm), and every activation is at a store
+already promised beyond the NotAccept's ballot.** The hold makes the unpromised PreCommitted replica (B) *rarer*
+(8.7e-3 -> 3.3e-3). **Why, and what is still missing.** (1) *The release is at the wrong moment for X.* A met hold
+delivers the held NotAccept to r immediately after R's BeginRecovery reached r, i.e. just after r promised R's
+ballot, so the NotAccept is always rejected: the hold builds the *stale* case (the replicas of R's quorum) but not
+X's. X needs the NotAccept held **past X's own fetch** (release when r's Waiting fetch of T is answered, or once r is
+PreCommitted), and with R's BeginRecovery, Accept and Commit never reaching r. A's R56 notes list this release ("X's
+hold until its fetch F is answered") as not built. The unmet path (R's BeginRecovery to r lost) rejoins the pending
+set with no condition on X's fetch. (2) *No coupling of the same recipient across the two genes.* The route needs
+the recipient whose held NotAccept is released late to be the recipient for whom R's SPLIT ballot fate is lost
+(X), and S (Apply only) to be in the other shard. The hold's draw (keyed by R's label) and R's SPLIT fates (keyed per
+recipient) are independent, so the conjunction is still a product. (3) *The NotAccept's source.* The hold's holder
+is X's coordinator in ~95% of drawn holds, whose AC rounds are mostly Accepts; the NotAccept of the Scenario route
+comes from an invalidation at b1 by an earlier flow (holder "previous recovery", ~5% of drawn holds, and only for R's
+index > 1). I did not measure which holds held a NotAccept (the funnel does not see the hold). **Proposal for Track
+A (general, not fault-specific):** a release mode for a held request to r, *after r's next fetch of the transaction
+is answered* (a Waiting/Home CheckStatus reply delivered to r), drawn per hold (e.g. `holdReleaseWeights` MET /
+AFTER_FETCH / UNMET), and, for SPLIT flows, a keyed option to make one recipient's ballot fate lost *together with*
+its held request's AFTER_FETCH release (the X row), plus a holder that is the previous flow's invalidation.
+**A probe bug, fixed:** the funnel's activation hook cast the last delivered message to NotAccept; an activation
+by a local NotAccept (at its sender, not a delivery) then threw inside the run, which counted as an attributed
+failure (seed `0x5EED8C45`, ops 1-4, arms M and MH: `ClassCastException`, passes without the probe). It now marks
+"activated outside a NotAccept delivery (local?)". FAIL lines print the root cause. The two Scenario detections
+of `nap-scn-1-2.txt` re-checked with the fixed probe: genuine (`Cannot instantiate NotAcceptedWithoutDefinition for
+status PreCommitted`). Earlier schedule-director funnels recorded no FAIL, so none was affected. **No genome
+detects.**
 
 **dataStoreDetectsFutureReads and the list store (the coordinator's coverage task, 2026-12-04; from the code, no
 fault sites read; report only).** *What the flag promises* (`accord.api`, `accord.messages.ReadData`; there is no

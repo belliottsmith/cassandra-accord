@@ -372,7 +372,11 @@ public final class FaultFunnels
             for (DelayedCommandStore store : LocalCommands.stores(to))
             {
                 Command c = LocalCommands.get(store, delivering);
-                if (c != null && c.saveStatus().status == Status.PreCommitted)
+                if (c == null || c.saveStatus().status != Status.PreCommitted) continue;
+                // (a NotAccept processed locally, at its sender, is not a delivery: the last delivery is then another message)
+                if (!(deliveringMessage.message() instanceof Accept.NotAccept))
+                    mark("activated outside a NotAccept delivery (local?) at a store " + (c.partialTxn() == null ? "without" : "with") + " the definition, " + c.saveStatus() + ", promised " + (c.promised().equals(accord.primitives.Ballot.ZERO) ? "ZERO" : "non-zero"));
+                else
                     mark("activated at a store " + (c.partialTxn() == null ? "without" : "with") + " the definition, " + c.saveStatus()
                          + (c.promised().compareTo(((Accept.NotAccept) deliveringMessage.message()).ballot) > 0 ? ", promised beyond its ballot (rejected)" : ", not promised beyond"));
             }
@@ -395,6 +399,10 @@ public final class FaultFunnels
                 reach(d);
             }
             if (!precommittedEver.isEmpty()) mark("some replica PreCommitted");
+            // (the round search's sub-goals, as marginals)
+            if (!applySent.isEmpty()) mark("an Apply sent");
+            if (!precommittedUnpromised.isEmpty()) mark("a store PreCommitted with promise <= the NotAccept ballot (or ZERO)");
+            if (!precommittedUnpromised.isEmpty() && !notAccept.isEmpty()) mark("... and a NotAccept sent for it");
             for (String cause : causes.keySet()) mark("PreCommitted after delivery of " + cause);
             if (window.isEmpty() && activated) mark("activated outside the observed window");
         }
@@ -539,6 +547,31 @@ public final class FaultFunnels
         }
     }
 
+    /** as FaultBench.outcome, keeping the failure's cause (class and message, cut) in {@code cause[0]} */
+    static String outcomeWithCause(Genome genome, DirectedBurn.Result result, String[] cause)
+    {
+        cause[0] = null;
+        try
+        {
+            DirectedBurn.run(genome, result);
+            return "passed";
+        }
+        catch (accord.burn.SimulationException e)
+        {
+            Throwable c = e.getCause() == null ? e : e.getCause();
+            Throwable root = c;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            for (Throwable sup : c.getSuppressed()) { root = sup; while (root.getCause() != null && root.getCause() != root) root = root.getCause(); break; }
+            StackTraceElement[] st = root.getStackTrace();
+            String text = c.getClass().getSimpleName() + ": " + c.getMessage() + " <- " + root.getClass().getSimpleName() + ": " + root.getMessage()
+                          + (st.length > 0 ? " at " + st[0] : "") + (st.length > 1 ? " < " + st[1] : "");
+            cause[0] = text.length() > 400 ? text.substring(0, 400) + "..." : text;
+            return FaultBench.isBudgetExceeded(c) ? "limit" : FaultBench.classify(c);
+        }
+    }
+
+    static final String[] lastCause = new String[1];
+
     static Probe probe(String fault)
     {
         switch (fault)
@@ -657,7 +690,7 @@ public final class FaultFunnels
                     Faults.onActivated = f -> { if (cfg.faults.contains(f)) probe.onActivated(f); if (prior != null) prior.accept(f); };
                 };
                 long before = FaultBench.activations(cfg.faults);
-                String outcome = FaultBench.outcome(genome, r);
+                String outcome = outcomeWithCause(genome, r, lastCause);
                 Faults.onActivated = null;
                 probe.finish();
                 boolean failed = !"passed".equals(outcome);
@@ -669,7 +702,7 @@ public final class FaultFunnels
                 for (String m : probe.marginals) marginals.get(a).merge(m, 1L, Long::sum);
                 if (depth >= (examplesDepth < 0 ? chain.length : examplesDepth) && !failed && deepest.get(a).size() < examples) deepest.get(a).add(String.format("0x%X", seed + i));
                 if (failed && failures)
-                    System.out.printf("FAIL %s %s seed 0x%X depth %d outcome %s attributed %s%n", fault, armNames.get(a), seed + i, probe.depth, outcome, why == null ? "yes" : "no (" + why + ")");
+                    System.out.printf("FAIL %s %s seed 0x%X depth %d outcome %s attributed %s cause %s%n", fault, armNames.get(a), seed + i, probe.depth, outcome, why == null ? "yes" : "no (" + why + ")", lastCause[0]);
                 cpu[a] += r.cpuNanos / 1e9;
             }
         }
