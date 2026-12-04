@@ -784,11 +784,21 @@ public class Schedule
          * from every recipient until L's PreAccept has QUORUM replies, R starts where X's PreAccept has been, a relation
          * anchor on the partner's coordinator rounds follows its recovery's rounds when the coordinator can no longer
          * reach it, and R's partner is re-resolved by TxnId order once both are issued; 1 = R55-R56's (texts without the
-         * token)
+         * token); 3 (R59) = R's anchor on the partner's decision by any flow, live relation holds released before a
+         * quiescence start; 4 (R60, the default) = the LATE values and BRIDGE also hold L's Accept from the recipients X's
+         * PreAccept has reached until L has decided (an Accept's replies add deps)
          */
-        public int relVersion = 3;
+        public int relVersion = 4;
         /** (R59) whether a coordinator a relation gene needs decided (LATE_BLIND_DECIDED's, BRIDGE's L; EARLY_COMMITTED_BLIND's E) does not crash (false: as drawn) */
         public boolean relPartnerNoCrash = false;
+        /**
+         * (R60) which live relation holds are released before a quiescence start (relVersion 3 on): OLDEST (R59; texts
+         * without the token), the oldest of any; OWN_FIRST (the default), first those of the flow the release anchor waits on (its own
+         * messages, e.g. L's PreAccept held until L has decided), then the others; OWN_ONLY, only its own, the others (e.g.
+         * X's PreAccept held from L's voters) kept through the quiescence start, released by their anchor or when nothing
+         * else can happen
+         */
+        public QuiesceHolds relQuiesceHolds = QuiesceHolds.OWN_FIRST;
         /**
          * the chance a planned recovery R carries a hold (Track A R56; BC's second ingredient; A-control.md "The hold
          * across a recovery"): the rest of its holder's (X's coordinator, or the previous recovery) rounds of one kind,
@@ -1346,7 +1356,7 @@ public class Schedule
             copy.fateFinalShare = fateFinalShare;
             copy.fateSplitShare = fateSplitShare;
             copy.relLateBlindDecided = relLateBlindDecided; copy.relLateBlindAccepted = relLateBlindAccepted; copy.relEarlyAboveDep = relEarlyAboveDep;
-            copy.relFocusChance = relFocusChance; copy.relContrast = relContrast; copy.relVersion = relVersion; copy.relPartnerNoCrash = relPartnerNoCrash;
+            copy.relFocusChance = relFocusChance; copy.relContrast = relContrast; copy.relVersion = relVersion; copy.relPartnerNoCrash = relPartnerNoCrash; copy.relQuiesceHolds = relQuiesceHolds;
             copy.relEarlyAboveBlindDecides = relEarlyAboveBlindDecides; copy.relEarlyCommittedBlind = relEarlyCommittedBlind; copy.relBridge = relBridge; copy.relPrivilegedBlind = relPrivilegedBlind;
             copy.holdChance = holdChance; copy.holdAllChance = holdAllChance; copy.holdKindWeights = holdKindWeights.clone();
             copy.laws = laws;
@@ -1587,6 +1597,8 @@ public class Schedule
     public int relVersion = 1;
     /** see {@link Options#relPartnerNoCrash} (text: a sixth {@code relations} token {@code noPartnerCrash}) */
     public boolean relPartnerNoCrash;
+    /** see {@link Options#relQuiesceHolds} (text: a {@code relations} token {@code quiesce=<value>} unless OLDEST) */
+    public QuiesceHolds relQuiesceHolds = QuiesceHolds.OLDEST;
     /** see {@link Options#holdChance} (text {@code holds chance kindWeights all}; 0: none) */
     public float holdChance, holdAllChance;
     public @javax.annotation.Nullable float[] holdKindWeights;
@@ -1595,6 +1607,8 @@ public class Schedule
 
     /** a planned flow's fate structure (see {@link #drawKey}) */
     public enum FateMode { FRESH, SHARED, FINAL, SPLIT }
+    /** see {@link Options#relQuiesceHolds} */
+    public enum QuiesceHolds { OLDEST, OWN_FIRST, OWN_ONLY }
 
     /** @return the fate mode of the planned flow with this label, keyed by the levels seed and the label (FRESH without shares) */
     public FateMode fateMode(String flowLabel)
@@ -2394,7 +2408,7 @@ public class Schedule
             if (fateSharedShare > 0 || fateFinalShare > 0 || fateSplitShare > 0)
                 sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append(fateSplitShare > 0 ? " " + fateSplitShare : "").append('\n');
             if (holdChance > 0) sb.append("holds ").append(holdChance).append(' ').append(floats(holdKindWeights)).append(' ').append(holdAllChance).append('\n');
-            if (relationWeights != null) sb.append("relations ").append(floats(relationWeights)).append(' ').append(relFocusChance).append(' ').append(relContrast).append(relVersion > 1 || relPartnerNoCrash ? " " + relVersion : "").append(relPartnerNoCrash ? " noPartnerCrash" : "").append('\n');
+            if (relationWeights != null) sb.append("relations ").append(floats(relationWeights)).append(' ').append(relFocusChance).append(' ').append(relContrast).append(relVersion > 1 || relPartnerNoCrash || relQuiesceHolds != QuiesceHolds.OLDEST ? " " + relVersion : "").append(relPartnerNoCrash ? " noPartnerCrash" : "").append(relQuiesceHolds != QuiesceHolds.OLDEST ? " quiesce=" + relQuiesceHolds : "").append('\n');
             for (java.util.Map.Entry<String, String> e : relationGenes.entrySet())
             {
                 int colon = e.getKey().lastIndexOf(':');
@@ -2732,7 +2746,13 @@ public class Schedule
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
                     case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
                     case "holds": schedule.holdChance = Float.parseFloat(tokens[1]); schedule.holdKindWeights = parseFloats(tokens[2]); schedule.holdAllChance = Float.parseFloat(tokens[3]); break;
-                    case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); schedule.relVersion = tokens.length > 4 ? Integer.parseInt(tokens[4]) : 1; schedule.relPartnerNoCrash = tokens.length > 5 && tokens[5].equals("noPartnerCrash"); break;
+                    case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); schedule.relVersion = tokens.length > 4 ? Integer.parseInt(tokens[4]) : 1; schedule.relPartnerNoCrash = false; schedule.relQuiesceHolds = QuiesceHolds.OLDEST;
+                        for (int i = 5 ; i < tokens.length ; ++i)
+                        {
+                            if (tokens[i].equals("noPartnerCrash")) schedule.relPartnerNoCrash = true;
+                            else if (tokens[i].startsWith("quiesce=")) schedule.relQuiesceHolds = QuiesceHolds.valueOf(tokens[i].substring("quiesce=".length()));
+                        }
+                        break;
                     case "relation": schedule.relationGenes.put(tokens[1] + ':' + tokens[2], String.join(" ", java.util.Arrays.copyOfRange(tokens, 3, tokens.length))); break;
                     case "otherCoordAnchors": schedule.anchorOtherCoordChance = Float.parseFloat(tokens[1]); schedule.otherCoordAnchorWeights = parseFloats(tokens[2]); break;
                     case "fetchAnchors": schedule.fetchPhaseWeights = parseFloats(tokens[1]); break;
@@ -2872,6 +2892,7 @@ public class Schedule
         relContrast = any ? options.relContrast : 0;
         relVersion = any ? options.relVersion : 1;
         relPartnerNoCrash = any && options.relPartnerNoCrash;
+        relQuiesceHolds = any ? options.relQuiesceHolds : QuiesceHolds.OLDEST;
     }
 
     public Schedule copy()

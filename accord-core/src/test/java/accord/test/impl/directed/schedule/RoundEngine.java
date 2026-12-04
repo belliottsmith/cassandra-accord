@@ -762,6 +762,7 @@ public class RoundEngine extends ScheduleDirector
             {
                 pendingSet.remove(met);
                 counts.merge("hold released met", 1, Integer::sum);
+                noteHeldRelease(met, "met");
                 return released(true, count(deliver(met, "levels release hold met", null)));
             }
         }
@@ -812,14 +813,26 @@ public class RoundEngine extends ScheduleDirector
         {
             // (R59: before any quiescence start, a relation hold (one released by an anchor) still live is released, oldest
             //  first: its flow may need the held message to progress, and a recovery started now would preempt it)
-            for (Map.Entry<InFlight, Relations.Hold> e : heldBy.entrySet())
+            //  (R60, relQuiesceHolds: OWN_FIRST, first the holds of the flow the release anchor waits on, its own messages;
+            //  OWN_ONLY, only those, the others kept through the quiescence start: releasing X's PreAccept to L's voters
+            //  before L has decided lets L witness X)
+            Schedule.QuiesceHolds mode = schedule.relQuiesceHolds;
+            for (int pass = mode == Schedule.QuiesceHolds.OLDEST ? 1 : 0 ; pass < (mode == Schedule.QuiesceHolds.OWN_ONLY ? 1 : 2) ; ++pass)
             {
-                InFlight m = e.getKey();
-                if (e.getValue().releaseAnchor == null || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
-                heldBy.remove(m);
-                pendingSet.remove(m);
-                counts.merge("hold released before quiescence starts", 1, Integer::sum);
-                return released(true, count(deliver(m, "levels release hold quiescence", null)));
+                for (Map.Entry<InFlight, Relations.Hold> e : heldBy.entrySet())
+                {
+                    InFlight m = e.getKey();
+                    Relations.Hold h = e.getValue();
+                    if (h.releaseAnchor == null || !pendingSet.containsKey(m) || !inFlightSet.contains(m)) continue;
+                    boolean own = h.holder.equals("T" + h.releaseAnchor.op + ".COORD");
+                    if (pass == 0 && !own) continue;
+                    heldBy.remove(m);
+                    pendingSet.remove(m);
+                    counts.merge("hold released before quiescence starts", 1, Integer::sum);
+                    counts.merge("hold released before quiescence starts " + (own ? "own" : "other"), 1, Integer::sum);
+                    noteHeldRelease(m, "before quiescence starts");
+                    return released(true, count(deliver(m, "levels release hold quiescence", null)));
+                }
             }
         }
         if (faultsAndHeals(simulation, true))
@@ -879,7 +892,7 @@ public class RoundEngine extends ScheduleDirector
             {
                 // (nothing else can happen: the oldest live held message is released)
                 for (InFlight m : heldBy.keySet()) if (pendingSet.containsKey(m) && inFlightSet.contains(m)) { release = m; break; }
-                if (release != null) { heldBy.remove(release); counts.merge("hold released quiescence", 1, Integer::sum); }
+                if (release != null) { heldBy.remove(release); counts.merge("hold released quiescence", 1, Integer::sum); noteHeldRelease(release, "quiescence"); }
             }
             if (release != null && early(release, simulation.isWorkComplete() ? "drain" : "at quiescence"))
                 return redecide(simulation, choices);
@@ -2328,7 +2341,7 @@ public class RoundEngine extends ScheduleDirector
             if (!pendingSet.containsKey(m) || !inFlightSet.contains(m)) { it.remove(); continue; }
             int state = holdState(e.getValue(), m.dst());
             if (state == 1 && met == null) { it.remove(); met = m; continue; }
-            if (state == -1) { it.remove(); counts.merge("hold released unmet", 1, Integer::sum); continue; }
+            if (state == -1) { it.remove(); counts.merge("hold released unmet", 1, Integer::sum); noteHeldRelease(m, "unmet"); continue; }
             if (state == 0)
             {
                 if (reserved == null) reserved = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -2388,6 +2401,17 @@ public class RoundEngine extends ScheduleDirector
         }
     }
 
+    /** (measurement, R60) per held request released, by its flow's label, round kind and recipient: how it was released */
+    private final Map<String, String> heldReleases = new HashMap<>();
+
+    private void noteHeldRelease(InFlight m, String why)
+    {
+        if (relations == null) return;
+        Round p = parts.round(m);
+        SFlow sf = p == null ? null : flowOf(p.flow);
+        if (sf != null) heldReleases.putIfAbsent(sf.genes.label() + ' ' + p.roundKind + ' ' + m.dst(), why);
+    }
+
     private void relationTrace(int l)
     {
         for (Relations.Request r : relations.requests)
@@ -2397,18 +2421,27 @@ public class RoundEngine extends ScheduleDirector
             Id xNode = context.coordinator(r.x), lNode = context.coordinator(l);
             counts.merge(what + "L's coordinator " + (lNode.equals(xNode) ? "is X's" : "is not X's"), 1, Integer::sum);
             Set<String> how = new java.util.TreeSet<>();
-            for (Round pa : parts.roundsOf("T" + l, Levels.RoundKind.PRE_ACCEPT))
+            // (R60: also L's Accept repliers, whose replies add deps too, and for X's held PreAccept how it was released)
+            List<Round> lrounds = new ArrayList<>(parts.roundsOf("T" + l, Levels.RoundKind.PRE_ACCEPT));
+            lrounds.addAll(parts.roundsOf("T" + l, Levels.RoundKind.ACCEPT));
+            for (Round pa : lrounds)
             {
                 if (pa.flow.kind != Flow.Kind.COORD || pa.ballot != 0) continue;
+                String in = pa.roundKind == Levels.RoundKind.ACCEPT ? "AC: " : "";
                 for (Id v : pa.replied.keySet())
                 {
                     long at = Roles.witnessedAt(pa, v);
-                    if (v.equals(xNode)) { how.add("X's node"); continue; }
+                    if (v.equals(xNode)) { how.add(in + "X's node"); continue; }
                     for (Levels.RoundKind k : KIND_ORDER)
                         for (Round xr : parts.roundsOf(xl, k))
-                            if (Roles.witnessedAt(xr, v) < at) how.add(xr.flow.kind + " " + xr.kind);
+                            if (Roles.witnessedAt(xr, v) < at)
+                            {
+                                SFlow xf = flowOf(xr.flow);
+                                String held = xf == null ? null : heldReleases.get(xf.genes.label() + ' ' + xr.roundKind + ' ' + v);
+                                how.add(in + xr.flow.kind + " " + xr.kind + (held == null ? "" : " (held, released " + held + ")"));
+                            }
                     for (Round xr : parts.roundsOf(xl, Levels.RoundKind.RECOVER))
-                        if (Roles.witnessedAt(xr, v) < at) how.add(xr.flow.kind + " " + xr.kind);
+                        if (Roles.witnessedAt(xr, v) < at) how.add(in + xr.flow.kind + " " + xr.kind);
                 }
             }
             if (how.isEmpty()) how.add("none (L's voters lacked X when reached)");

@@ -356,7 +356,13 @@ public final class Relations
     /** @return a hold of the holder's PreAccept (every recipient, or those {@code reachedBy}'s PreAccept has reached, or one node) until op has sent a decision round */
     private Hold untilDecided(String name, String holder, int op, @Nullable String reachedBy, @Nullable Id node)
     {
-        Hold h = new Hold(name, holder, Levels.RoundKind.PRE_ACCEPT, true, "T" + op + ".COORD", op, Levels.RoundKind.PRE_ACCEPT);
+        return untilDecided(name, holder, Levels.RoundKind.PRE_ACCEPT, op, reachedBy, node);
+    }
+
+    /** @return a hold of the holder's rounds of the kind (as above) until op has sent a decision round */
+    private Hold untilDecided(String name, String holder, Levels.RoundKind kind, int op, @Nullable String reachedBy, @Nullable Id node)
+    {
+        Hold h = new Hold(name, holder, kind, true, "T" + op + ".COORD", op, kind);
         h.releaseAnchor = new RoundEngine.Anchor(op, Levels.RoundKind.COMMIT, 's', Levels.Level.NONE, false);
         h.onlyReachedBy = reachedBy;
         h.onlyNode = node;
@@ -433,6 +439,15 @@ public final class Relations
                     own2.releaseAnchor = hold.releaseAnchor;
                     own2.onlyReachedBy = xl;
                     holds.add(own2);
+                    if (schedule.relVersion >= 4)
+                    {
+                        // (R60: and L's Accept to those too: an Accept's replies add deps, so X's node's reply alone lets
+                        //  L witness X; traced at R60 in ~30% of LATE_BLIND_DECIDED genes)
+                        Hold own3 = new Hold(gene + ":LA", pl + ".COORD", Levels.RoundKind.ACCEPT, true, pl + ".COORD", p, Levels.RoundKind.ACCEPT);
+                        own3.releaseAnchor = hold.releaseAnchor;
+                        own3.onlyReachedBy = xl;
+                        holds.add(own3);
+                    }
                 }
                 heads.add(new Head(p, r.key, Levels.RoundKind.PRE_ACCEPT, null, r.value, "L/PA UNREACHED(X,PA)", m -> List.of(id -> !roles().voted(xl, id))));
                 if (r.value == Value.LATE_BLIND_DECIDED)
@@ -493,7 +508,14 @@ public final class Relations
                 heads.add(new Head(x, r.key, Levels.RoundKind.RECOVER, r.label, r.value, "R/BR REACHED(L,CM)", m -> List.of(id -> roles().decided(pl, id))));
                 if (schedule.relVersion >= 2)
                     // (R58: L's PreAccept held from the recipients X's has reached until L has decided: L witnesses Z, not X)
+                {
                     holds.add(untilDecided(gene + ":L", pl + ".COORD", p, xl, null));
+                    if (schedule.relVersion >= 4)
+                    {
+                        // (R60: and L's Accept to those too, whose replies add deps)
+                        holds.add(untilDecided(gene + ":LA", pl + ".COORD", Levels.RoundKind.ACCEPT, p, xl, null));
+                    }
+                }
                 break;
             }
             case PRIVILEGED_BLIND:
