@@ -4,6 +4,30 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-06 (queue 73 step (1) done: re-record KnownDetections at generation 6; checkpoint R65).** On
+  `track-A-gen6`, **`9fdaa3c6`**: `KnownDetections.SCHEDULE` = `-schedule-defaults 6`, `SCHEDULE_5` for the pinned
+  lines. From `bench/A-g6-rerecord/repro-all.txt` (20 candidates, each detecting under Reproducers' replay and passing
+  without its fault), the first candidate per fault, except privileged-commit-fail-stable's second (`chosen`, so
+  ChosenValues stays in the baseline): instability 732163170586909539 (invariant), discard k1 -365355925706173443,
+  stable-fast-ignore-promised 6009012205120136540 (invariant), privileged-commit-fail-stable -4096472190813272486
+  (chosen), medium-path-quorum -3485841722458696414, privileged-skip-earlier-wait 5031658210138652144,
+  privileged-coord-wp -7130561307319863799, rejected-no-medium-path -2495271138074119601, committed-no-wait
+  732163170586909539, recover-accept-skip-wait 5031658210138652144, discard k2 1064973671171624683 (agreement unless
+  noted). (Two genomes serve two faults each: the directed searches start every config's trial from the same loop
+  seed; each line passes without its own config's faults.) **CONFORMANCE/HARD** from 5031658210138652144 (checked
+  both candidates with a one-off driver): recover-accept-skip-wait conformance / hard conformance,
+  privileged-skip-earlier-wait conformance / hard agreement, as at generation 5. **Pinned at generation 5:**
+  fast-quorum-medium-path (not found by the directed or guided searches; Reproducers `-nearby 5000` around its gen-5
+  genome at gen 6: none, ~40 s), the two privileged-multi-key "passed" regression lines, SCHEDULE_PINNED
+  (propose-no-mark-unstable with TJ params; BC's replica-execution-detects with `-data-latency 0.5/1`), and
+  `RecoverAwaitDiagnosis`' seeds (via `SCHEDULE_5`). `KnownDetections` main: every line as expected.
+  - **Gates:** every directed test, DirectedBurnTest, WritesTest; BurnTest -s 1 956/0/41/2/1.
+  - **Final generation-6 Fingerprints (track-A-gen6 `9fdaa3c6`):** Scenario **3b97ed3b913d544d**, schedule
+    **0e94702cd5b4de5b**, known-schedule **3cf06791e5f60584** (was 89c18d243ec7d15d), features
+    **abd6af3a4f6268c0** (was abd6c24e006b3bc3: Fingerprint's features line hashes the CONFORMANCE lines).
+  - **Requests:** queue 73's (2) controls and (3) benchmarks unchanged (`C=b1cf8e4d`: KnownDetections is test-side;
+    the runs are identical at `9fdaa3c6`). **Checkpoint R65.**
+
 - **2026-12-05 late evening (the coordinator's generation-6 decision after queue 70: MRS; checkpoint R64).** `track-A`
   fast-forwarded to 0204120d. **`track-A-gen6`:** `0f798bd4` merges track-A and `directed-burntest` (BC's timed data
   store, replica-execution attribution, @control change; one conflict, `ScenarioOptions.toString`, both sides kept:
