@@ -4,6 +4,21 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-04 later (the coordinator's task after R55's merge b1daab91: the rest of R's values, the hold first;
+  checkpoint R56, in progress).** `track-A` fast-forwarded to b1daab91. Semantics first (Design, "The hold across a
+  recovery").
+  - **Built `565e8416` (off by default): the hold across a recovery**, options `holdChance` (0 = off),
+    `holdAllChance` 0.3, `holdKindWeights` PA/AC/CM 0.2/0.6/0.2; text `holds c w,w,w a`. Fingerprints off:
+    **Scenario 3b97ed3b913d544d, schedule 083921c2eb400c45, known-schedule 89c18d243ec7d15d identical; features
+    af97296daae6df91** (item `hold`: 3 claims COVERED 12/10/10 of 60). RelationsTest (5), ExplainerSync,
+    LawsTest, FeatureCoverageTest, KnownDetections, DirectedHarness, DirectedBurnTest pass; BurnTest -s 1
+    956/0/41/2/1; materialisation with holds and relations on replays. Inventory (control, TJ+M+holdChance 0.5, ops
+    1-4, keys 1, 2,000 runs, `bench/A-r55/inv-H-k1.txt`): a hold drawn in ~75% of runs (holder coordinator ~95%; AC
+    65%), messages held in ~50% (AC rest 30%, PA rest 19%, AC cut 12%), released met in 40% of runs (3.1 per run
+    with), unmet 36%, quiescence 0. Sanity (`sanity-h.sh` -> `ARH-*.txt`, AR -failures true 1,500 runs, control and
+    control-epochs, keys 1 and 2, M|MH): 0 failed.
+  - Glossary fix: texts are comma-separated (`relations w,w,w focus contrast`), not slashes as R55's notes said.
+
 - **2026-12-04 (the coordinator's task: the relation gene, the user's direction 3; checkpoint R55).** `track-A`
   fast-forwarded to `directed-burntest` (2fea360f). Semantics first (Design, "The relation gene", `6ed2ea1d`),
   then **built `5c0f0324` (off by default)**. Bench `bench/A-r55/` (`mr.params`, `sanity.sh` -> `AR-*.txt`,
