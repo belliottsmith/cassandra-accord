@@ -2031,6 +2031,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   TxnId. **A's 2x2 screen (c) held** until the gene passes R's marks (D.4); A is building the hold now. R-relcheck run
   deferred to A's next compilation.
 
+- **00:25, R56 merged (track-A `6a7a48a5`/`2e1a2123`, merge `1d973541`; features `7e1b61dd71d5eb57`, others identical;
+  tests pass; BurnTest unchanged):** the hold across a recovery (`holdChance`, `holdAllChance` 0.3, `holdKindWeights`
+  PA/AC/CM 0.2/0.6/0.2: a planned recovery R of X holds one kind of its holder's requests to recipients outside the cut,
+  delivered stale when R's BeginRecovery/BeginInvalidation reaches them); the remaining relation values (two Z values via
+  a generalised hold, BRIDGE, PRIVILEGED_BLIND): void ~85% at keys 1 (need 3 conflicting transactions on a key). Controls
+  sanity clean. A resumed on R's D.3 fixes (cross-flow hold, start R where X is known, longer anchor fallback, partner by
+  TxnId), then R's relcheck; (d) MRZ/MH controls and (e) wait. BC resumed: not-accept-precommitted with the hold and
+  SPLIT (1 core, ~1.5 CPU-h).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
