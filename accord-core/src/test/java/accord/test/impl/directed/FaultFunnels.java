@@ -422,10 +422,18 @@ public final class FaultFunnels
     }
 
     /**
-     * replica-execution (ReadData.actionFor answers OBSOLETE to a read of a blind write already PreApplied, and
-     * Commands skips validateReply). Route: a single-key blind write W; a replica X reaches PreApplied for W (replica
-     * execution) while the coordinator's read of W to X is still in flight; it is then delivered (activation); the
-     * coordinator lacks the reply it needs (a stall, or a wrong uniqueHlc).
+     * replica-execution and replica-execution-detects (and their -fixed configs; the same probe). Site 1:
+     * ReadData.actionFor answers OBSOLETE (Redundant) to the coordinator's read of a blind write already PreApplied,
+     * where the fix executes it (reading nothing, replying with the uniqueHlc). Route: a single-key blind write W; a
+     * replica X reaches PreApplied for W (replica execution) while the coordinator's read of W to X is in flight; it is
+     * delivered (activation); the coordinator lacks the reply it needs. Marginals ("S1 ...", per run) follow such a W:
+     * the replies to its reads from replicas that had applied it, whether the coordinator got any ReadOk, the client's
+     * outcome, and whether a later conflicting write was already applied at X when the read arrived. Site 2 (reachable
+     * only with writes bypassing the safe store, i.e. replica-execution-detects): a replica's own execution of a
+     * non-blind write reads asynchronously (a later task on the store) and, under the fix, applies only if the data
+     * read holds no write at or above its uniqueHlc; the fault skips that check. Marginals ("S2 ...") count the
+     * window: ListData.validateReply detecting a future write, by caller (under -fixed configs this is exactly where
+     * the fault would apply with wrong data), and an Apply delivered where such a write is ReadyToExecute.
      */
     static final class ReplicaExecution extends Probe
     {
@@ -436,15 +444,57 @@ public final class FaultFunnels
         }
 
         final Set<TxnId> readSent = new LinkedHashSet<>(), window = new LinkedHashSet<>(), deliveredLate = new LinkedHashSet<>(), blind = new LinkedHashSet<>();
+        final Set<TxnId> nonBlind = new LinkedHashSet<>(), gotReadOk = new LinkedHashSet<>();
+        final Map<TxnId, Object> keyOf = new HashMap<>();
+        final Map<TxnId, String> outcome = new HashMap<>();
+
+        @Override void attach(DirectedSimulation sim, Genome genome)
+        {
+            super.attach(sim, genome);
+            accord.impl.list.ListData.onValidate = this::validated;
+        }
+
+        void validated(TxnId id, boolean passed)
+        {
+            String caller = StackWalker.getInstance().walk(s -> s.map(f -> f.getClassName())
+                                                                 .filter(c -> c.startsWith("accord.local.Commands") || c.startsWith("accord.messages."))
+                                                                 .findFirst().orElse("other"));
+            caller = caller.substring(caller.lastIndexOf('.') + 1);
+            int dollar = caller.indexOf('$');
+            if (dollar > 0) caller = caller.substring(0, dollar);
+            mark("S2 validateReply " + (passed ? "passed" : "detected a future write") + ", in " + caller + (blind.contains(id) ? " (blind W)" : nonBlind.contains(id) ? " (non-blind single-key W)" : ""));
+        }
+
+        @Override public void onClientReply(accord.impl.basic.Packet reply)
+        {
+            if (!(reply.message instanceof accord.impl.list.ListResult)) return;
+            accord.impl.list.ListResult r = (accord.impl.list.ListResult) reply.message;
+            if (r.txnId != null && r.status() != accord.impl.list.ListResult.Status.HeartBeat && r.status() != accord.impl.list.ListResult.Status.Other)
+                outcome.putIfAbsent(r.txnId, r.status().name());
+        }
 
         @Override void sent(DirectedNetwork.InFlight m, TxnId id)
         {
-            if (m.message() instanceof ReadData && isClient(id)) readSent.add(id);
-            if (m.message() instanceof accord.messages.PreAccept && id.kind() == Txn.Kind.Write)
+            Object msg = m.message();
+            if (msg instanceof ReadData && isClient(id)) readSent.add(id);
+            if (m.isReply() && id != null && blind.contains(id) && (msg instanceof ReadData.ReadOk || msg instanceof ReadData.CommitOrReadNack))
             {
-                accord.primitives.PartialTxn txn = ((accord.messages.PreAccept) m.message()).partialTxn;
-                if (txn != null && txn.read() != null && txn.read().keys().isEmpty() && txn.keys().size() == 1) blind.add(id);
-                else if (txn != null && (txn.read() == null || txn.read().keys().isEmpty())) mark("blind write of " + txn.keys().size() + " keys");
+                Node from = sim.nodes().get(m.src());
+                Status s = from == null ? Status.NotDefined : statusAt(from, id);
+                boolean ok = msg instanceof ReadData.ReadOk;
+                if (ok) gotReadOk.add(id);
+                if (s == Status.PreApplied || s == Status.Applied)
+                    mark("S1 a read of a blind W answered " + (ok ? "ReadOk" : msg.toString()) + " by a replica that had applied W");
+            }
+            if (msg instanceof accord.messages.PreAccept && id.kind() == Txn.Kind.Write)
+            {
+                accord.primitives.PartialTxn txn = ((accord.messages.PreAccept) msg).partialTxn;
+                if (txn == null) return;
+                boolean noRead = txn.read() == null || txn.read().keys().isEmpty();
+                if (noRead && txn.keys().size() == 1) blind.add(id);
+                else if (noRead) mark("blind write of " + txn.keys().size() + " keys");
+                else if (txn.keys().size() == 1) nonBlind.add(id);
+                if (txn.keys().size() == 1) keyOf.putIfAbsent(id, txn.keys().get(0));
             }
         }
 
@@ -462,14 +512,37 @@ public final class FaultFunnels
 
         @Override void delivered(DirectedNetwork.InFlight m, TxnId id)
         {
+            if (m.message() instanceof accord.messages.Apply && nonBlind.contains(id))
+            {
+                Node to = sim.nodes().get(m.dst());
+                Command c = to == null ? null : commandAt(to, id);
+                if (c != null && c.saveStatus() == accord.primitives.SaveStatus.ReadyToExecute)
+                    mark("S2 an Apply delivered where a non-blind single-key W is ReadyToExecute");
+            }
             if (!(m.message() instanceof ReadData) || !blind.contains(id)) return;
             Node to = sim.nodes().get(m.dst());
             Status s = to == null ? Status.NotDefined : statusAt(to, id);
-            if (s == Status.PreApplied || s == Status.Applied) deliveredLate.add(id);
+            if (s != Status.PreApplied && s != Status.Applied) return;
+            deliveredLate.add(id);
+            Command w = commandAt(to, id);
+            Object key = keyOf.get(id);
+            if (w == null || w.executeAt() == null || key == null) return;
+            for (Map.Entry<TxnId, Object> e : keyOf.entrySet())
+            {
+                if (e.getKey().equals(id) || !key.equals(e.getValue())) continue;
+                Command later = commandAt(to, e.getKey());
+                if (later != null && later.executeAt() != null && later.executeAt().compareTo(w.executeAt()) > 0
+                    && later.saveStatus().status.compareTo(Status.PreApplied) >= 0 && !later.saveStatus().is(Status.Invalidated))
+                {
+                    mark("S1 a later conflicting write applied at the replica before W's read arrived (" + (blind.contains(e.getKey()) ? "blind" : "non-blind") + ")");
+                    break;
+                }
+            }
         }
 
         @Override void finish()
         {
+            accord.impl.list.ListData.onValidate = null;
             for (TxnId id : blind)
             {
                 int d = 1;
@@ -478,6 +551,11 @@ public final class FaultFunnels
                 if (d == 3 && deliveredLate.contains(id)) d = 4;
                 if (d == 4 && activated) d = 5;
                 reach(d);
+                if (d >= 4)
+                {
+                    mark("S1 W read late: coordinator got " + (gotReadOk.contains(id) ? "a ReadOk" : "no ReadOk"));
+                    mark("S1 W read late: client outcome " + outcome.getOrDefault(id, "none"));
+                }
             }
             for (TxnId id : readSent) if (!blind.contains(id) && id.kind() == Txn.Kind.Write) { mark("read sent for a non-blind write"); break; }
         }
@@ -578,7 +656,7 @@ public final class FaultFunnels
         {
             case "propose-no-mark-unstable": return new ProposeNoMarkUnstable();
             case "not-accept-precommitted": return new NotAcceptPrecommitted();
-            case "replica-execution": return new ReplicaExecution();
+            case "replica-execution": case "replica-execution-fixed": case "replica-execution-detects": case "replica-execution-detects-fixed": return new ReplicaExecution();
             case "privileged-multi-key": return new PrivilegedMultiKey();
             default: throw new IllegalArgumentException("no funnel for " + fault);
         }

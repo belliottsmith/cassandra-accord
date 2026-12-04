@@ -60,17 +60,24 @@ public class ListData extends TreeMap<Key, Timestamped<int[]>> implements Data
         return result;
     }
 
+    /** (measurement only, FaultFunnels' replica-execution probe) called by {@link #validateReply} when it can detect (safeToReadHlc > 0), with its result; null by default */
+    public static java.util.function.BiConsumer<TxnId, Boolean> onValidate;
+
     @Override
     public boolean validateReply(TxnId txnId, Timestamp executeAt, long safeToReadHlc)
     {
         for (Timestamped<int[]> v : values())
         {
             if (safeToReadHlc > 0 && v.timestamp.uniqueHlc() >= safeToReadHlc)
+            {
+                if (onValidate != null) onValidate.accept(txnId, false);
                 return false;
+            }
 
             Invariants.require(v.timestamp.compareTo(executeAt) < 0, "For %s, read a timestamp (%s) from future (execute at is %s)", txnId, v.timestamp, executeAt);
             Invariants.require(safeToReadHlc == 0 || v.timestamp.hlc() < safeToReadHlc);
         }
+        if (safeToReadHlc > 0 && onValidate != null) onValidate.accept(txnId, true);
         return true;
     }
 
