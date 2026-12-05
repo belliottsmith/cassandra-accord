@@ -4,6 +4,19 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-06 (later): Requests 17/18 (queue 60, NP5_DEPS_PLUS) read. Verdict: NP5 is clean and
+  valuable in sample and within TUNED; no out-of-sample gain on HELDOUT2** (Results, "Requests 17 and 18 read").
+  (17) Schedule lines (keys 1, 2): 0 non-clean trials. Scenario "bad 7" confirmed as the coordinator read it: 5 trials
+  with over-budget runs (per-run CPU limit, epochs configs; fp7 had 2 and 9 such runs, fp8 3 and 14) and 2 invariant
+  detections at keys 2, trial 1, the same genome (run 34633) in control-epochs and privileged-epochs-fixed:
+  `Topology 3 is not ready. Current topology 2` from `ShardDurability.ShardScheduler.start` -> `Node.epoch()`;
+  replayed at head it fails identically **with `-conformance false`**: the known control-epochs finding
+  (`bench/findings/2026-11-20-control-epochs-setDone.md`), not NP5. No conformance detection anywhere. (18) Detected
+  trials (TUNED + HELDOUT2, of 64 + 64): base 19 + 43 = 62, prev 31 + 55 = 86, new 36 + 55 = 91. TUNED mean P@120s
+  0.30 / 0.48 / 0.56; HELDOUT2 (group) 0.67 / 0.86 / 0.86. The 5 gained TUNED trials: propose-no-mark-unstable
+  0/4 -> 4/4 (in sample; MTTD 0.4s; keys 2 0/4 -> 4/4, MTTD 1.2s) and discard-preaccept-deps 3/4 -> 4/4 with MTTD
+  77s -> 0.6s (NP5 fires first in all 4; not designed for it; the control passes on the same genome).
+
 - **Checkpoint 2026-12-06: Request 22 read (queue 71, at `b0b64d99`; `bench/BC-tds2`); Request 23 written.**
   **Clean:** with `-data-latency 0.3/1 -data-latency-ms 5/200` and the conformance oracle, the 8 @control configs
   under the schedule director pass 2500/2500 runs each at keys 1 and at keys 2 (40k runs, 0 FAIL lines), and under
@@ -554,6 +567,43 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Requests 17 and 18 read (queue 60, NP5_DEPS_PLUS; `bench/BC-fp8-*`, `bench/BC-measure7-*`; 2026-12-06)
+
+*Request 17 (false positives, @control 2 x 600s, loop seed 61, conformance on).* Schedule keys 1 and keys 2: all
+trials clean. Scenario: non-clean trials only these (trials.tsv columns outcome / overBudget / limits):
+
+| line | config, trial | outcome | over-budget runs |
+|---|---|---|---|
+| keys 1 | control-epochs 0, 1; privileged-epochs-fixed 1 | - | 1 each (cpu) |
+| keys 2 | control-epochs 0; privileged-epochs-fixed 0 | - | 6 each (cpu) |
+| keys 2 | control-epochs 1; privileged-epochs-fixed 1 | invariant (run 34633) | 1 each |
+
+Over-budget runs are the per-run CPU limit on the slow epochs configs (fp7: 2 at keys 1, 9 at keys 2; fp8: 3 and
+14), not failures. The two invariants are one genome (`-genome -6842884432068501794` line in trials.tsv):
+`IllegalArgumentException: Topology 3 is not ready. Current topology 2` at `ActiveEpochs.knownIndexOf` <
+`Node.epoch` < `Node.nextStaleReservedTxnIdWithFlags` < `ShardDurability$ShardScheduler.start`, reproduced at head
+with and without `-conformance`: the pre-existing control-epochs finding. **NP5 has no false positive in ~44M
+runs** (with fp7's lines: zero conformance detections on controls).
+
+*Request 18 (value, @tuned,@heldout2 x 4 x 120s, loop seed 62, schedule director).* Detected trials:
+
+| arm | TUNED (of 64) | HELDOUT2 (of 64, group) | TUNED mean P@120s | HELDOUT2 mean P@120s |
+|---|---|---|---|---|
+| base (no oracle) | 19 | 43 | 0.30 | 0.67 |
+| prev (oracle without NP5) | 31 | 55 | 0.48 | 0.86 |
+| new (with NP5) | 36 | 55 | 0.56 | 0.86 |
+
+TUNED changes prev -> new: propose-no-mark-unstable 0/4 -> 4/4 (MTTD 0.4s; the fault NP5 was motivated by, so in
+sample) and discard-preaccept-deps 3/4 -> 4/4, MTTD 77s [26, 372] -> 0.6s [0.2, 2.2] (prev detected it by an
+invariant at 6-65s; new by NP5 at 0.07-1.1s). Discard's NP5 violations are textually identical to
+propose-no-mark-unstable's on the same trials (the matched genomes reach the same commit carrying the same Accept-only
+earlier write as a stable dep: both faults lose the unstable mark, one by discarding the PreAccept deps, one by not
+marking), and the control passes on the genome (`-genome -8193262364905689867`), so they are attributed. Every other
+TUNED config unchanged. Keys 2 (`-configs propose-no-mark-unstable,not-accept-precommitted,privileged-multi-key`):
+propose-no-mark-unstable 0/4 -> 4/4 (MTTD 1.2s); the other two 0/4 in both. **HELDOUT2: no change** (55 = 55 detected
+trials, P@120s 0.86 both): NP5 adds nothing out of sample there. Verdict: NP5 is a GENERAL-looking rule (the paper's
+medium-path dep^+) whose value so far is in sample plus one related TUNED fault; tag stays FAULT (Decisions 16).
 
 ### Request 22 read (queue 71, at `b0b64d99`, `bench/BC-tds2`; 2026-12-06)
 
@@ -1765,7 +1815,7 @@ clean under both directors (~45k schedule / ~90k Scenario runs per config); the 
 278/s Scenario) but is not detected in 60s. A run's modifiers were checked (`ProtocolModifiers:
 replicaExecution=ALL ... fastWriteExecution=MAY_BYPASS_SAFESTORE dataStoreDetectsFutureReads=true`).
 
-**Requests 17 and 18 (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
+**Requests 17 and 18 (done, queue 60; read 2026-12-06, Results)** (NP5_DEPS_PLUS; at **`09671317`** or a later notes-only commit, from a clean worktree; ~11 + ~6 CPU-hours).**
 As Requests 12 and 13, with new output names and loop seeds. Request 17 (false positives; acceptance: zero `conformance`
 detections, any NP5 reproducer kept): the four `BC-fp7` lines as `BC-fp8-*` with `-loop-seed 61` (`@control`, 2 x
 600s, schedule and Scenario, each also `-keys 2`, `-conformance true`). Request 18 (value): the three `BC-measure6`
