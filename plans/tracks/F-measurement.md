@@ -2203,6 +2203,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   prev (oracle without NP5) 86; keys 2 on the three keys-2 faults: new 4, prev 0 (propose-no-mark-unstable). Request
   17's Scenario lines next.
 
+- **00:54, queue 60 done:** Request 17 Scenario lines: 7 "bad" = 5 over-budget trials on the epoch controls and 2
+  invariant detections "Topology 3 is not ready. Current topology 2" (control-epochs, privileged-epochs-fixed, keys 2):
+  the known pre-existing control-epochs finding (the user's fix is on the fixes branch), not NP5 (BC confirming).
+  Queue 73 (2) gen-6 controls started.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
