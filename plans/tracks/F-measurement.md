@@ -2237,6 +2237,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   aggregate achievability relaxations rose at generation 6 (not used for any choice). Sighting: H2_22's enum name on a
   shared line (as BC's).
 
+- **03:40, queue 73 gen-6 quick and hard** (new workload: ops 1-4, keys 1-2 mix, blind writes; only roughly comparable):
+  quick 15/16 (instability 3/4); **hard 35/72** (discard 8, medium-path-quorum 7, privileged-coord-wp 5,
+  privileged-skip-earlier-wait 5, recover-accept-skip-wait 4, committed-no-wait 3, fast-quorum-medium-path 2,
+  recover-await-committed 1, propose-no-mark-unstable 0 of 8). Previous: TJ 41/72, S4bO 43/72 at ops 1-2 keys 1 (p ~0.3).
+  Note: the keys 1-2 mix was not part of the failing-run screens (keys 1 only); half the runs at keys 2 may dilute the
+  keys-1 faults per CPU. To check: a failing-run comparison of keys 1 vs keys 1-2 on the five faults at generation 6.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
