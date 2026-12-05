@@ -2226,6 +2226,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   half the configs are detected within ~40 s and pin P@600s; recommendation: 12-16 x 120 s scored at P@60s/P@120s (span
   2.8x wider). E resumed: multi-horizon group score line and -compare test, plus an @heldout2-hard subgroup.
 
+- **02:28, E merged (track-E `cb68ac10`, merge `ad53c702`; gates pass):** ParallelBench group-only score lines now print
+  detected trials k/N and mean P@15s/60s/120s; -compare adds a Mantel-Haenszel stratified rate ratio with an exact
+  conditional p-value; new `@heldout2-hard` (8 non-fast configs; group-only `score HELDOUT2-HARD` line). E.g.
+  BC-measure7 base -> new: HELDOUT2 43/64 -> 55/64, ratio 4.14, p < 0.001 (the conformance oracle).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
