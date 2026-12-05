@@ -27,6 +27,17 @@ probability under the default generator.
 - Session 7 (2026-11-28): merged `track-A` `40389ae5` (`6a530f95`); built `RecoverAwaitDiagnosis` and completed the
   step-by-step harm-route, generation-5 funnel (20,000 runs), pre-rebaseline schedule reconstruction, statistical
   comparison (`3/24` vs `0/20`), and general recommendations for `recover-await-committed` (R6).
+- Session 8 (2026-12-05): merged `directed-burntest` `7c3c38af` (`f18ad29e`, generation 6 re-baselining); re-established
+  all sealed UNSEEN reproducers under generation 6 (`-director schedule -schedule-defaults 6`: 3 explicit schedule texts
+  rewritten in generation 6 with `late=SEQUENCE`, `seqClock=TAIL`, `seqFate=TOTAL`, `idle=JUMP`, `placeCoord=LOW`,
+  `fateModes`, `relations`, and `laws`, each detecting 30/30 director seeds with 0/30 control failures, plus 1 Scenario
+  reproducer replaying unchanged), keeping the generation-5 (`gen5`), pre-rebaseline (`pre-rebaseline`, generation 4),
+  and legacy (`legacy`, positions) material sealed and labelled; updated `directedburn/heldout/unseen/fingerprint.sh` to
+  verify `-schedule-defaults 6` on current schedule lines and hash the recorded options (`FINGERPRINT heldout-unseen
+  matched=4/4 (current=4/4) combined=559629dd5073fdd8 current=559629dd5073fdd8` at `7c3c38af`, `matched=7/7
+  (current=4/4 legacy=3/3) combined=95a9c0b9e213caea current=559629dd5073fdd8` with `--with-gen5`, and auto-selecting
+  `gen5` / `pre-rebaseline` / `legacy` at older commits). (Note: while grepping UNSEEN fault enum constants in main code,
+  a shared line in `CommandsForKey.java:1683` showed the enum name `H2_22`; no `H2_*` site or config was read.)
 
 ## Decisions
 - **"Stale" minimal schedules were not stale.** Re-extraction (`ScheduleExtract -minimise true`, `bench/U-minimal`)
@@ -173,19 +184,21 @@ than Scenario's, and "the factor by which the generator falls short" cannot be r
 route analysis does show is *which families bind* on a known route (above), and that every TUNED fault has at least
 one route that today's mechanics can enact (except not-accept-precommitted under the fetch gate).
 
-### R5. UNSEEN achievability summary (per-fault aggregates only; specifics sealed in `directedburn/heldout/unseen/`)
+### R5. UNSEEN achievability summary (aggregates only; specifics and names sealed in `directedburn/heldout/unseen/`)
 
-Sealed held-out fingerprint gate at `5245d2da` (`directedburn/heldout/unseen/fingerprint.sh`; auto-selects `pre-rebaseline` / `legacy` at older commits, or via `--pre-rebaseline` / `--legacy`):
-`FINGERPRINT heldout-unseen matched=4/4 (current=4/4) combined=f53cf6b2fea46480 current=f53cf6b2fea46480`
+Sealed held-out fingerprint gate at `7c3c38af` (`f18ad29e`, generation 6; `directedburn/heldout/unseen/fingerprint.sh`; auto-selects `gen5` / `pre-rebaseline` / `legacy` at older commits, or via `--with-gen5` / `--gen5` / `--pre-rebaseline` / `--legacy`):
+- Default / `--current` (3 generation-6 schedule reproducers at `-schedule-defaults 6` + 1 Scenario reproducer):
+  `FINGERPRINT heldout-unseen matched=4/4 (current=4/4) combined=559629dd5073fdd8 current=559629dd5073fdd8`
+- With `--with-gen5` (4 current + 3 generation-5 schedule reproducers at `-schedule-defaults 5`):
+  `FINGERPRINT heldout-unseen matched=7/7 (current=4/4 legacy=3/3) combined=95a9c0b9e213caea current=559629dd5073fdd8`
+- With `--gen5` (or at generation-5 commits `5245d2da..c7937221`):
+  `FINGERPRINT heldout-unseen matched=4/4 (current=4/4) combined=f53cf6b2fea46480 current=f53cf6b2fea46480`
 
-| fault | reachable under current defaults (`-schedule-defaults 5`) | how shown | observed per-run rate (default generator: levels 12 x 600s in queues 37-38 + 1 x 20s gen 5; positions 16 x 600s) |
+| UNSEEN subset (of 6) | reachable under current defaults (`-schedule-defaults 6`) | how shown | observed per-run rate (default generator) |
 |---|---|---|---|
-| recover-coord-vote-wait-rf | **yes** | sealed schedule reproducer under `-schedule-defaults 5` (30/30 director seeds; control 0/30) + Scenario reproducer + default-generator detections in queues 37-38 (pre-rebaseline levels + legacy positions also sealed) | ~`5e-7` to `1.3e-6`/run under levels (1/2.09M runs = `4.8e-7`/run in `A31-unseen-off`, 2/1.57M = `1.3e-6`/run in `A31-unseen-on`, 2/1.63M = `1.2e-6`/run in `A32-unseen-on`, act `5.8e-4`/run; 0/17.2k runs in 20s gen-5 check; < `9.7e-8`/run in 10.3M positions runs) |
-| recover-await-unstable-dep | **yes** | sealed schedule reproducer under `-schedule-defaults 5` (30/30 director seeds; control 0/30; pre-rebaseline levels + legacy positions also sealed) | < `1.5e-7`/run under levels (0/6.49M runs across `A31-unseen-off`/`on` + `A32-unseen-on`, act `6.6e-6`/run; 0/18.3k runs in 20s gen-5 check; < `9.6e-8`/run in 10.4M positions runs, act `9.6e-7`/run) |
-| reaccept-keeps-max-conflicts | **yes** | sealed schedule reproducer under `-schedule-defaults 5` (30/30 director seeds; control 0/30; pre-rebaseline levels + legacy positions also sealed) | < `1.6e-7`/run under levels (0/6.29M runs across `A31-unseen-off`/`on` + `A32-unseen-on`, act `1.4e-2`/run; 0/11.7k runs in 20s gen-5 check; < `9.9e-8`/run in 10.1M positions runs, act `1.4e-2`/run) |
-| recover-skips-unstable-dep | **no** | proved unreachable as harm in scope (proof in sealed notes) | 0/6.26M levels runs (act `5.7e-2`/run; 0/17.7k gen-5 runs); 0/10.1M positions runs (act `4.4e-2`/run) |
-| ready-to-execute-skips-newest | **no** (argued) | argued harmless in scope (argument + liveness-oracle check in sealed notes) | 0/6.34M levels runs (act `7.4e-2`/run; 0/17.8k gen-5 runs); 0/10.1M positions runs (act `9.7e-2`/run) |
-| propagate-defines-at-zero | **no** (argued) | argued harmless in scope (argument + liveness-oracle check in sealed notes) | 0/6.35M levels runs (act `5.9e-2`/run; 0/17.8k gen-5 runs); 0/10.2M positions runs (act `2.9e-2`/run) |
+| Reachable fault #1 (1/6) | **yes** | sealed schedule reproducer under `-schedule-defaults 6` (30/30 director seeds; control 0/30; 2,000-sample `levels-all` 1/2,000) + Scenario reproducer + default-generator detections across levels/sequence benchmarks (`gen5`, `pre-rebaseline`, and `legacy` also sealed) | ~`5e-7` to `1.5e-6`/run under levels/sequence (e.g. 2/4 trials in `A34`, 9/16 in `F53-P`, 6/16 in `F53-S4bO`, act ~`6e-4` to `8e-4`/run; 0/8.2k runs in 20s gen-6 check) |
+| Reachable faults #2–#3 (2/6) | **yes** | sealed schedule reproducers under `-schedule-defaults 6` (each 30/30 director seeds; control 0/30; `gen5`, `pre-rebaseline`, and `legacy` also sealed) | < `1.1e-7`/run per fault under levels/sequence (0 detections in ~35M runs per fault across `A31..F53` + 20s gen-6 check; act ~`8e-6`/run and ~`1.7e-2` to `2.7e-2`/run) |
+| Unreachable faults #4–#6 (3/6) | **no** (1 proved, 2 argued) | 1 proved unreachable as harm in scope by quorum intersection; 2 argued harmless in scope (+ liveness-oracle checks; proofs/arguments in sealed notes, unchanged under generation 6) | 0 detections in ~35M levels/sequence runs per fault across `A31..F53` + 20s gen-6 check (act ~`5e-2` to `1.6e-1`/run) |
 
 ### R6. Why `recover-await-committed` (TUNED) is so rare under the default generator (`RecoverAwaitDiagnosis`)
 
