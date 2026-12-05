@@ -583,8 +583,8 @@ Over-budget runs are the per-run CPU limit on the slow epochs configs (fp7: 2 at
 14), not failures. The two invariants are one genome (`-genome -6842884432068501794` line in trials.tsv):
 `IllegalArgumentException: Topology 3 is not ready. Current topology 2` at `ActiveEpochs.knownIndexOf` <
 `Node.epoch` < `Node.nextStaleReservedTxnIdWithFlags` < `ShardDurability$ShardScheduler.start`, reproduced at head
-with and without `-conformance`: the pre-existing control-epochs finding. **NP5 has no false positive in ~44M
-runs** (with fp7's lines: zero conformance detections on controls).
+with and without `-conformance`: the pre-existing control-epochs finding. **NP5 has no false positive in 39.5M
+runs** (8.5M + 8.1M schedule, 12.5M + 10.4M Scenario: zero conformance detections).
 
 *Request 18 (value, @tuned,@heldout2 x 4 x 120s, loop seed 62, schedule director).* Detected trials:
 
