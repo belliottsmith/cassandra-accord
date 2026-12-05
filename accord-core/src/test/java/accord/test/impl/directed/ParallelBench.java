@@ -344,7 +344,7 @@ public class ParallelBench
      *         so that trials of different configurations with the same options given to us are grouped together
      */
     /** the groups whose per-configuration results are withheld unless {@link #heldoutDetails} */
-    static final Set<String> HELD_OUT = Set.of(FaultBench.Group.UNSEEN.name(), FaultBench.Group.HELDOUT2.name());
+    static final Set<String> HELD_OUT = Set.of(FaultBench.Group.UNSEEN.name(), FaultBench.Group.HELDOUT2.name(), "HELDOUT2-HARD");
     /** whether to print held-out groups' per-configuration lines ({@code -heldout-details true}) */
     static boolean heldoutDetails = false;
 
@@ -404,19 +404,14 @@ public class ParallelBench
             else for (Estimate e : group.getValue())
                 out.add("  " + e.describe(horizon) + (byArgs ? "  [" + e.args + ']' : ""));
 
-            // per mode: faults detected, and the mean probability of detection within the horizon
-            Map<String, double[]> score = new TreeMap<>();
-            for (Estimate e : group.getValue())
+            addScoreLines(out, "score", group.getValue(), horizon, byArgs);
+            if (group.getKey().equals(FaultBench.Group.HELDOUT2.name()))
             {
-                double[] s = score.computeIfAbsent(e.mode + (byArgs ? " [" + e.args + ']' : ""), k -> new double[3]);
-                s[0] += e.pDetect(horizon);
-                s[1] += e.detections > 0 ? 1 : 0;
-                s[2] += 1;
-            }
-            for (Map.Entry<String, double[]> e : score.entrySet())
-            {
-                double[] s = e.getValue();
-                out.add(String.format("  score %-8s detected %.0f/%.0f, mean P@%.0fs %.2f", e.getKey(), s[1], s[2], horizon, s[0] / s[2]));
+                List<Estimate> hard = new ArrayList<>();
+                for (Estimate e : group.getValue())
+                    if (FaultBench.HELDOUT2_HARD.contains(e.config)) hard.add(e);
+                if (!hard.isEmpty())
+                    addScoreLines(out, "score HELDOUT2-HARD", hard, horizon, byArgs);
             }
         }
 
@@ -465,6 +460,68 @@ public class ParallelBench
         return out;
     }
 
+    private static void addScoreLines(List<String> out, String prefix, List<Estimate> estimates, double horizon, boolean byArgs)
+    {
+        Map<String, double[]> score = new TreeMap<>();
+        for (Estimate e : estimates)
+        {
+            double[] s = score.computeIfAbsent(e.mode + (byArgs ? " [" + e.args + ']' : ""), k -> new double[8]);
+            s[0] += e.pDetect(horizon);
+            s[1] += e.detections > 0 ? 1 : 0;
+            s[2] += 1;
+            s[3] += e.detections;
+            s[4] += e.trials;
+            s[5] += e.pDetect(15);
+            s[6] += e.pDetect(60);
+            s[7] += e.pDetect(120);
+        }
+        for (Map.Entry<String, double[]> e : score.entrySet())
+        {
+            double[] s = e.getValue();
+            out.add(String.format("  %s %-8s detected %.0f/%.0f (trials %.0f/%.0f), mean P@%.0fs %.2f (P@15s/60s/120s %.2f/%.2f/%.2f)",
+                                  prefix, e.getKey(), s[1], s[2], s[3], s[4], horizon, s[0] / s[2], s[5] / s[2], s[6] / s[2], s[7] / s[2]));
+        }
+    }
+
+    private static final class GroupComparison
+    {
+        int configs, baseDetections, baseTrials, candDetections, candTrials;
+        double baseP, candP, baseP15, candP15, baseP60, candP60, baseP120, candP120;
+        final List<int[]> counts = new ArrayList<>();
+        final List<double[]> times = new ArrayList<>();
+
+        void add(Estimate b, Estimate c, double horizon)
+        {
+            ++configs;
+            baseDetections += b.detections;
+            baseTrials += b.trials;
+            candDetections += c.detections;
+            candTrials += c.trials;
+            baseP += b.pDetect(horizon);
+            candP += c.pDetect(horizon);
+            baseP15 += b.pDetect(15);
+            candP15 += c.pDetect(15);
+            baseP60 += b.pDetect(60);
+            candP60 += c.pDetect(60);
+            baseP120 += b.pDetect(120);
+            candP120 += c.pDetect(120);
+            counts.add(new int[] { b.detections, c.detections });
+            times.add(new double[] { b.cpuSeconds, c.cpuSeconds });
+        }
+
+        String describe(String key, double horizon)
+        {
+            String ratio = Stats.stratifiedRateRatio(counts, times);
+            double p = Stats.stratifiedEqualRatesP(counts, times);
+            return String.format("  score %-22s trials %3d/%-3d -> %3d/%-3d  ratio %5s  p %.3f%s  mean P@%.0fs %.2f -> %.2f (P@15s/60s/120s %.2f/%.2f/%.2f -> %.2f/%.2f/%.2f, over %d configs)",
+                                 key, baseDetections, baseTrials, candDetections, candTrials,
+                                 ratio, p, p < 0.05 ? " *" : "  ",
+                                 horizon, baseP / configs, candP / configs,
+                                 baseP15 / configs, baseP60 / configs, baseP120 / configs,
+                                 candP15 / configs, candP60 / configs, candP120 / configs, configs);
+        }
+    }
+
     static List<String> compare(List<Record> baseline, List<Record> candidate, double horizon)
     {
         List<String> out = new ArrayList<>();
@@ -472,7 +529,7 @@ public class ParallelBench
             for (Record r : candidate) horizon = Math.max(horizon, r.budget);
         Map<String, Estimate> base = estimate(baseline, false), cand = estimate(candidate, false);
         out.add(String.format("Comparison with baseline: rates (detections per CPU-hour), their ratio, and p (exact conditional test of equal rates); P@%.0fs", horizon));
-        Map<String, double[]> scores = new TreeMap<>();
+        Map<String, GroupComparison> scores = new TreeMap<>();
         boolean anyWithheld = false;
         for (Map.Entry<String, Estimate> e : cand.entrySet())
         {
@@ -484,15 +541,14 @@ public class ParallelBench
             if (!withheld(c.group)) out.add(String.format("  %-12s %-28s %-8s base %3d/%-3d %7.1f/h  cand %3d/%-3d %7.1f/h  ratio %5s  p %.3f%s  P %.2f -> %.2f",
                                   c.group, c.config, c.mode, b.detections, b.trials, 3600 * b.rate(), c.detections, c.trials, 3600 * c.rate(),
                                   ratio, p, p < 0.05 ? " *" : "  ", b.pDetect(horizon), c.pDetect(horizon)));
-            double[] s = scores.computeIfAbsent(c.group + ' ' + c.mode, k -> new double[3]);
-            s[0] += b.pDetect(horizon);
-            s[1] += c.pDetect(horizon);
-            s[2] += 1;
+            scores.computeIfAbsent(c.group + ' ' + c.mode, k -> new GroupComparison()).add(b, c, horizon);
+            if (c.group.equals(FaultBench.Group.HELDOUT2.name()) && FaultBench.HELDOUT2_HARD.contains(c.config))
+                scores.computeIfAbsent("HELDOUT2-HARD " + c.mode, k -> new GroupComparison()).add(b, c, horizon);
         }
         double h = horizon;
         if (anyWithheld)
             out.add(WITHHELD);
-        scores.forEach((k, s) -> out.add(String.format("  score %-20s mean P@%.0fs %.2f -> %.2f (over %.0f configs)", k, h, s[0] / s[2], s[1] / s[2], s[2])));
+        scores.forEach((k, s) -> out.add(s.describe(k, h)));
         return out;
     }
 
@@ -577,6 +633,59 @@ public class ParallelBench
                 probabilities[k] = Math.exp(logChoose(n, k) + k * Math.log(p) + (n - k) * Math.log1p(-p));
             double observed = probabilities[d1], sum = 0;
             for (double q : probabilities)
+                if (q <= observed * (1 + 1e-9)) sum += q;
+            return Math.min(1, sum);
+        }
+
+        /**
+         * Mantel-Haenszel stratified rate ratio (candidate / baseline) across configurations in a group
+         */
+        static String stratifiedRateRatio(List<int[]> counts, List<double[]> times)
+        {
+            double num = 0, den = 0;
+            for (int i = 0 ; i < counts.size() ; ++i)
+            {
+                int d1 = counts.get(i)[0], d2 = counts.get(i)[1];
+                double t1 = times.get(i)[0], t2 = times.get(i)[1];
+                if (t1 + t2 <= 0) continue;
+                num += d2 * t1 / (t1 + t2);
+                den += d1 * t2 / (t1 + t2);
+            }
+            return den == 0 ? (num == 0 ? "-" : "inf") : String.format("%.2f", num / den);
+        }
+
+        /**
+         * Two-sided exact stratified conditional test of equal rates across configurations: conditional on
+         * n_i = d_{1,i} + d_{2,i} in each stratum, sum_i d_{1,i} has the Poisson-binomial distribution of
+         * independent Binomial(n_i, t_{1,i} / (t_{1,i} + t_{2,i})) variables
+         */
+        static double stratifiedEqualRatesP(List<int[]> counts, List<double[]> times)
+        {
+            double[] dist = { 1.0 };
+            int observedD1 = 0;
+            for (int i = 0 ; i < counts.size() ; ++i)
+            {
+                int d1 = counts.get(i)[0], d2 = counts.get(i)[1], n = d1 + d2;
+                double t1 = times.get(i)[0], t2 = times.get(i)[1];
+                if (n == 0 || t1 + t2 <= 0) continue;
+                observedD1 += d1;
+                double p = t1 / (t1 + t2);
+                double[] binom = new double[n + 1];
+                for (int k = 0 ; k <= n ; ++k)
+                    binom[k] = p <= 0 ? (k == 0 ? 1 : 0) : p >= 1 ? (k == n ? 1 : 0)
+                                                                  : Math.exp(logChoose(n, k) + k * Math.log(p) + (n - k) * Math.log1p(-p));
+                double[] next = new double[dist.length + n];
+                for (int a = 0 ; a < dist.length ; ++a)
+                {
+                    if (dist[a] == 0) continue;
+                    for (int b = 0 ; b <= n ; ++b)
+                        next[a + b] += dist[a] * binom[b];
+                }
+                dist = next;
+            }
+            if (dist.length <= 1) return 1;
+            double observed = dist[observedD1], sum = 0;
+            for (double q : dist)
                 if (q <= observed * (1 + 1e-9)) sum += q;
             return Math.min(1, sum);
         }
