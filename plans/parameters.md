@@ -5,6 +5,17 @@ model (`RoundEngine`), the only one. Owner: Track A. **Keep current**: every com
 updates this file.
 
 **How to read it.**
+- **Generation 6 (Track A, side branch `track-A-gen6`, 2026-12-03; not merged).** The default generation is 6:
+  `Schedule.GEN6`, parameters over the generation-5 values below (late SEQUENCE, seqFate TOTAL, idle JUMP, seqClock
+  TAIL, placeCoord LOW, fateWeights 0.45/0.3/0.25, restSupersededDrop 0.6, neitherHeadChances 0.2/0.5, neitherQuorum,
+  seqHeadRank, placeAwayFromCoords, homeCoordChance 0.25, seqOlderFirst 0.75, crashModel RUN with M's laws
+  (coordinatorCrashChance 0.2/0.55/0.9, firstRecoveryCrashChance 0/0.015/0.27, handoffCrashChance 0.5/0.75/1,
+  recCrashSuccessorOnly 0.5, crossCrash 0.5, recSameNodeChance 0/0.1/0.2; since queue 70 also fateSharedShare
+  0.1/0.35/0.6 and the relation gene's relLateBlindDecided 0.05/0.15/0.3, relLateBlindAccepted 0.02/0.1/0.2,
+  relEarlyAboveDep 0.02/0.07/0.15, relFocusChance 0.15, relContrast 0/0.3/0.6), gapShares 0.5/0.5/0.5/1 with
+  timeoutDelayWeights 0/1, electorateExcessWeights 1/1/2, electorateEdit READ). `-schedule-defaults 5` replays generation 5 (the table
+  below); texts of both parse alike. The benchmarks' workload is `ScenarioOptions.BENCH_OPTIONS` (`-keys 1-2 -ops 1-4
+  -blind-writes 0/0.2/0.5` with the topology), one line each for the transaction count, the key mix and blind writes.
 - **Generation 5 (Track A's re-baselining, 2026-11-27).** The defaults below are generation 5, the only generation:
   reproducers print `-schedule-defaults 5` and only the options that differ from its defaults; schedule texts begin
   with `generation 5`. Everything recorded before (generations 1-4, positions reproducers and texts, their option

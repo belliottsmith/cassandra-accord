@@ -129,7 +129,7 @@ public class GuidedSearch implements Search
         if (r < crossoverChance && corpus.size() > 1)
         {
             Entry other = select();
-            if (other != parent && parent.genome.lineage.length() + other.genome.lineage.length() < maxLineage)
+            if (other != parent && other.genome.keyCount == parent.genome.keyCount && parent.genome.lineage.length() + other.genome.lineage.length() < maxLineage)
             {
                 ++other.picks;
                 return parent.genome.crossover(other.genome, seed);

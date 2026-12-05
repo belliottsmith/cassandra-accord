@@ -87,8 +87,8 @@ import accord.impl.basic.DelayedCommandStores.DelayedCommandStore;
  * cross-check. Output goes to stdout with the runs' logging: read it with {@code grep -A80 'RELATION-CENSUS final'}.
  * <p>
  * Usage: {@code RelationCensus [-configs @control|name,...] [-runs N | -seconds S] [-seed s] [-arms "name=params[;shared overrides]|..."]
- * [shared options]}; shared options default to the benchmarks' ({@code -keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7
- * -votes 0.5 -gates 0.3}). Arms run matched seeds, interleaved; {@code -seconds} bounds each arm's run CPU time
+ * [shared options]}; shared options default to the benchmarks'
+ * ({@link ScenarioOptions#BENCH_OPTIONS}). Arms run matched seeds, interleaved; {@code -seconds} bounds each arm's run CPU time
  * separately (an arm that reaches it stops; the others continue).
  */
 public final class RelationCensus implements DirectedNetwork.Listener
@@ -547,8 +547,10 @@ public final class RelationCensus implements DirectedNetwork.Listener
         long runs = Long.MAX_VALUE, seed = 0x3C7E0000L;
         double seconds = Double.POSITIVE_INFINITY;
         Map<String, String> sharedArgs = new LinkedHashMap<>();
-        sharedArgs.put("-keys", "1"); sharedArgs.put("-ops", "1-2"); sharedArgs.put("-rf", "5,5,5,7");
-        sharedArgs.put("-electorates", "0.7"); sharedArgs.put("-votes", "0.5"); sharedArgs.put("-gates", "0.3");
+        {
+            String[] bench = ScenarioOptions.BENCH_OPTIONS.split(" ");
+            for (int b = 0 ; b + 1 < bench.length ; b += 2) sharedArgs.put(bench[b], bench[b + 1]);
+        }
         for (int i = 0 ; i < args.length ; i += 2)
         {
             switch (args[i])

@@ -81,7 +81,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class ParallelBench
 {
-    static final String DEFAULT_OPTIONS = "-keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3";
+    static final String DEFAULT_OPTIONS = ScenarioOptions.BENCH_OPTIONS;
     static final String TRIALS_FILE = "trials.tsv";
 
     /**

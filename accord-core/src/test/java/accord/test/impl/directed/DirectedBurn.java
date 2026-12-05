@@ -194,14 +194,10 @@ public class DirectedBurn
         try
         {
             List<Id> clients = generateIds(true, 1);
-            int rf = options.rfs != null ? options.rfs[random.nextInt(options.rfs.length)] : random.pick(TopologyRandomizer.MIN_RF, 3, 5, 7);
-            int nodeCount = random.nextInt(rf, rf + 3);
-            // an ownership change needs a node that does not yet replicate the shard (see EpochChanges)
-            if (genome.epochChange != null && genome.epochChange.kind == EpochChanges.Kind.OWNERSHIP)
-                nodeCount = Math.max(nodeCount, rf + 1);
-            List<Id> nodes = generateIds(false, nodeCount);
-            int shardCount = random.nextInt(Math.max(nodes.size() + 1, rf), nodes.size() * 3);
-            TopologyFactory topologyFactory = new TopologyFactory(rf, ranges(0, HASH_RANGE_START, HASH_RANGE_END, shardCount));
+            int[] shape = topologyShape(random, genome, options);
+            int rf = shape[0];
+            List<Id> nodes = generateIds(false, shape[1]);
+            TopologyFactory topologyFactory = new TopologyFactory(rf, ranges(0, HASH_RANGE_START, HASH_RANGE_END, shape[2]));
             TopologyFactory baseTopologyFactory = topologyFactory;
             // the schedule director's configuration genes, if its schedule has them (Track A, R's proposal 8; see ScheduleConfig)
             Schedule configSchedule = options.director == ScenarioOptions.DirectorKind.SCHEDULE ? (result.schedule != null ? result.schedule : genome.schedule()) : null;
@@ -368,6 +364,40 @@ public class DirectedBurn
      * With the given probability per shard, reduce its fast path electorate to a random subset of its replicas
      * (no smaller than the recovery quorum), so that we explore the quorum intersections of smaller electorates
      */
+    /** @return the run's {rf, node count, shard count}, drawn from its random as the run does, first */
+    static int[] topologyShape(RandomSource random, Genome genome, ScenarioOptions options)
+    {
+        int rf = options.rfs != null ? options.rfs[random.nextInt(options.rfs.length)] : random.pick(TopologyRandomizer.MIN_RF, 3, 5, 7);
+        int nodeCount = random.nextInt(rf, rf + 3);
+        // an ownership change needs a node that does not yet replicate the shard (see EpochChanges)
+        if (genome.epochChange != null && genome.epochChange.kind == EpochChanges.Kind.OWNERSHIP)
+            nodeCount = Math.max(nodeCount, rf + 1);
+        int shardCount = random.nextInt(Math.max(nodeCount + 1, rf), nodeCount * 3);
+        return new int[] { rf, nodeCount, shardCount };
+    }
+
+    /**
+     * @return the entries of {@code genes} electorate genes that the genome's run reads for the shards its transactions'
+     *         keys touch (shard index modulo genes; see ScheduleConfig.electorate), in order (Track A gen-6 ELECTORATE fix)
+     */
+    static int[] electorateEntriesRead(Genome genome, int genes)
+    {
+        int[] shape = topologyShape(new DefaultRandom(genome.baseSeed), genome, genome.options);
+        Topology topology = new TopologyFactory(shape[0], ranges(0, HASH_RANGE_START, HASH_RANGE_END, shape[2])).toTopology(generateIds(false, shape[1]));
+        Shard[] all = topology.shards().toArray(new Shard[0]);
+        java.util.TreeSet<Integer> entries = new TreeSet<>();
+        for (Genome.PlanGenes plan : genome.plans)
+        {
+            for (int k : plan.keys)
+            {
+                accord.impl.PrefixedIntHashKey.Key key = accord.impl.PrefixedIntHashKey.key(0, k, accord.burn.BurnTestBase.hash(k));
+                for (int i = 0 ; i < all.length ; ++i)
+                    if (all[i].contains(key.toUnseekable())) entries.add(i % Math.max(1, genes));
+            }
+        }
+        return entries.stream().mapToInt(Integer::intValue).toArray();
+    }
+
     /** the replicas of the keys in the topology */
     static java.util.SortedSet<Id> replicasOf(Topology topology, int[] keys)
     {
@@ -615,7 +645,8 @@ public class DirectedBurn
     {
         RandomSource random = new DefaultRandom(seed);
         for (String args : new String[] { "-director schedule", "-keys 2 -director schedule",
-                                          "-director schedule -schedule-progress-log 1 -schedule-meta 1" })
+                                          "-director schedule -schedule-progress-log 1 -schedule-meta 1",
+                                          "-keys 1-2 -keys-weights 1/2 -director schedule -schedule-defaults 5" })
         {
             Genome genome = Genome.random(random.nextLong(), ScenarioOptions.fromArgs(args));
             String line = genome.options.toArgs() + " -genome " + genome.lineage;

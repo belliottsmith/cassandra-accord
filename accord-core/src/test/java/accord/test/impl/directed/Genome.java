@@ -333,7 +333,8 @@ public class Genome
         genome.lineage = Long.toString(seed);
         genome.baseSeed = mixSeed(random.nextLong());
         genome.directorSeed = mixSeed(random.nextLong());
-        genome.keyCount = options.keys > 0 ? options.keys : 2 + random.nextInt(4);
+        // (a range of key counts is drawn from a stream of its own, so that the genome's other draws are as at a fixed count)
+        genome.keyCount = options.keys > 0 ? options.drawKeys(new DefaultRandom(mixSeed(seed ^ 0x4E15C0DEL))) : 2 + random.nextInt(4);
         int operations = options.drawOperations(random);
 
         float stopChance = 0.2f + random.nextFloat() * 0.4f;
@@ -586,6 +587,13 @@ public class Genome
         return genome;
     }
 
+    /** under {@link Schedule.ElectorateEdit#READ}: the schedule's electorate entries the genome's run reads (for the ELECTORATE mutation) */
+    static void electorateEntriesRead(Genome genome, Schedule schedule, Schedule.Options options)
+    {
+        if (options.electorateEdit == Schedule.ElectorateEdit.READ && schedule.electorates != null)
+            schedule.electorateEntriesRead = DirectedBurn.electorateEntriesRead(genome, schedule.electorates.length);
+    }
+
     /**
      * Apply one or more mutations of the schedule (see {@link Mutations}), chosen by the given seed
      */
@@ -594,7 +602,9 @@ public class Genome
         Genome genome = copy(lineage + "/s" + seed);
         RandomSource random = new DefaultRandom(mixSeed(seed));
         Schedule schedule = genome.materialise();
-        Mutations.mutate(schedule, random, genome.plans.size(), schedule.options(options.scheduleOptions()));
+        Schedule.Options scheduleOptions = schedule.options(options.scheduleOptions());
+        electorateEntriesRead(genome, schedule, scheduleOptions);
+        Mutations.mutate(schedule, random, genome.plans.size(), scheduleOptions);
         genome.flips.clear();
         genome.redraws.clear();
         return genome;
