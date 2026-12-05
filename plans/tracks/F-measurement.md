@@ -2208,6 +2208,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   the known pre-existing control-epochs finding (the user's fix is on the fixes branch), not NP5 (BC confirming).
   Queue 73 (2) gen-6 controls started.
 
+- **00:58, BC read Requests 17/18 (notes `93eeac2e`/`4efbeb9e`, merged): NP5_DEPS_PLUS clean** (39.5M runs; the 2 Scenario
+  invariants replay with -conformance false: the pre-existing control-epochs finding). Value (4 x 120 s): TUNED 19 (no
+  oracle) / 31 (oracle without NP5) / **36** (with NP5) of 64, mean P@120s 0.30 / 0.48 / 0.56; HELDOUT2 (group) 43 / 55 /
+  55, P 0.67 / 0.86 / 0.86 (no change from NP5). Gains: propose-no-mark-unstable 0/4 -> 4/4 (keys 1 and 2; in sample),
+  discard-preaccept-deps MTTD 77 s -> 0.6 s (same deviation: an Accept-only earlier write carried as stable). Tag stays
+  FAULT.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
