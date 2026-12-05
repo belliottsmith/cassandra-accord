@@ -2215,6 +2215,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   discard-preaccept-deps MTTD 77 s -> 0.6 s (same deviation: an Accept-only earlier write carried as stable). Tag stays
   FAULT.
 
+- **01:40-02:10, generation 6 merged** (`f18ad29e`) after queue 73's gen-6 controls came back clean (keys 1 and 2,
+  directed + guided, liveness on). Gates: Scenario `3b97ed3b913d544d`, schedule `0e94702cd5b4de5b`, known-schedule
+  `3cf06791e5f60584`, features `abd6af3a4f6268c0`; 11 suites pass; BurnTest -s 1 956/0/41/2/1; held-out lines unchanged
+  (pinned at gen 5). Queue 73 (3) benchmarks running (quick, hard, @unseen 16 x 600 s, @heldout2 12 x 120 s). U and E fresh
+  (Gemini): re-establish the held-out material at generation 6; E also proposes a discriminating HELDOUT2.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
