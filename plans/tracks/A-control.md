@@ -4,6 +4,50 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-06 (the coordinator's task after queue 73's hard set: a Request for keys-1 vs keys-2 failing-run rates, and
+  a diagnosis; checkpoint R66).** `track-A` fast-forwarded to directed-burntest e84d4691 (no code change this session).
+  - **Diagnosis of the hard set (`bench/A-g6-hard`; recover-accept-skip-wait 4/8, privileged-skip-earlier-wait 5/8):**
+    (a) **Half of every directed trial's runs were keys-2 genomes, and keys 2 produced none of these faults'
+    detections.** Directed mode is `Search.random`: a fresh `Genome.random` per run, whose key count is drawn uniformly
+    over 1-2 from its own stream, so ~50% of runs (and ~52% of CPU) are keys 2 by construction; no corpus drift. The
+    detecting genomes' key counts (one-off driver `/tmp/a-diag`, `Genome.random(seed, args).keyCount` of each
+    reproduce line): recover-accept-skip-wait 4/4 keys 1, privileged-skip-earlier-wait 5/5 keys 1 (also
+    privileged-coord-wp 5/5 keys 1; discard-preaccept-deps 6/8 keys 2; medium-path-quorum 4 k1 / 3 k2; committed-no-wait
+    2/1; fast-quorum-medium-path 1/1). Under "keys 2 fails as often per run", 9/9 keys 1 has p 0.002 (0.008 counting the
+    two genomes that detected both faults once: trials 4 and 6 found the same genome at the same run index for both
+    configs, since every config's trial t starts from the same loop seed; so the two faults' scores are not
+    independent evidence). (b) **Keys-2 runs activate these faults about half as often per CPU-s** (smoke
+    `bench/A-keys-smoke/ar*.txt`, ActivationRates gen 6, ops 1-4, blind writes, arms interleaved, 1.5k-2k runs per arm,
+    no failures): runs/s K2 ~0.90x K1 (warm ~410 vs ~450); activated-run share K2/K1: recover-accept-skip-wait
+    0.56 | 0.47, privileged-skip-earlier-wait 0.62 | 0.58, privileged-coord-wp 0.41, medium-path-quorum 0.49 | 0.51,
+    discard 0.90. So per CPU-s K2 ~0.45-0.55x for the four, and the 50/50 mix ~0.7-0.75x K1 in activations even
+    before any difference in harm per activation. (c) **runs/s** in the hard set (455-470) is not the gap's cause
+    beyond ops 1-4: it matches queue 62/70's keys-1 ops-1-4 rates (460-490; the TJ/S4bO hard sets at ops 1-2 ran
+    1000-1030), and queue 59 screened ops 1-4 by failing-run rates (`F62-workload`). (d) **A second, smaller factor:
+    generation 6 itself at keys 1** (no blind writes, matched seeds 0x5EED0000 chunks 0-1): queue 70's MRS vs queue
+    62's M, failures per 2M: recover-accept-skip-wait 9 vs 16 (p 0.23), privileged-skip-earlier-wait 12 vs 15,
+    privileged-coord-wp 10 vs 14, medium-path-quorum 7 vs 11 (pooled 38 vs 56, p 0.08), discard 79 vs 50 (MRS won on
+    the pooled total, which discard dominates). **Expected scores** (directed = Poisson sampling: P@600 = 1 -
+    exp(-rate x 600 s)): from MRS's keys-1 rates, recover-accept-skip-wait 4.5e-6/run x 475 runs/s -> P 0.72 at keys 1,
+    ~0.47 if keys 2 adds ~nothing (observed 4/8); privileged-skip-earlier-wait 6e-6 x 494 -> 0.83 | ~0.59 (observed
+    5/8). So the keys mix accounts for most of the drop from the earlier 7-8/8, and the observed scores are what the
+    rates predict, not a sign of a broken generator.
+  - **Request (written, NOT run; the machine is full until queue 73 ends):** `bench/A-r66/request-keys-failrates.sh`
+    (`C=e84d4691`; clean worktree, JOBS 4, nice 10). ActivationRates `-failures true`, generation-6 defaults, `-ops 1-4
+    -blind-writes 0/0.2/0.5 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`, arms interleaved per seed in one
+    process: **K1** `-keys 1`, **K2** `-keys 2`, **K1o2** `-keys 1 -ops 1-2` (optional, `ARMS=2` drops it: splits the
+    loss between the keys mix and ops 1-4 under gen 6). Part A: the five faults of queue 62, 2 chunks x 1M runs per arm
+    (seeds 0x5EED0000 + k x 1M, k 0-1: queue 70's seeds) ~16 CPU-h (~12 without K1o2). Part B (`EXTRA=1`, default):
+    chunks 2-3 for recover-accept-skip-wait and privileged-skip-earlier-wait, K1+K2 only (~10 failures per 2M at K1 is
+    too few to resolve 0.5x) ~5 CPU-h. **Total ~21 CPU-h.** `summarise.py` (tested on queue 70's files) -> `summary.txt`:
+    per fault and arm runs, failures (all | attributed), CPU-h, failures per CPU-h; K2/K1 and K1o2/K1 per CPU-h with
+    an exact conditional binomial p; and the 50/50 mix's predicted per-CPU-h rate relative to K1. **Marks, fixed
+    before running:** keys 2 "costs" a fault if K2/K1 per CPU-h < 0.75 with p < 0.05; the mix is a net loss for the
+    hard set if the mix/K1 ratio, averaged (geometric) over the five, is < 0.9. **Decision it informs** (the
+    coordinator's): keep `-keys 1-2` in BENCH_OPTIONS, weight it (`-keys-weights`, e.g. 3/1), or bench keys 1 and keys
+    2 as separate sets (keys-2-only faults, e.g. not-accept-precommitted/privileged-multi-key/discard k2, stay covered).
+  - **Requests:** the one above. **Checkpoint R66.**
+
 - **2026-12-06 (queue 73 step (1) done: re-record KnownDetections at generation 6; checkpoint R65).** On
   `track-A-gen6`, **`9fdaa3c6`**: `KnownDetections.SCHEDULE` = `-schedule-defaults 6`, `SCHEDULE_5` for the pinned
   lines. From `bench/A-g6-rerecord/repro-all.txt` (20 candidates, each detecting under Reproducers' replay and passing
