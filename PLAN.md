@@ -38,6 +38,18 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-05 02:00: generation 6 is the default** (merge `f18ad29e`; controls clean at keys 1 and 2, directed and
+guided, liveness on): TJ (SEQUENCE + TOTAL + JUMP, placement LOW + S4bO options) + RUN crashes with M's per-parameter laws
++ G6 in every run + electorates 1/1/2 + **the relation gene** (R's oracle-defined relationships between conflicting
+transactions, per key; MR's laws) + **SHARED fate share** (one fate per recipient across a flow's rounds; FINAL/SPLIT and
+holds stay options) + ELECTORATE READ; benchmarks `BENCH_OPTIONS`: **-ops 1-4, keys 1-2 mix, blind writes 0/0.2/0.5**.
+Chosen by failing-run rates on matched genomes (queues 59, 62, 70; F-measurement 12-03 19:34 to 12-04 18:26). KnownDetections
+re-recorded at generation 6 (fast-quorum-medium-path and pinned-parameter lines stay at 5). Held-out lines unchanged
+(they pin generation 5): unseen 4/4 `f53cf6b2fea46480`, heldout2 22/22 `76f4fe8d50a3b2b8`; U and E to re-establish them
+at generation 6. Also since 12-03: NP5_DEPS_PLUS (conformance; clean; propose-no-mark-unstable 0/4 -> 4/4), the timed
+data store option (`-data-latency`, off), the replica-execution-detects pair (valid; replica-execution-fixed ungrouped as
+the configuration validate forbids). The post-rebaselining checks (quick, hard, powered @unseen, @heldout2) run in queue 73.
+
 **Update 2026-12-03 16:30: the user's direction after BC's funnels.** (1) **Writes without read keys** (blind writes) are a
 simple, general addition to the workload (it makes replica-execution reachable); and a new plan step, **behavioural
 coverage**: what our runs exercise, including configuration options (ProtocolModifiers, ProtocolConfig), workload shapes
@@ -345,7 +357,8 @@ and `BranchEventListener`. [P "Architecture"] describes the older layers in more
   `accord.burn.DirectedBurnTest`.
 - Plain `BurnTest -s 1` must be unchanged: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
 - **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest`, (since R26) `OperatorEffectTest` and (since 2026-11-30) `ParallelBenchHeldOutTest` and (since R51) `LawsTest`, (since R55) `RelationsTest` and `WritesTest`, and
-  Fingerprint prints four lines (since 2026-11-27 18:30): Scenario `3b97ed3b913d544d`, schedule `083921c2eb400c45`,
+  Fingerprint prints four lines; **generation 6 (2026-12-05, `f18ad29e`): Scenario `3b97ed3b913d544d`, schedule
+  `0e94702cd5b4de5b`, known-schedule `3cf06791e5f60584`, features `abd6af3a4f6268c0`** (before: schedule `083921c2eb400c45`,
   known-schedule `89c18d243ec7d15d`, **features `f1f395c758d0d96a`** (since BC timed data store, 2026-12-04) (every live feature in an active setting;
   `FeatureCoverage`). Merges are also gated on the two held-out lines (section 2). A new option needs a glossary entry and a
   coverage claim in the same commit.
