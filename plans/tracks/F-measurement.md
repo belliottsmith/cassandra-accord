@@ -2244,6 +2244,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Note: the keys 1-2 mix was not part of the failing-run screens (keys 1 only); half the runs at keys 2 may dilute the
   keys-1 faults per CPU. To check: a failing-run comparison of keys 1 vs keys 1-2 on the five faults at generation 6.
 
+- **05:24, A R66 diagnosis (notes `ba6abb44`, merged):** the hard-set drop is mostly the **keys 1-2 mix**: keys-2 runs
+  activate these faults ~0.4-0.6x as often per CPU-second (smoke), so the 50/50 mix gets ~0.7-0.75x the activations;
+  predicted P@600s for the mix (recover-accept-skip-wait ~0.47, privileged-skip-earlier-wait ~0.59) match the observed
+  4/8, 5/8. A second, smaller factor: **generation 6 (MRS) is weaker than M at keys 1 on 4 of 5 faults** (queue 70 vs
+  62, per 2M: recover-accept-skip-wait 9 vs 16, privileged-skip-earlier-wait 12 vs 15, privileged-coord-wp 10 vs 14,
+  medium-path-quorum 7 vs 11; pooled 38 vs 56, p 0.08); discard (79 vs 50) carried MRS's pooled +10%. **Queue 74**
+  (after 73): keys 1 vs keys 2 (and keys 1 ops 1-2) failing-run rates at generation 6, ~21 CPU-h, thresholds fixed
+  (K2/K1 < 0.75 at p < 0.05 costs a fault; the mix a net loss if its mean ratio < 0.9). Queue 63 then 72 follow 74.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
