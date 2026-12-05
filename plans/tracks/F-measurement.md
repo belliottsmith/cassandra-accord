@@ -2231,6 +2231,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   conditional p-value; new `@heldout2-hard` (8 non-fast configs; group-only `score HELDOUT2-HARD` line). E.g.
   BC-measure7 base -> new: HELDOUT2 43/64 -> 55/64, ratio 4.14, p < 0.001 (the conformance oracle).
 
+- **02:50, U merged (notes `3e22395d`):** the sealed UNSEEN material re-established at generation 6: gate `heldout-unseen
+  matched=4/4 (current=4/4) combined=559629dd5073fdd8` (verified on the main tree; `--gen5` keeps `f53cf6b2fea46480`);
+  the 3 reachable faults' gen-6 schedule reproducers replay 30/30 seeds, controls 0/30; the 3 unreachable stay so. U's
+  aggregate achievability relaxations rose at generation 6 (not used for any choice). Sighting: H2_22's enum name on a
+  shared line (as BC's).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
