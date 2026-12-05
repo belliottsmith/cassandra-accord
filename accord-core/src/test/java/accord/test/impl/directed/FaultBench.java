@@ -317,6 +317,9 @@ public class FaultBench
         config("h2-11").options = "-keys 2";
     }
 
+    /** the non-fast half of {@link Group#HELDOUT2} (8 configurations, selectable as {@code @heldout2-hard}) */
+    static final Set<String> HELDOUT2_HARD = Set.of("h2-03", "h2-04", "h2-06", "h2-07", "h2-09", "h2-13", "h2-15", "h2-23");
+
     private static void group(Group group, String ... names)
     {
         for (String name : names)
@@ -336,6 +339,11 @@ public class FaultBench
             if (item.startsWith("-"))
             {
                 names.remove(config(item.substring(1)).name);
+            }
+            else if (item.equalsIgnoreCase("@heldout2-hard") || item.equalsIgnoreCase("@heldout2_hard"))
+            {
+                for (Config config : CONFIGS.values())
+                    if (HELDOUT2_HARD.contains(config.name) && !names.contains(config.name)) names.add(config.name);
             }
             else if (item.startsWith("@"))
             {

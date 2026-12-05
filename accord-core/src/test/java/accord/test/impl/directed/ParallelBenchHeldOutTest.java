@@ -24,6 +24,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -81,8 +82,40 @@ public class ParallelBenchHeldOutTest
                 assertTrue(out.contains(ParallelBench.WITHHELD.trim()), out);
             }
             assertTrue(summary.contains("== UNSEEN") && summary.contains("== HELDOUT2"), summary);
-            assertTrue(summary.contains("detected 1/1"), summary);
+            assertTrue(summary.contains("detected 1/1 (trials 1/2)"), summary);
+            assertTrue(summary.contains("detected 1/1 (trials 2/2)"), summary);
+            assertTrue(summary.contains("P@15s/60s/120s"), summary);
             assertTrue(compare.contains("UNSEEN directed") && compare.contains("HELDOUT2 directed"), compare);
+            assertTrue(compare.contains("trials   2/2   ->   2/2    ratio  1.00  p 1.000"), compare);
+
+            List<String> allHeldout2 = FaultBench.select("@heldout2");
+            List<String> hardHeldout2 = FaultBench.select("@heldout2-hard");
+            assertEquals(16, allHeldout2.size());
+            assertEquals(8, hardHeldout2.size());
+            assertTrue(allHeldout2.containsAll(hardHeldout2));
+
+            List<ParallelBench.Record> baseH2 = new ArrayList<>(), candH2 = new ArrayList<>();
+            for (String cfg : allHeldout2)
+            {
+                boolean isHard = hardHeldout2.contains(cfg);
+                for (int trial = 0 ; trial < 4 ; ++trial)
+                {
+                    baseH2.add(record(cfg, FaultBench.Group.HELDOUT2.name(), trial, !isHard, false));
+                    candH2.add(record(cfg, FaultBench.Group.HELDOUT2.name(), trial, !isHard || trial < 2, false));
+                }
+            }
+            String h2Summary = text(ParallelBench.summarise(candH2, 120));
+            String h2Compare = text(ParallelBench.compare(baseH2, candH2, 120));
+            for (String out : new String[] { h2Summary, h2Compare })
+            {
+                for (String cfg : allHeldout2)
+                    assertFalse(out.contains(cfg), out);
+                assertTrue(out.contains(ParallelBench.WITHHELD.trim()), out);
+            }
+            assertTrue(h2Summary.contains("score directed detected 16/16 (trials 48/64)"), h2Summary);
+            assertTrue(h2Summary.contains("score HELDOUT2-HARD directed detected 8/8 (trials 16/32)"), h2Summary);
+            assertTrue(h2Compare.contains("score HELDOUT2 directed") && h2Compare.contains("trials  32/64  ->  48/64"), h2Compare);
+            assertTrue(h2Compare.contains("score HELDOUT2-HARD directed") && h2Compare.contains("trials   0/32  ->  16/32   ratio   inf  p 0.000 *"), h2Compare);
 
             ParallelBench.heldoutDetails = true;
             assertTrue(text(ParallelBench.summarise(records(), 120)).contains("secret-unseen"));
