@@ -2253,6 +2253,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (after 73): keys 1 vs keys 2 (and keys 1 ops 1-2) failing-run rates at generation 6, ~21 CPU-h, thresholds fixed
   (K2/K1 < 0.75 at p < 0.05 costs a fault; the mix a net loss if its mean ratio < 0.9). Queue 63 then 72 follow 74.
 
+- **08:47, queue 73 done (generation 6, new workload; held-out as group scores):** **@unseen 2/96 trials** (16 x 600 s per
+  config; 1 of 6 configs detected; mean P@600s 0.02) vs queue 53's P 9/96 and S4bO 6/96 at gen 5, ops 1-2, keys 1 (Fisher
+  vs 9/96 p ~0.06, vs 6/96 p ~0.3). **@heldout2 160/192** at 12 x 120 s (14 of 16 configs; mean P@120s 0.83, P@15/60/120
+  0.62/0.78/0.83; HELDOUT2-HARD 64/96, P@120s 0.66); the nearest earlier figure, BC-measure7-base (gen 5, 4 x 120 s, no
+  oracle) P@120s 0.67. Mixed: HELDOUT2 up, UNSEEN and the hard set down; the keys mix is the prime suspect (queue 74).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
