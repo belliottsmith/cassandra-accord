@@ -44,9 +44,9 @@ guided, liveness on): TJ (SEQUENCE + TOTAL + JUMP, placement LOW + S4bO options)
 transactions, per key; MR's laws) + **SHARED fate share** (one fate per recipient across a flow's rounds; FINAL/SPLIT and
 holds stay options) + ELECTORATE READ; benchmarks `BENCH_OPTIONS`: **-ops 1-4, keys 1-2 mix, blind writes 0/0.2/0.5**.
 Chosen by failing-run rates on matched genomes (queues 59, 62, 70; F-measurement 12-03 19:34 to 12-04 18:26). KnownDetections
-re-recorded at generation 6 (fast-quorum-medium-path and pinned-parameter lines stay at 5). Held-out lines unchanged
-(they pin generation 5): unseen 4/4 `f53cf6b2fea46480`, heldout2 22/22 `76f4fe8d50a3b2b8`; U and E to re-establish them
-at generation 6. Also since 12-03: NP5_DEPS_PLUS (conformance; clean; propose-no-mark-unstable 0/4 -> 4/4), the timed
+re-recorded at generation 6 (fast-quorum-medium-path and pinned-parameter lines stay at 5). Held-out lines: heldout2 at generation 6
+`22/22 (defaults6 16/16, scenario 6/6) 29f6d08dcdca5c50` (E; `--defaults5` keeps `76f4fe8d50a3b2b8`); unseen 4/4
+`f53cf6b2fea46480` (U re-establishing at generation 6). Also since 12-03: NP5_DEPS_PLUS (conformance; clean; propose-no-mark-unstable 0/4 -> 4/4), the timed
 data store option (`-data-latency`, off), the replica-execution-detects pair (valid; replica-execution-fixed ungrouped as
 the configuration validate forbids). The post-rebaselining checks (quick, hard, powered @unseen, @heldout2) run in queue 73.
 

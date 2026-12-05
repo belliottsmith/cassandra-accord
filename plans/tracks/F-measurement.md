@@ -2221,6 +2221,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (pinned at gen 5). Queue 73 (3) benchmarks running (quick, hard, @unseen 16 x 600 s, @heldout2 12 x 120 s). U and E fresh
   (Gemini): re-establish the held-out material at generation 6; E also proposes a discriminating HELDOUT2.
 
+- **02:15, E: HELDOUT2 gate at generation 6:** `heldout2 matched 22/22 (defaults6 16/16, scenario 6/6) combined
+  29f6d08dcdca5c50` (verified on the main tree; `--defaults5` keeps `76f4fe8d50a3b2b8`). Ceiling anatomy (group level):
+  half the configs are detected within ~40 s and pin P@600s; recommendation: 12-16 x 120 s scored at P@60s/P@120s (span
+  2.8x wider). E resumed: multi-horizon group score line and -compare test, plus an @heldout2-hard subgroup.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
