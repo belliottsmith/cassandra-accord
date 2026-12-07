@@ -2259,6 +2259,22 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   0.62/0.78/0.83; HELDOUT2-HARD 64/96, P@120s 0.66); the nearest earlier figure, BC-measure7-base (gen 5, 4 x 120 s, no
   oracle) P@120s 0.67. Mixed: HELDOUT2 up, UNSEEN and the hard set down; the keys mix is the prime suspect (queue 74).
 
+- **12-07 14:23 (VM clock jumped: host slept), queue 74 done (generation 6, failing runs | per CPU-hour; 2M runs, 4M for
+  the two slow faults; one interleaved process):**
+  | fault | K1 (ops 1-4) | K1o2 (ops 1-2) | K2 (ops 1-4) | K2/K1 (p) |
+  |---|---|---|---|---|
+  | discard-preaccept-deps | 78 / 69.2 | 44 / 68.2 | 72 / 56.8 | 0.82 (0.25) |
+  | medium-path-quorum | 3 / 2.2 | 7 / 8.8 | 0 / 0 | 0 (0.10) |
+  | privileged-coord-wp | 7 / 6.3 | 8 / 12.6 | 3 / 2.4 | 0.38 (0.21) |
+  | privileged-skip-earlier-wait | 22 / 10.0 (4M) | 3 / 4.7 | 4 / 1.6 (4M) | **0.16 (1e-4)** |
+  | recover-accept-skip-wait | 15 / 5.8 (4M) | 3 / 4.7 | 3 / 1.0 (4M) | **0.18 (0.003)** |
+  **By the thresholds fixed before running: keys 2 costs two faults (K2/K1 < 0.75 at p < 0.05) and the 50/50 mix is a
+  net loss (mean ratio ~0.64 < 0.9).** ops 1-2 vs 1-4 at keys 1: equal on three faults, medium-path-quorum 4x at ops 1-2
+  (p 0.04), privileged-coord-wp 2x (n.s.). Decision: the main benchmark set returns to keys 1; keys 2 becomes a separate
+  set for the keys-2 faults (and multi-key coverage). Next (agreed with the user: understand before deciding more): the
+  2x2 generator x workload on TUNED failing-run rates (TJ on the new workload; gen 6 on the old), plus keys-3 arms (a key
+  space of 3; and up to 3 keys per transaction, which needs the hard-coded cap of 2 lifted), held-out as a guard only.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
