@@ -59,17 +59,32 @@ public class ScenarioOptions
     public int minKeys = -1;
     /** if non-null (with a range of keys), the relative weights of the key counts minKeys..keys ({@code -keys-weights w/w/...}) */
     public @Nullable float[] keysWeights;
+    /**
+     * the most keys one transaction touches ({@code -txn-keys n}, Track A R67): a plan draws 1..min(txnKeys, keys) keys
+     * uniformly; 2, the historical cap of {@code Genome.pickKeys}, is the default (and the meaning of its absence)
+     */
+    public int txnKeys = 2;
 
     /**
      * the benchmarks' workload (Track A generation 6), each part one line to switch: the transaction count ({@code -ops
-     * 1-4}, queue 59's verdict, decided 2026-12-05; was {@code -ops 1-2}), the key count (2-key workloads in the mix: half
-     * the genomes), blind writes (MB's law {@code -blind-writes 0/0.2/0.5}, queue 62 read MB = M at keys 1, decided
+     * 1-4}, queue 59's verdict, decided 2026-12-05; was {@code -ops 1-2}), the key count (keys 1 since R67, 2026-12-07; the
+     * keys 1-2 mix of 12-05 to 12-07 was a net loss, queue 74), blind writes (MB's law {@code -blind-writes 0/0.2/0.5}, queue 62 read MB = M at keys 1, decided
      * 2026-12-05; {@code ""} = none)
      */
-    public static final String BENCH_OPS = "-ops 1-4", BENCH_KEYS = "-keys 1-2", BENCH_BLIND_WRITES = "-blind-writes 0/0.2/0.5";
+    public static final String BENCH_OPS = "-ops 1-4", BENCH_KEYS = "-keys 1", BENCH_BLIND_WRITES = "-blind-writes 0/0.2/0.5";
+    /**
+     * the keys-2 bench set's key count (Track A R67, queue 74: the 50/50 keys 1-2 mix cost the keys-1 faults ~0.64x per
+     * CPU-h, keys 2 alone 0.16-0.18x on two of them, so the main set is keys 1 and multi-key behaviour is measured by a
+     * separate set: {@code ParallelBench -workload keys2}, configurations {@code @keys2})
+     */
+    public static final String BENCH_KEYS2 = "-keys 2";
+    static final String BENCH_TOPOLOGY = "-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3";
     /** the benchmarks' shared options (ParallelBench, RarePanel, RelationCensus): the workload, then the topology */
     public static final String BENCH_OPTIONS = (BENCH_KEYS + ' ' + BENCH_OPS + ' ' + BENCH_BLIND_WRITES).trim().replaceAll(" +", " ")
-                                               + " -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3";
+                                               + ' ' + BENCH_TOPOLOGY;
+    /** the keys-2 bench set's options: {@link #BENCH_OPTIONS} with {@link #BENCH_KEYS2} */
+    public static final String BENCH_KEYS2_OPTIONS = (BENCH_KEYS2 + ' ' + BENCH_OPS + ' ' + BENCH_BLIND_WRITES).trim().replaceAll(" +", " ")
+                                                     + ' ' + BENCH_TOPOLOGY;
     /** if positive, the range of the number of transactions; otherwise random */
     public int minOps = -1, maxOps = -1;
     /**
@@ -272,6 +287,12 @@ public class ScenarioOptions
                 minKeys = range.length > 1 ? Integer.parseInt(range[0]) : -1;
                 if (minKeys > keys || (range.length > 1 && minKeys <= 0)) throw new IllegalArgumentException("-keys n|min-max: " + value);
                 if (minKeys == keys) minKeys = -1;
+                break;
+            }
+            case "-txn-keys":
+            {
+                txnKeys = Integer.parseInt(value);
+                if (txnKeys < 1) throw new IllegalArgumentException("-txn-keys n (n >= 1): " + value);
                 break;
             }
             case "-keys-weights":
@@ -530,6 +551,7 @@ public class ScenarioOptions
         StringBuilder sb = new StringBuilder();
         if (keys > 0) sb.append(" -keys ").append(minKeys > 0 ? minKeys + "-" : "").append(keys);
         if (keysWeights != null) sb.append(" -keys-weights ").append(slashed(keysWeights));
+        if (txnKeys != 2) sb.append(" -txn-keys ").append(txnKeys);
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
         if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
         if (blindWrites != null) sb.append(" -blind-writes ").append(slashed(blindWrites));
@@ -587,7 +609,7 @@ public class ScenarioOptions
     @Override
     public String toString()
     {
-        return (keys > 0 ? "keys=" + (minKeys > 0 ? minKeys + "-" : "") + keys + (keysWeights != null ? ",keysWeights=" + slashed(keysWeights) : "") : "keys=random") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
+        return (keys > 0 ? "keys=" + (minKeys > 0 ? minKeys + "-" : "") + keys + (keysWeights != null ? ",keysWeights=" + slashed(keysWeights) : "") : "keys=random") + (txnKeys != 2 ? ",txnKeys=" + txnKeys : "") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
                + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (dataLatency != null ? ",dataLatency=" + slashed(dataLatency) : "") + (dataLatencyMillis != null ? ",dataLatencyMillis=" + slashed(dataLatencyMillis) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }

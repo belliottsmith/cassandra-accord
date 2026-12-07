@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * Usage:
  *   ParallelBench [-out DIR] [-jobs N] [-xmx SIZE] [-configs SELECTOR] [-modes a,b] [-trials N] [-first-trial N]
- *                 [-loop-seed S] [-budget-seconds S] [-horizon S] [-defaults B] [other FaultBench options and scenario options]
+ *                 [-loop-seed S] [-budget-seconds S] [-horizon S] [-defaults B] [-workload main|keys2] [other FaultBench options and scenario options]
  *   ParallelBench -summarise a.tsv[,b.tsv...] [-compare baseline.tsv[,...]] [-horizon S] [-heldout-details B]
  *
  * Held-out groups ({@link #HELD_OUT}: UNSEEN, HELDOUT2) are reported as group scores only, in the summary, the
@@ -71,7 +71,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * per-configuration lines (and reproducers) are printed only with {@code -heldout-details true}. trials.tsv keeps
  * everything.
  *
- * Scenario options given are appended to {@link #DEFAULT_OPTIONS} (so override them), unless {@code -defaults false}.
+ * Scenario options given are appended to {@link #DEFAULT_OPTIONS} (so override them), unless {@code -defaults false};
+ * {@code -workload keys2} uses {@link ScenarioOptions#BENCH_KEYS2_OPTIONS} instead (the keys-2 bench set, by default on
+ * {@code @keys2}: {@link FaultBench#KEYS2_SET}; Track A R67).
  * The configuration selector is as for {@link FaultBench#select}, by default
  * {@code @control,@tuned,@unseen,-privileged-multi-key,-replica-execution,-replica-execution-fixed,-track-stable-fixed}:
  * the first needs intra-node interleaving, which we do not simulate yet, replica execution stalls in directed runs
@@ -813,6 +815,8 @@ public class ParallelBench
         long loopSeed = 51;
         double budget = 120, horizon = 0;
         boolean defaults = true;
+        String workload = "main";
+        boolean selectorGiven = false;
         List<String> scenario = new ArrayList<>(), settings = new ArrayList<>();
         for (int i = 0 ; i < args.length ; i += 2)
         {
@@ -822,7 +826,7 @@ public class ParallelBench
                 case "-out": out = value; break;
                 case "-jobs": jobs = Integer.parseInt(value); break;
                 case "-xmx": xmx = value; break;
-                case "-configs": selector = value; break;
+                case "-configs": selector = value; selectorGiven = true; break;
                 case "-modes": modes = Arrays.asList(value.split(",")); break;
                 case "-trials": trials = Integer.parseInt(value); break;
                 case "-first-trial": firstTrial = Integer.parseInt(value); break;
@@ -832,6 +836,7 @@ public class ParallelBench
                 case "-summarise": summarise = value; break;
                 case "-compare": compare = value; break;
                 case "-defaults": defaults = Boolean.parseBoolean(value); break;
+                case "-workload": workload = value; break;
                 case "-heldout-details": heldoutDetails = Boolean.parseBoolean(value); break;
                 default:
                     if (new ScenarioOptions().parse(args[i], value)) { scenario.add(args[i]); scenario.add(value); }
@@ -853,7 +858,15 @@ public class ParallelBench
         }
 
         for (String mode : modes) FaultBench.Mode.valueOf(mode);
-        String baseArgs = ((defaults ? DEFAULT_OPTIONS + ' ' : "") + String.join(" ", scenario)).trim()
+        // the bench set: main (BENCH_OPTIONS, keys 1) or keys2 (BENCH_KEYS2_OPTIONS, by default on @keys2; Track A R67)
+        String defaultOptions;
+        switch (workload)
+        {
+            case "main": defaultOptions = DEFAULT_OPTIONS; break;
+            case "keys2": defaultOptions = ScenarioOptions.BENCH_KEYS2_OPTIONS; if (!selectorGiven) selector = "@keys2"; break;
+            default: throw new IllegalArgumentException("-workload main|keys2: " + workload);
+        }
+        String baseArgs = ((defaults ? defaultOptions + ' ' : "") + String.join(" ", scenario)).trim()
                           + " -budget-seconds " + budget + (settings.isEmpty() ? "" : ' ' + String.join(" ", settings));
         List<String> configs = FaultBench.select(selector);
 

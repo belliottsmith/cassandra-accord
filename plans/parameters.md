@@ -14,8 +14,11 @@ updates this file.
   0.1/0.35/0.6 and the relation gene's relLateBlindDecided 0.05/0.15/0.3, relLateBlindAccepted 0.02/0.1/0.2,
   relEarlyAboveDep 0.02/0.07/0.15, relFocusChance 0.15, relContrast 0/0.3/0.6), gapShares 0.5/0.5/0.5/1 with
   timeoutDelayWeights 0/1, electorateExcessWeights 1/1/2, electorateEdit READ). `-schedule-defaults 5` replays generation 5 (the table
-  below); texts of both parse alike. The benchmarks' workload is `ScenarioOptions.BENCH_OPTIONS` (`-keys 1-2 -ops 1-4
-  -blind-writes 0/0.2/0.5` with the topology), one line each for the transaction count, the key mix and blind writes.
+  below); texts of both parse alike. The benchmarks' workload is `ScenarioOptions.BENCH_OPTIONS` (`-keys 1 -ops 1-4
+  -blind-writes 0/0.2/0.5` with the topology; the keys 1-2 mix of 12-05 to 12-07 was a net loss, queue 74), one line each
+  for the transaction count, the key count and blind writes; the keys-2 bench set is `BENCH_KEYS2_OPTIONS` (`-keys 2`,
+  otherwise the same) on `@keys2` (`ParallelBench -workload keys2`). `-txn-keys n` (default 2, the historical cap) is the
+  most keys one transaction touches.
 - **Generation 5 (Track A's re-baselining, 2026-11-27).** The defaults below are generation 5, the only generation:
   reproducers print `-schedule-defaults 5` and only the options that differ from its defaults; schedule texts begin
   with `generation 5`. Everything recorded before (generations 1-4, positions reproducers and texts, their option

@@ -317,6 +317,15 @@ public class FaultBench
         config("h2-11").options = "-keys 2";
     }
 
+    /**
+     * the keys-2 bench set (Track A R67, the coordinator's decision after queue 74; selectable as {@code @keys2}, run with
+     * {@code ParallelBench -workload keys2}, i.e. {@link ScenarioOptions#BENCH_KEYS2_OPTIONS}): the faults that need or
+     * are found at two keys, with the replica-execution-detects pair (its -fixed config the set's control); the main
+     * bench set runs at keys 1 ({@link ScenarioOptions#BENCH_KEYS})
+     */
+    static final List<String> KEYS2_SET = List.of("not-accept-precommitted", "privileged-multi-key", "discard-preaccept-deps",
+                                                  "replica-execution-detects", "replica-execution-detects-fixed");
+
     /** the non-fast half of {@link Group#HELDOUT2} (8 configurations, selectable as {@code @heldout2-hard}) */
     static final Set<String> HELDOUT2_HARD = Set.of("h2-03", "h2-04", "h2-06", "h2-07", "h2-09", "h2-13", "h2-15", "h2-23");
 
@@ -327,7 +336,8 @@ public class FaultBench
     }
 
     /**
-     * @param selector a comma separated list of configuration names, or of groups prefixed with {@code @}, or of names
+     * @param selector a comma separated list of configuration names, or of groups prefixed with {@code @} (also
+     *                 {@code @keys2}, {@link #KEYS2_SET}, and {@code @heldout2-hard}), or of names
      *                 to exclude (from those selected so far) prefixed with {@code -} (e.g. {@code @tuned,-instability,control})
      * @return the names of the configurations selected
      */
@@ -339,6 +349,11 @@ public class FaultBench
             if (item.startsWith("-"))
             {
                 names.remove(config(item.substring(1)).name);
+            }
+            else if (item.equalsIgnoreCase("@keys2"))
+            {
+                for (Config config : CONFIGS.values())
+                    if (KEYS2_SET.contains(config.name) && !names.contains(config.name)) names.add(config.name);
             }
             else if (item.equalsIgnoreCase("@heldout2-hard") || item.equalsIgnoreCase("@heldout2_hard"))
             {

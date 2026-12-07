@@ -467,7 +467,7 @@ public class Genome
     private static PlanGenes randomPlan(RandomSource random, ScenarioOptions options, int op, int keyCount, @Nullable int[] prevKeys, float stopChance, float controlChance, float shareKeyChance)
     {
         PlanGenes plan = new PlanGenes();
-        plan.keys = pickKeys(random, keyCount, prevKeys, shareKeyChance);
+        plan.keys = pickKeys(random, keyCount, options.txnKeys, prevKeys, shareKeyChance);
         plan.isWrite = random.nextBoolean();
         plan.readsWrites = plan.isWrite && random.decide(0.75f);
         plan.stop = random.decide(stopChance);
@@ -531,12 +531,13 @@ public class Genome
         return lagging;
     }
 
-    private static int[] pickKeys(RandomSource random, int keyCount, @Nullable int[] prevKeys, float shareKeyChance)
+    /** 1..min(txnKeys, keyCount) distinct keys (ScenarioOptions#txnKeys; 2 by default, the historical cap) */
+    private static int[] pickKeys(RandomSource random, int keyCount, int txnKeys, @Nullable int[] prevKeys, float shareKeyChance)
     {
         TreeSet<Integer> keys = new TreeSet<>();
         if (prevKeys != null && random.decide(shareKeyChance))
             keys.add(prevKeys[random.nextInt(prevKeys.length)]);
-        int count = 1 + random.nextInt(Math.min(2, keyCount));
+        int count = 1 + random.nextInt(Math.min(txnKeys, keyCount));
         while (keys.size() < count)
             keys.add(random.nextInt(keyCount));
         return keys.stream().mapToInt(Integer::intValue).toArray();
@@ -652,7 +653,7 @@ public class Genome
         {
             default: throw new AssertionError();
             case 2: plan.isWrite = !plan.isWrite; plan.readsWrites = plan.isWrite && random.decide(0.75f); break;
-            case 3: plan.keys = pickKeys(random, keyCount, op == 0 ? null : plans.get(op - 1).keys, random.nextFloat()); break;
+            case 3: plan.keys = pickKeys(random, keyCount, options.txnKeys, op == 0 ? null : plans.get(op - 1).keys, random.nextFloat()); break;
             case 4: plan.coordinator = random.nextInt(1 << 16); break;
             case 5: plan.votes = random.decide(0.25f) ? null : VoteGenes.random(random); break;
             case 6:

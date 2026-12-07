@@ -215,6 +215,7 @@ public class FeatureCoverage
         // (the generation-5 schedule-guided line's corpus: its seed, not a prefix of a line)
         new Item("schedule-guided-5", null, "instability", SCHEDULE_NARROW_LEGACY, Fingerprint.SCHEDULE_GUIDED_SEED, 150, "crashEndsCoordination=true", "electorateEdit=ANY").search(),
         feature("keys-range", " -keys 1-2 -keys-weights 1/3", 40, "S.minKeys", "S.keysWeights"),
+        feature("txn-keys", " -keys 3 -txn-keys 3", 40, "S.txnKeys"),
 
         // the schedule director's off-by-default features under levels (the features line)
         feature("pair-timestamps", " -schedule-params pairTimestampChance=0.5", 100, "pairTimestampChance", "pairTimestampWeights"),
