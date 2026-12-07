@@ -2284,6 +2284,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   Queue 72 after 75. Needed later: a keys-1 gen-6 baseline for the main set; a first @keys2 baseline (8 x 600 s, ~6.7
   CPU-h). Sighting (A): one heldout2 config's options line (-keys 2) and the HELDOUT2 name list.
 
+- **15:17, queue 63 done (BC Request 19, replica-execution-detects without the timed store):** the one "bad" trial is an
+  over-budget run (Scenario, -fixed, trial 1), not a detection: the false-positive lines are clean. The value part was
+  skipped by the gate; not re-run (BC expected nothing without the timed store; queue 72's Request 23 measures detection
+  with it).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
