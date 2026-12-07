@@ -4,6 +4,48 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-07 (the coordinator's decisions after queue 74; checkpoint R67).** `track-A` fast-forwarded to
+  directed-burntest e6fe0345.
+  - **(1) Built, `9ffc1ac9`:** `BENCH_KEYS` back to `-keys 1` (BENCH_OPTIONS = `-keys 1 -ops 1-4 -blind-writes
+    0/0.2/0.5` + topology; ops stay 1-4). **Keys-2 bench set:** `ScenarioOptions.BENCH_KEYS2_OPTIONS` (the same with
+    `-keys 2`), `FaultBench.KEYS2_SET` selectable as `@keys2` (not-accept-precommitted, privileged-multi-key,
+    discard-preaccept-deps, replica-execution-detects, replica-execution-detects-fixed as the set's control),
+    `ParallelBench -workload keys2` (base options BENCH_KEYS2_OPTIONS, configs default `@keys2`; `-workload main` the
+    default). Smoke: `-workload keys2 -trials 1 -budget-seconds 4` runs the five at `-keys 2` (Options line checked).
+    **`-txn-keys n`** (most keys per transaction; default 2 = `Genome.pickKeys`' historical `min(2, keyCount)`, so
+    absent = legacy; printed only when not 2): at `-keys 3 -txn-keys 3` plans draw 1/2/3 keys ~1/3 each (2000 genomes);
+    FeatureCoverage item `txn-keys` (` -keys 3 -txn-keys 3`, claims S.txnKeys). Not done: `-data-latency` for the
+    replica-execution-detects pair in the keys-2 set (BC's option, off by default; add `-data-latency 0.5/1` per run if
+    wanted). privileged-multi-key is in the set although ParallelBench's default selector excludes it ("needs
+    intra-node interleaving"), as the coordinator listed it.
+    - **Gates:** Scenario 3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule 3cf06791e5f60584 identical;
+      features **df5d89b621b8416c** (was abd6af3a4f6268c0; checked: without the new item it is abd6af3a4f6268c0);
+      KnownDetections, DirectedHarness, DirectedBurnTest, FeatureCoverageTest, ExplainerSyncTest,
+      ParallelBenchHeldOutTest pass; BurnTest -s 1 956/0/41/2/1. Glossary and parameters.md updated.
+    - **Benchmarks note:** queue 73's gen-6 baselines (quick, hard, @unseen, @heldout2) were on the keys 1-2 mix; the
+      main set needs a new keys-1 baseline, and the keys-2 set its first (suggest 8 x 600 s directed on `@keys2`, ~6.7
+      CPU-h; and @control at keys 1 once more is not needed: queue 73's controls ran keys 1 and 2 separately).
+  - **(2) Request (written, NOT run): `bench/A-r67/request-2x2.sh`** (`C=9ffc1ac9`, JOBS 4, nice 10, ~29 CPU-h;
+    `CHUNKS4=3` saves ~6). ActivationRates `-failures true`, one interleaved process per fault and chunk, six arms:
+    TJo (gen 5 + `A-r52/tj.params`, keys 1, ops 1-2, no blind writes), G6o (defaults, same workload), TJn (gen 5 + TJ,
+    keys 1, ops 1-4, blind writes 0/0.2/0.5), G6n (defaults, new workload = BENCH_OPTIONS), K3 (G6n at `-keys 3`), K3x
+    (K3 + `-txn-keys 3`). Fresh seeds 0x5EED0000 + 4M + k x 500k (queue 74's K1 is then an independent replicate of
+    G6n); discard-preaccept-deps 1M runs per arm, the other four 2M. Part C: the 8 @control configs at K3 and K3x, 100k
+    runs each (keys 3 and 3-key transactions never ran a control; smoke `bench/A-2x2-smoke/controls.txt`: 4 controls x
+    1.5k runs per arm clean; `ar.txt`: the six arms on three faults, 1.2k runs each, runs/s per arm, one discard K3x
+    failure, attributed). `summarise.py` (tested on queue 74's files relabelled): per fault and arm failures per
+    CPU-h; contrasts G6o/TJo and G6n/TJn (the generator at each workload), TJn/TJo and G6n/G6o (the workload under
+    each generator), K3/G6n, K3x/G6n, K3x/K3, per fault and pooled (stratified exact p; also pooled without discard,
+    whose counts dominate), the interaction per fault, unattributed failures. **Reading, fixed before running:** an
+    effect "holds" if its pooled-without-discard ratio has p < 0.05; a per-fault cost is a ratio < 0.75 with p < 0.05;
+    K3/K3x are read only if Part C is clean. Smoke activation shares (1.2k runs, descriptive): G6 activates
+    discard less than TJ at the old workload (0.086 vs 0.132), not at the new; K3 activates the pair faults ~0.4-0.5x
+    of G6n, K3x less again (recover-accept-skip-wait 0.0075 vs 0.0267).
+  - **Held-out sighting (recorded):** a `grep` of FaultBench's `.options =` lines (filtered on `h2_` but not `h2-`)
+    printed one heldout2 config's options line (a `-keys 2` setting) and the HELDOUT2 group's name list. No switch
+    site, description or `activatedIf` branch was read; nothing was used. Future filters add `h2-`.
+  - **Requests:** (2) above; the new keys-1 and keys-2 baselines (coordinator's scheduling). **Checkpoint R67.**
+
 - **2026-12-06 (the coordinator's task after queue 73's hard set: a Request for keys-1 vs keys-2 failing-run rates, and
   a diagnosis; checkpoint R66).** `track-A` fast-forwarded to directed-burntest e84d4691 (no code change this session).
   - **Diagnosis of the hard set (`bench/A-g6-hard`; recover-accept-skip-wait 4/8, privileged-skip-earlier-wait 5/8):**
