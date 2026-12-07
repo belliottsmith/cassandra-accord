@@ -2275,6 +2275,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   2x2 generator x workload on TUNED failing-run rates (TJ on the new workload; gen 6 on the old), plus keys-3 arms (a key
   space of 3; and up to 3 keys per transaction, which needs the hard-coded cap of 2 lifted), held-out as a guard only.
 
+- **14:39, R67 merged (track-A `9ffc1ac9`/`a56d42f5`; features `df5d89b621b8416c`, others identical; tests pass):**
+  BENCH_OPTIONS back to `-keys 1` (ops 1-4, blind writes); a keys-2 bench set `@keys2` / `ParallelBench -workload keys2`
+  (not-accept-precommitted, privileged-multi-key, discard-preaccept-deps, replica-execution-detects pair; the -fixed one
+  its control); option `-txn-keys n` (max keys per transaction; default 2 = the old cap). **Queue 75** (after 63): the 2x2
+  (TJo, G6o, TJn, G6n) + K3 (-keys 3) and K3x (-keys 3 -txn-keys 3) on the five faults, controls at K3/K3x (Part C),
+  ~29 CPU-h; thresholds fixed (an effect holds if pooled-without-discard p < 0.05; a fault costed if < 0.75 at p < 0.05).
+  Queue 72 after 75. Needed later: a keys-1 gen-6 baseline for the main set; a first @keys2 baseline (8 x 600 s, ~6.7
+  CPU-h). Sighting (A): one heldout2 config's options line (-keys 2) and the HELDOUT2 name list.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
