@@ -2289,6 +2289,16 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   skipped by the gate; not re-run (BC expected nothing without the timed store; queue 72's Request 23 measures detection
   with it).
 
+- **12-08 00:38, queue 75 done: the 2x2 (failing runs | per CPU-hour ratio; keys 1):** **the generation-6 generator is worse
+  than TJ on the three slow faults**: G6o/TJo pooled-without-discard 0.48 (p 0.007), G6n/TJn 0.56 (p 0.014) (meets the
+  pre-set threshold); recover-accept-skip-wait 0.28 at the new workload (p 0.011); discard better under G6 (1.4-1.6x,
+  n.s.). The workload (ops 1-4 + blind writes vs ops 1-2) has no significant effect under either generator (pooled
+  0.81, 1.05). **K3 / K3x cost heavily** on these keys-1 faults (pooled-without-discard 0.22, 0.17; p < 1e-4); K3x vs K3
+  n.s.; K3/K3x controls clean (100k x 8 each). **Unattributed failures: 6.** Genome 0x5F4016C6 under G6o fails agreement
+  with no fault activated; replayed: it **fails on the control configs medium-path-quorum-fixed and
+  privileged-multi-key-fixed** (control passes): a control failure at generation 6, ops 1-2, keys 1 (a possible finding,
+  or a harness artefact). 3 K3x failures look like nondeterminism. BC fresh: diagnose both (urgent).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
