@@ -74,8 +74,10 @@ public class ListRead implements Read
 
         ListStore s = (ListStore)safeStore.dataStore();
         logger.trace("submitting READ on {} at {} key:{}", s.node, executeAt, key);
+        // take what the read needs from the SafeCommandStore here, inside the task in which it is valid: the chain may run
+        // later, as another store task or (with the directed harness's timed data store) on the node's scheduler after a delay
+        Ranges unavailable = safeStore.unsafeToReadAt(executeAt);
         return executor.apply(safeStore.commandStore()).chain(() -> {
-            Ranges unavailable = safeStore.unsafeToReadAt(executeAt);
             ListData result = new ListData();
             switch (key.domain())
             {
