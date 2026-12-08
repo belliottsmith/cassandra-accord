@@ -2341,6 +2341,17 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   for a key); keys 1: privileged-epochs-fixed invariant IllegalStateException (and one over-budget). Schedule-director
   lines clean. BC diagnosing (timed-store artefact with epochs/bootstrap, or a real bug). Queue 76 (LOO) started.
 
+- **02:59, BC diagnosis of queue 72 (notes `de8f9bb3`, merged; `bench/BC-r23diag/DIAGNOSIS.md`): no new Accord bug.** The
+  4 agreement Disagreements are a harness artefact of blind writes with epoch changes (Scenario director): a joining
+  replica applies a blind write before it holds an earlier write's fetched value, and `ListWrite.applySync` appends to
+  the replica's local latest value; the fetched value then loses the timestamp merge. Accord may apply writes after a
+  bootstrap point without the fetched data (only reads wait); real stores' writes don't depend on prior state. Needs no
+  timed store; passes with -blind-writes 0 or -epoch-changes 0. The invariant failure is the known control-epochs setDone
+  finding. Value: replica-execution-detects 4/4 (MTTD ~0.3 s) both directors, -fixed 0/4; with the timed store 18.4%
+  failing runs (keys 1, ops 1-2), 8.0% (keys 2, blind writes), -fixed 0. TUNED replica-execution pair: both 18.7%, never
+  credited. **Request 27 (A):** blind-written keys as timestamped elements merged by union (or blind writes off for epoch
+  configs).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
