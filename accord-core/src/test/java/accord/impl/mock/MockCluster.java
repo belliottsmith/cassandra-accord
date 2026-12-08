@@ -27,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.ToLongFunction;
 
@@ -89,6 +90,7 @@ public class MockCluster implements Network, AutoCloseable, Iterable<Node>
     private long nextMessageId = 0;
     Map<Long, Callback> callbacks = new ConcurrentHashMap<>();
     private final LongFunction<Topology> fetchTopology;
+    private final Function<TimeService, Agent> agentFactory;
 
     private MockCluster(Builder builder)
     {
@@ -97,6 +99,7 @@ public class MockCluster implements Network, AutoCloseable, Iterable<Node>
         this.time = builder.time;
         this.messageSinkFactory = builder.messageSinkFactory;
         this.fetchTopology = builder.fetchTopology;
+        this.agentFactory = builder.agentFactory;
 
         init(builder.topology);
     }
@@ -132,7 +135,7 @@ public class MockCluster implements Network, AutoCloseable, Iterable<Node>
         MockStore store = new MockStore();
         MessageSink messageSink = messageSinkFactory.apply(id, this);
         MockTopologyService configurationService = new MockTopologyService(fetchTopology, topology);
-        Agent agent = new TestAgent(time);
+        Agent agent = agentFactory.apply(time);
         Journal journal = new InMemoryJournal(id, random.fork());
         ThreadPoolScheduler scheduler = new ThreadPoolScheduler();
         Node node = new Node(id,
@@ -308,6 +311,7 @@ public class MockCluster implements Network, AutoCloseable, Iterable<Node>
         private TimeService time = TimeService.ofNonMonotonic(System::currentTimeMillis, TimeUnit.MILLISECONDS);
         private BiFunction<Id, Network, MessageSink> messageSinkFactory = SimpleMessageSink::new;
         private LongFunction<Topology> fetchTopology = ignore -> null;
+        private Function<TimeService, Agent> agentFactory = TestAgent::new;
 
         public Builder seed(long seed)
         {
@@ -354,6 +358,12 @@ public class MockCluster implements Network, AutoCloseable, Iterable<Node>
         public Builder setFetchTopology(LongFunction<Topology> fetchTopology)
         {
             this.fetchTopology = fetchTopology;
+            return this;
+        }
+
+        public Builder agent(Function<TimeService, Agent> agentFactory)
+        {
+            this.agentFactory = agentFactory;
             return this;
         }
 

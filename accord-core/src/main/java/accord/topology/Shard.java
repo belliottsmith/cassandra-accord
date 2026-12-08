@@ -122,7 +122,17 @@ public class Shard
 
     public final int minorityQuorumSize()
     {
-        return (rf + 1) / 2;
+        return minorityQuorumSize(rf);
+    }
+
+    /**
+     * The number of replicas that intersect every slow quorum. Also the number of replicas a shard gaining replicas
+     * must retain from the previous epoch for the new replicas to bootstrap; see {@code accord.local.Bootstrap}.
+     */
+    @VisibleForImplementation
+    public static int minorityQuorumSize(int replicas)
+    {
+        return (replicas + 1) / 2;
     }
 
     public boolean electorateIsSubset()
