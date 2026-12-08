@@ -230,7 +230,7 @@ class PathConformance
         // NP6: the same rule for a privileged transaction without the medium path (only with -deps-plus-no-medium-path)
         boolean trackStable = txnId.is(accord.primitives.TxnId.MediumPath.TrackStable);
         Rule rule = trackStable ? Rule.NP5_DEPS_PLUS : Rule.NP6_DEPS_PLUS_NO_MEDIUM_PATH;
-        if (!trackStable && !(owner.depsPlusNoMediumPath && txnId.fastPath() != accord.primitives.TxnId.FastPath.Unoptimised)) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
+        if (!trackStable && !owner.depsPlusNoMediumPath.covers(txnId.fastPath())) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
         if (!owner.inScope(txnId)) { owner.skip(rule); return; }
         Round accept = accepts.get(new Key(txnId, commit.ballot));
         if (accept == null) { owner.skip(rule); return; }
