@@ -26,9 +26,12 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
     share >= 0.5; R3 X helps if noX/G6 <= 0.75 with p < 0.05; R4 otherwise no verdict; per-fault and discard
     counter-indications; Part C clean for noCrash. Next step by outcome: one carrier -> propose G6 minus (or
     re-tuned) X as 6.1 for a hard-set confirmation; none -> pairwise follow-up on the top two.
-  - **Smoke note:** medium-path-quorum's activated share at keys 1 ops 1-4 is 0.43-0.49 here vs 0.25-0.27 in R66/R67's
-    smokes (other seeds; the merge brought BC's NP6 and Track F commits). Within-request comparisons are matched, so
-    this does not affect the request; noted in case NP6 changed a switch's reach.
+  - **Smoke note (explained):** medium-path-quorum's activated share at keys 1 ops 1-4 rose from 0.25 to 0.47 on the
+    same seed (0x5EF00000, 1.2k runs) between 9ffc1ac9 and 158c8f02: BC's e7ee1b3b (Request 25) added
+    FAST_QUORUM_MEDIUM_PATH to that config's fault set (attribution counting only; Propose.java's change is
+    instrumentation). Activation shares of medium-path-quorum before and after are not comparable; failure counts are.
+    Fingerprints at 158c8f02: Scenario 3b97ed3b913d544d, schedule 0e94702cd5b4de5b, features df5d89b621b8416c as at
+    R67; known-schedule 3cf0678e96851ea3 (was 3cf06791e5f60584 at 9ffc1ac9; BC's merge, not mine).
   - **Requests:** the one above. **Checkpoint R68.**
 
 - **2026-12-07 (the coordinator's decisions after queue 74; checkpoint R67).** `track-A` fast-forwarded to
