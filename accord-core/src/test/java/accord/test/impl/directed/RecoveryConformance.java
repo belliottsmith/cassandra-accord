@@ -694,7 +694,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     /** whether the rules motivated by specific known faults are off (see {@link Provenance}, {@link ScenarioOptions#hardOracles}) */
     boolean hard;
     /** whether NP6 (NP5 for privileged NoMediumPath transactions) is checked (see {@link ScenarioOptions#depsPlusNoMediumPath}) */
-    boolean depsPlusNoMediumPath;
+    ScenarioOptions.DepsPlusScope depsPlusNoMediumPath = ScenarioOptions.DepsPlusScope.OFF;
     /** decisions to check once local work has drained */
     final List<Runnable> pendingDecisions = new ArrayList<>();
     /** the normal path's rules */

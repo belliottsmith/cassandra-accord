@@ -209,9 +209,39 @@ public class ScenarioOptions
     /**
      * with {@link #conformance}, also check NP5's rule (a Commit at t0 must not carry as a dep one its Accept did not
      * propose) for privileged transactions without the medium path, as rule NP6 (the 0x5F4016C6 finding, B-rules.md);
-     * off by default until measured on the controls
+     * off by default until measured on the controls. Values (Request 26): {@code false} (off), {@code with-deps}
+     * (PrivilegedCoordinatorWithDeps transactions only: the finding's combination), {@code without-deps}
+     * (PrivilegedCoordinatorWithoutDeps only), {@code true} (both, the option's first meaning)
      */
-    public boolean depsPlusNoMediumPath;
+    public DepsPlusScope depsPlusNoMediumPath = DepsPlusScope.OFF;
+
+    /** the transactions NP6 checks (see {@link #depsPlusNoMediumPath}) */
+    public enum DepsPlusScope
+    {
+        OFF("false"), WITH_DEPS("with-deps"), WITHOUT_DEPS("without-deps"), PRIVILEGED("true");
+
+        public final String arg;
+        DepsPlusScope(String arg) { this.arg = arg; }
+
+        public boolean covers(accord.primitives.TxnId.FastPath fastPath)
+        {
+            switch (this)
+            {
+                default: throw new IllegalStateException(name());
+                case OFF: return false;
+                case WITH_DEPS: return fastPath == accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithDeps;
+                case WITHOUT_DEPS: return fastPath == accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithoutDeps;
+                case PRIVILEGED: return fastPath != accord.primitives.TxnId.FastPath.Unoptimised;
+            }
+        }
+
+        static DepsPlusScope parse(String value)
+        {
+            for (DepsPlusScope scope : values())
+                if (scope.arg.equals(value)) return scope;
+            throw new IllegalArgumentException("-deps-plus-no-medium-path takes false, with-deps, without-deps or true: " + value);
+        }
+    }
 
     /** for the schedule director, the chance a run draws the parameters of its schedule (see {@link accord.test.impl.directed.schedule.Meta}) */
     public float scheduleMetaChance = SCHEDULE_DEFAULTS.metaChance;
@@ -377,7 +407,7 @@ public class ScenarioOptions
             case "-conformance": conformance = Boolean.parseBoolean(value); break;
             case "-case-features": caseFeatures = Boolean.parseBoolean(value); break;
             case "-hard-oracles": hardOracles = Boolean.parseBoolean(value); break;
-            case "-deps-plus-no-medium-path": depsPlusNoMediumPath = Boolean.parseBoolean(value); break;
+            case "-deps-plus-no-medium-path": depsPlusNoMediumPath = DepsPlusScope.parse(value); break;
             case "-schedule-meta": scheduleMetaChance = Float.parseFloat(value); break;
             case "-schedule-cross-recoveries": scheduleCrossRecoveryChance = Float.parseFloat(value); break;
             case "-schedule-progress-log": scheduleProgressLogChance = Float.parseFloat(value); break;
@@ -585,7 +615,7 @@ public class ScenarioOptions
         if (conformance) sb.append(" -conformance true");
         if (caseFeatures) sb.append(" -case-features true");
         if (hardOracles) sb.append(" -hard-oracles true");
-        if (depsPlusNoMediumPath) sb.append(" -deps-plus-no-medium-path true");
+        if (depsPlusNoMediumPath != DepsPlusScope.OFF) sb.append(" -deps-plus-no-medium-path ").append(depsPlusNoMediumPath.arg);
         // (the schedule director's: its generation, then only what differs from its defaults, R-simplify.md P7)
         boolean schedule = director == DirectorKind.SCHEDULE;
         if (schedule) sb.append(" -schedule-defaults ").append(scheduleGeneration);
