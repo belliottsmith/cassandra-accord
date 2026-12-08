@@ -480,6 +480,87 @@ L accepted witnessing -15%).
   and E's Stable withheld from Q; its present anchor on E's Accept can reach B4a only by chance. A small change, for
   after the screen.
 
+## Part F. An invariant-preserving workload: the bank (2026-12-08, session 14; the user's 12-08 14:00 decision)
+
+Built test-side behind `-bank` (off by default). Code: `BankOracle`, `Genome.drawBank`, `Scenario.requests`,
+`BankCheck` (control tool), `BankOracleTest`.
+
+### F.1 Data model: an interpretation of the list store, alongside it
+- **Accounts are the genome's keys** (`0..keys-1`); with `-bank` a genome has at least 2 (keys 1 is raised to 2).
+- **Balance** of an account = 1000 + the deltas of the transfer values in its list. A list operation's value has
+  delta 0, so list operations and bank operations share the keys and the run. The deltas live only in the oracle's
+  side table (value -> delta, value -> transfer), drawn deterministically from the op index: the protocol, the
+  store and the message flow are those of a list run with the same kinds and keys.
+- Why not a new store: every existing check stays valid on every bank operation (the strict serializability
+  verifier on list values, `ReplicaAgreement`'s data prefixes, `ChosenValues`), the store's blind-append and timed
+  (`-data-latency`) paths carry over, and no main-code or `ListStore` change is needed.
+
+### F.2 Operation kinds and key counts
+| kind | keys | reads | writes | list form |
+|---|---|---|---|---|
+| transfer, blind delta | 2..min(`-transfer-keys` 3, keys), distinct, uniform | none | one value per account (appended at apply, `ListWrite.blind`) | `BW` |
+| transfer, read-modify-write | as above | its accounts (internally; returned to the client 3 in 4, `RW`, else `W`) | the read list plus one value per account (read-derived: a stale read loses earlier transfers) | `W`/`RW` |
+| audit | every account (2-4) | all | none | `R` |
+One account of a transfer pays the others 1-100 each, so deltas sum to zero. With the benchmarks' topology
+(shards drawn from `max(nodes+1, rf)..3*nodes` over the hash range) the keys land on different shards: in the
+smoke run **every** transfer (9,132 of 9,132) and every audit spanned 2+ shards. Gap: two accounts on one shard (one
+command store) never occur; see F.6 (3).
+
+### F.3 How the directors draw it
+- `-bank <law>` (`v|lo/hi|lo/mode/hi`, as `-blind-writes`): the genome's share of bank operations; each transaction
+  becomes one with that share. `-bank-audits <law>` (default `0.2/0.35/0.5`): the share of audits among them;
+  `-bank-blind <law>` (default `0/0.5/1`): the share of blind transfers. All three are drawn per genome from their
+  own stream (`seed ^ 0xBA4CBA4C`), after every other gene, so a genome without `-bank` is unchanged, and a bank
+  genome keeps its other genes (phase, recovery, votes, gates, coordinator, ...): only keys and kind are redrawn.
+  If no bank operation is a transfer, the first becomes one (audits do not conflict with one another);
+  `ensureConflicts` then runs again.
+- **Both directors** get it: the workload is the genome's, and `Scenario.requests` builds the requests for both
+  (`-director schedule` included). Mutations keep the role (`normalise`: a transfer stays a write, an audit a
+  read); a key mutation may narrow an audit (then only the atomic-visibility check applies to it) or leave a
+  transfer with one key (delta 0).
+- Text form: `PlanGenes`/`Plan` print `TRANSFER`/`AUDIT` after the kind, only for bank operations; `toArgs` prints the
+  four options (so reproducers replay).
+- Meta-randomisable: the share is already a per-genome law; for the next generation propose `-bank 0/0.3/1` on a
+  keys 2-4 bench set (e.g. `ParallelBench -workload bank`, beside `main` and `keys2`; note ParallelBench's own
+  `-workload` option is why the scenario option is `-bank`, not `-workload`).
+
+### F.4 The invariant oracle (`BankOracle`, an `Oracle` and network listener, only in runs with bank operations)
+On every client reply with reads (Applied or RecoveryApplied, any operation, bank or list):
+1. **atomic visibility:** for each transfer whose value the read shows on one account, the read shows it on every
+   account of the transfer that it read (else "fractured transfer");
+2. **conservation:** if the read covers every account (an audit, or a list read that happens to), the balances sum
+   to `1000 * accounts`.
+Violations are recorded on the reply and thrown (`BankOracle.Violation`) at the next oracle check or the run's end.
+`BankOracleTest` checks both directions on hand-made replies.
+
+### F.5 What it complements, plainly
+- On client-visible reads, (1) and (2) are **implied by strict serializability**, which the burn test's verifier
+  already checks on every reply. So the oracle is a cross-check and a self-explaining message, not new detection
+  power for reads that reach a client. The new power is in the **workload's shape**, which is what the external
+  reports point to: write-only multi-shard transactions (blind transfers: no read keys at all, so their
+  dependencies and execution differ from the list workload's 1-2-key writes), read-only transactions over every
+  key and shard (each audit depends on every earlier transfer; audits never conflict with one another, so many
+  reads sit between conflicting writes), and every bank pair of transfers sharing an account conflicts.
+- Read-modify-write transfers write read-derived lists, as list writes do; a stale read at a (recovery) coordinator
+  shows as a lost value to later reads and to `ReplicaAgreement`, and as a wrong audit total.
+- Not covered yet: transfers no client ever audits after they apply (F.6 (1)-(2)).
+
+### F.6 Next steps (proposals; none built)
+1. **A final audit** submitted after every other transaction completes (one extra read-only transaction of every
+   account): every run then checks conservation over every applied transfer. Cheap; changes the run, so an option.
+2. **End-state conservation at quiescence** over the replicas' stores (per account the longest agreed list): a
+   replica-side check with no client read; needs a safe "quiescent" signal (the run's end with all flows done).
+3. **Co-located accounts:** an option mapping several accounts to one shard (shared hash), so multi-key
+   single-shard and single-store transfers occur (today none).
+4. **Data-dependent amounts** (e.g. move half the source's balance; an overdraft guard): writes whose *content*
+   depends on the read. Needs `ListUpdate` to compute values at apply and the verifier to learn the values written
+   from the result (today it takes them from the request's update); larger, main-test-code change.
+5. **Partitioned audits** (branches: transfers inside a branch, audits of one branch), so audits can be narrow at
+   larger key counts.
+
+### F.7 Control check
+See Results below (`bench/R-bank/`).
+
 ## Requests
 - **R-relcheck (2026-12-04, A's R55 request b; ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3
   **4f0878dc**, built: `WT=<worktree> CP=<its classpath> bench/R-relcheck/request.sh`. `RelationCensus -configs
