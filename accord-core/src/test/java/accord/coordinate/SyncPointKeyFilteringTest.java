@@ -32,10 +32,6 @@ import accord.local.Command;
 import accord.local.CommandStore;
 import accord.local.CommandSummaries.SummaryLoader;
 import accord.local.FindKeys;
-import accord.local.RedundantStatus;
-import accord.local.durability.DurabilityResult;
-import accord.local.durability.DurabilityService.SyncRemote;
-import accord.messages.ApplyThenWaitUntilApplied;
 import accord.local.Node;
 import accord.local.cfk.CommandsForKey;
 import accord.primitives.KeyDeps;
@@ -48,13 +44,8 @@ import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.primitives.TxnId.Cardinality;
 
-import static accord.NetworkFilter.anyId;
-import static accord.NetworkFilter.isMessageType;
-import static accord.Utils.id;
 import static accord.Utils.writeTxn;
 import static accord.impl.IntKey.keys;
-import static accord.local.RedundantStatus.Property.LOCALLY_APPLIED;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Routable.Domain.Key;
 import static accord.primitives.Routable.Domain.Range;
 import static accord.primitives.Routables.Slice.Minimal;
@@ -84,21 +75,21 @@ public class SyncPointKeyFilteringTest
     @Test
     void durableWrites() throws Throwable
     {
-        run(Cardinality.Any, true, false);
+        run(Cardinality.Any, true);
     }
 
     /**
-     * Single-key writes with few dependencies are not informed of their durability, but can still be omitted once a
-     * quorum has applied the first sync point, as their recovery will find their outcome. The sync point is applied
-     * by only a quorum, so nothing is GC'd. Keys with no new work need not even be loaded.
+     * Single-key writes with few dependencies are not informed of their durability, but can still be omitted, as their
+     * recovery will find the first sync point, which is committed at a quorum (see MaxDecidedRX). Keys with no new work
+     * need not even be loaded.
      */
     @Test
-    void notDurableSingleKeyWritesBeforeQuorumApplied() throws Throwable
+    void notDurableSingleKeyWrites() throws Throwable
     {
-        run(Cardinality.SingleKey, false, true);
+        run(Cardinality.SingleKey, false);
     }
 
-    private static void run(Cardinality writeCardinality, boolean durable, boolean quorumApplied) throws Throwable
+    private static void run(Cardinality writeCardinality, boolean durable) throws Throwable
     {
         try (MockCluster cluster = MockCluster.builder().nodes(3).replication(3).maxKey(MAX_KEY).build())
         {
@@ -128,15 +119,11 @@ public class SyncPointKeyFilteringTest
             awaitDecided(cluster, first.syncId, ranges);
             if (durable)
                 awaitDurablyCommitted(cluster, oldWrites);
-            if (quorumApplied)
-                makeQuorumApplied(cluster, coordinator, first, ranges);
 
             TxnId newWrite = write(coordinator, keys(ks[0]), writeCardinality);
 
-            // loading: only the key with new work should be loaded by a new sync point (checked only once quorum
-            // applied, as whether writes known only to be durable can be skipped depends on what the loading filter
-            // can know about them)
-            checkScan(cluster, coordinator, ranges, allKeys, touchedKey, first.syncId, quorumApplied);
+            // loading: only the key with new work should be loaded by a new sync point
+            checkScan(cluster, coordinator, ranges, allKeys, touchedKey, first.syncId);
 
             // dependencies: only the new write should be reported
             SyncPoint second = syncPoint(coordinator, ranges);
@@ -147,10 +134,10 @@ public class SyncPointKeyFilteringTest
     }
 
     /**
-     * Check every replica still holds the writes before {@code firstId}, and if {@code checkLoading} that a new sync
-     * point would load only {@code touchedKey}.
+     * Check every replica still holds the writes before {@code firstId}, and that a new sync point would load only
+     * {@code touchedKey}.
      */
-    private static void checkScan(MockCluster cluster, Node coordinator, Ranges ranges, RoutingKeys allKeys, RoutingKey touchedKey, TxnId firstId, boolean checkLoading) throws Exception
+    private static void checkScan(MockCluster cluster, Node coordinator, Ranges ranges, RoutingKeys allKeys, RoutingKey touchedKey, TxnId firstId) throws Exception
     {
         TxnId probe = coordinator.nextTxnIdWithDefaultFlags(ranges, Txn.Kind.ExclusiveSyncPoint, Range, cardinality(ranges));
         for (Node node : cluster)
@@ -163,8 +150,6 @@ public class SyncPointKeyFilteringTest
                 Scan scan = scan((InMemoryCommandStore) store, probe, firstId, owned);
                 String desc = "node " + node.id() + " store " + store.id();
                 assertEquals(ownedKeys, scan.retained, "precondition: " + desc + " must still hold the writes before " + firstId);
-                if (!checkLoading)
-                    continue;
 
                 TreeSet<RoutingKey> expect = new TreeSet<>();
                 if (ownedKeys.contains(touchedKey))
@@ -220,47 +205,6 @@ public class SyncPointKeyFilteringTest
     {
         return getUninterruptibly(store.chain(() -> store.unsafeGetMaxDecidedRX().foldlWithDefault(owned, (v, prev) -> prev && v != null && v.any.compareTo(syncId) >= 0, null, true)),
                                   TIMEOUT_SECONDS, TimeUnit.SECONDS);
-    }
-
-    /**
-     * Have a quorum, but not every replica, report {@code syncPoint} applied, so that every replica marks it
-     * QUORUM_APPLIED but not SHARD_APPLIED (which would GC the earlier writes).
-     */
-    private static void makeQuorumApplied(MockCluster cluster, Node coordinator, SyncPoint syncPoint, Ranges ranges) throws Exception
-    {
-        // every replica applies the sync point itself, so can accept the durability report
-        awaitStatus(cluster, syncPoint.syncId, ranges, LOCALLY_APPLIED);
-        cluster.networkFilter.addFilter(anyId(), to -> to.equals(id(3)), isMessageType(ApplyThenWaitUntilApplied.class));
-        try
-        {
-            DurabilityResult result = getUninterruptibly(ExecuteSyncPoint.coordinate(coordinator, syncPoint, 1).onDone(), TIMEOUT_SECONDS, TimeUnit.SECONDS);
-            assertEquals(SyncRemote.QuorumAndWaitedForAll, result.min.remote, "precondition: " + result);
-        }
-        finally
-        {
-            cluster.networkFilter.clear();
-        }
-        awaitStatus(cluster, syncPoint.syncId, ranges, QUORUM_APPLIED);
-    }
-
-    /**
-     * Wait until every command store's {@code RedundantBefore} has {@code property} for {@code syncId} on the ranges it owns.
-     */
-    private static void awaitStatus(MockCluster cluster, TxnId syncId, Ranges ranges, RedundantStatus.Property property) throws Exception
-    {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
-        for (Node node : cluster)
-        {
-            for (CommandStore store : node.commandStores().all())
-            {
-                Ranges owned = store.unsafeGetRangesForEpoch().all().slice(ranges, Minimal);
-                while (!getUninterruptibly(store.chain(() -> store.unsafeGetRedundantBefore().status(syncId, null, owned).all(property)), TIMEOUT_SECONDS, TimeUnit.SECONDS))
-                {
-                    assertTrue(System.nanoTime() < deadline, store + " did not reach " + property + " for " + syncId + ": " + store.unsafeGetRedundantBefore());
-                    Thread.sleep(10);
-                }
-            }
-        }
     }
 
     /**

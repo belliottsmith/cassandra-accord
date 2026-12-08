@@ -58,7 +58,6 @@ import static accord.local.CommandSummaries.SummaryStatus.NOTACCEPTED;
 import static accord.local.CommandSummaries.SummaryStatus.PREACCEPTED;
 import static accord.local.FindKeys.DECLARED;
 import static accord.local.MaxDecidedRX.forDeps;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Known.KnownDeps.NoDeps;
 import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.SaveStatus.PreAcceptedPrivCoord;
@@ -328,7 +327,11 @@ public interface CommandSummaries
             Invariants.require(primaryTxnId != null);
             TxnId minTxnId = redundantBefore.min(keysOrRanges, Bounds::gcBefore);
             Kinds kinds = primaryTxnId.witnesses().or(findKeys == FindKeys.SUPERSEDING ? primaryTxnId.witnessedBy() : Nothing);
-            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint)) // the main distinction between RX and RV is that RV doesn't filter out decided transactions
+            // RV does not filter decided transactions. Nor do we when finding superseding transactions: a key whose
+            // transactions are all decided by an earlier sync point may still hold one that
+            // executes after primaryTxnId without witnessing it. Today only a sync point may filter, and its recovery
+            // never infers a fast path from superseding transactions, but we should not rely on this.
+            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint) || findKeys == FindKeys.SUPERSEDING)
                 maxDecidedRX = null;
             return factory.create(param, redundantBefore, maxDecidedRX, primaryTxnId, keysOrRanges, kinds, minTxnId, executeAt, findKeys);
         }
@@ -373,8 +376,8 @@ public interface CommandSummaries
         /**
          * Whether we must load a key whose latest transaction is {@code last}.
          * <p>
-         * Note that we do not need to consider any undecided transaction: we skip a key only if a quorum has applied
-         * {@code last}, and so every transaction of the key, which must then be decided at a quorum.
+         * As {@link DepsCalculator.MinDependencyCalculator#include}, we may skip a key whose transactions are all
+         * decided by an earlier sync point, whether or not they are themselves decided.
          */
         public boolean isRelevant(RoutingKey key, TxnId last)
         {
@@ -388,17 +391,11 @@ public interface CommandSummaries
                 return true;
 
             // TODO (expected): can we improve our inferences to avoid looping?
-            if (decidedRx == null || !decidedRx.excludeDecided(last))
-            {
-                DecidedRX decidedRx = maxDecidedRX.forDeps(key, primaryTxnId);
-                if (decidedRx == null || decidedRx.includeDecided(last))
-                    return true;
-            }
+            if (decidedRx != null && decidedRx.excludeDecided(last))
+                return false;
 
-            // Every transaction of the key is decided by an earlier sync point, but skipping the key omits them all
-            // from our dependencies, which may mislead their recovery (see DepsCalculator.MinDependencyCalculator.include).
-            // We cannot see their durability here, so skip only if a quorum has applied them all.
-            return !redundantBefore.status(last, null, key).all(QUORUM_APPLIED);
+            DecidedRX decidedForKey = maxDecidedRX.forDeps(key, primaryTxnId);
+            return decidedForKey == null || decidedForKey.includeDecided(last);
         }
 
         /**
@@ -415,11 +412,9 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return true;
 
+            // if non-null, this is the minimum over the range
             DecidedRX decidedRx = maxDecidedRX.forDeps(range, primaryTxnId);
-            if (decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0)
-                return true;
-
-            return !redundantBefore.status(maxLast, null, Ranges.of(range)).all(QUORUM_APPLIED);
+            return decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0;
         }
 
         public boolean shouldRecordFutureRx(TxnId txnId, SummaryStatus status)
@@ -506,10 +501,13 @@ public interface CommandSummaries
             if (primaryExecuteAt.compareTo(txnId) < 0 || !primaryTxnId.witnesses(txnId))
                 return atLeast;
 
-            boolean mayFilterAsDecided = maxDecidedRX != null && (txnId.isSyncPoint() || (durability != null && durability.isDurablyCommitted()));
-            if (!mayFilterAsDecided)
+            // RV does not filter decided transactions
+            if (maxDecidedRX == null)
                 return atLeast.or(ACTIVE);
 
+            // We may omit a transaction decided by an earlier sync point, as DepsCalculator.MinDependencyCalculator.include
+            // does, which this must not exceed. We may use the minimum over searchFor for any participants, as summaries
+            // are sliced to searchFor.
             if (decidedRx != null && decidedRx.excludeDecided(txnId))
                 return atLeast;
 
@@ -517,7 +515,7 @@ public interface CommandSummaries
                 return atLeast.or(ACTIVE);
 
             DecidedRX decidedRx = forDeps(maxDecidedRX, participants, primaryTxnId);
-            return atLeast.or(decidedRx == null || decidedRx.includeDecided(txnId) ? ACTIVE : IRRELEVANT);
+            return decidedRx == null || decidedRx.includeDecided(txnId) ? atLeast.or(ACTIVE) : atLeast;
         }
 
         private Relevance supersedingRelevance(TxnId txnId, @Nullable SaveStatus saveStatus, @Nullable Timestamp executeAt, @Nullable Unseekables<?> participants)

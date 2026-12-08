@@ -23,7 +23,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.annotation.Nullable;
 
-import accord.api.RoutingKey;
 import accord.coordinate.ExecuteFlag.ExecuteFlags;
 import accord.local.CommandSummaries.SummaryStatus;
 import accord.local.MaxDecidedRX.DecidedRX;
@@ -32,10 +31,7 @@ import accord.messages.ReplyList;
 import accord.primitives.Deps;
 import accord.primitives.EpochSupplier;
 import accord.primitives.Participants;
-import accord.primitives.Range;
 import accord.primitives.RangeDeps;
-import accord.primitives.Ranges;
-import accord.primitives.Routable.Domain;
 import accord.primitives.Status.Durability;
 import accord.primitives.Timestamp;
 import accord.primitives.TxnId;
@@ -56,7 +52,6 @@ import static accord.local.DepsCalculator.Initialised.DONE;
 import static accord.local.DepsCalculator.Initialised.INCOMPLETE;
 import static accord.local.DepsCalculator.Initialised.REJECTED;
 import static accord.local.LoadKeys.INCR;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Txn.Kind.EphemeralRead;
 import static accord.primitives.Txn.Kind.ExclusiveSyncPoint;
 import static accord.utils.Invariants.illegalState;
@@ -66,18 +61,15 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
     public static class MinDependencyCalculator
     {
         final MaxDecidedRX maxDecidedRX;
-        final RedundantBefore redundantBefore;
         final DecidedRX minDecidedRx;
         final TxnId txnId;
         Unseekable prevKeyOrRange;
+        // null if a later sync point is decided, so that we may not filter by it
         DecidedRX prevDecidedRx;
-        RoutingKey prevBoundsKey;
-        RedundantBefore.Bounds prevBounds;
 
-        MinDependencyCalculator(MaxDecidedRX maxDecidedRX, RedundantBefore redundantBefore, Unseekables<?> keysOrRanges, TxnId txnId)
+        MinDependencyCalculator(MaxDecidedRX maxDecidedRX, Unseekables<?> keysOrRanges, TxnId txnId)
         {
             this.maxDecidedRX = maxDecidedRX;
-            this.redundantBefore = redundantBefore;
             this.minDecidedRx = maxDecidedRX.forDeps(keysOrRanges, txnId);
             this.txnId = txnId;
         }
@@ -87,24 +79,10 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
          * i.e. sync points (which have no fast path), durably committed transactions or those that are applied at a quorum
          * (which do not need to recover a fast path decision)
          */
-        boolean include(Durability durability, Unseekable keyOrRange, TxnId depId)
-        {
-            if (!isDecided(keyOrRange, depId))
-                return true;
-
-            if (durability.isDurablyCommitted() || depId.isSyncPoint())
-                return false;
-
-            // TODO (expected): recovery could instead consider only the first sync point above it, so that we may omit
-            //  any decided dependency; but a recovery coordinator may not know of an intervening sync point, so we
-            //  would need to track the lowest superseding sync point
-            return !isQuorumApplied(keyOrRange, depId);
-        }
-
-        private boolean isDecided(Unseekable keyOrRange, TxnId depId)
+        boolean include(Unseekable keyOrRange, TxnId depId)
         {
             if (minDecidedRx != null && minDecidedRx.excludeDecided(depId))
-                return true;
+                return false;
 
             if (!keyOrRange.equals(prevKeyOrRange))
             {
@@ -112,21 +90,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
                 prevDecidedRx = maxDecidedRX.forDeps(keyOrRange, txnId);
             }
 
-            return prevDecidedRx != null && prevDecidedRx.excludeDecided(depId);
-        }
-
-        private boolean isQuorumApplied(Unseekable keyOrRange, TxnId depId)
-        {
-            if (keyOrRange.domain() == Domain.Range)
-                return redundantBefore.status(depId, null, Ranges.of((Range) keyOrRange)).all(QUORUM_APPLIED);
-
-            RoutingKey key = (RoutingKey) keyOrRange;
-            if (!key.equals(prevBoundsKey))
-            {
-                prevBoundsKey = key;
-                prevBounds = redundantBefore.get(key);
-            }
-            return prevBounds != null && prevBounds.get(depId, null).all(QUORUM_APPLIED);
+            return prevDecidedRx == null || !prevDecidedRx.excludeDecided(depId);
         }
     }
 
@@ -296,7 +260,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
     @Override
     public final void visit(TxnId self, @Nullable MinDependencyCalculator minDepCalc, SummaryStatus status, Durability durability, Unseekable keyOrRange, TxnId depId)
     {
-        if (minDepCalc != null && !minDepCalc.include(durability, keyOrRange, depId))
+        if (minDepCalc != null && !minDepCalc.include(keyOrRange, depId))
             return;
 
         if (self == null || !self.equals(depId))
@@ -373,7 +337,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
 
         // the main difference between RX and RV is whether we apply this filtering
         if (txnId.is(ExclusiveSyncPoint))
-            minDepCalc = new MinDependencyCalculator(safeStore.maxDecidedRX(), safeStore.redundantBefore(), touches, txnId);
+            minDepCalc = new MinDependencyCalculator(safeStore.maxDecidedRX(), touches, txnId);
 
         safeStore.visit(touches, executeAt, txnId.witnesses(), this, executeAt == txnId ? null : txnId, minDepCalc);
         if (safeStore.context().keys().containsAll(touches))

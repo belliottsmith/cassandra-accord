@@ -451,7 +451,14 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                          * the fast path. This is central to safe recovery, as if every transaction that executes later has
                          * witnessed us we are safe to propose the pre-accept timestamp regardless, whereas if any transaction
                          */
-                        return markSupersedingRejects();
+                        if (!testTxnId.isSyncPoint())
+                            return markSupersedingRejects();
+
+                        // A later sync point may have omitted us because an earlier sync point decided us (see MaxDecidedRX),
+                        // in which case it is not evidence we did not take the fast path. The coordinator awaits it, and
+                        // discounts its rejection if a decided sync point between us witnessed us (see Recover).
+                        ensureSimpleWait().add(keyOrRange, testTxnId);
+                        return true;
 
                     case NOT_ELIGIBLE:
                         // the command doesn't have any coordinator deps; or we are its coordinator and cannot commit on the privileged fast path
@@ -475,8 +482,15 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 }
                 if (testTxnId.isSyncPoint())
                 {
-                    if (status.compareTo(ACCEPTED) < 0) ensureSimpleWait().add(keyOrRange, testTxnId);
-                    else ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                    // The coordinator uses a later sync point decided with us as a dependency here to discount the rejection
+                    // of any still later sync point (see Recover). One only accepted with us may yet be decided without us,
+                    // but only by a proposal accepted at a quorum, which some replica of any recovery quorum reports; so we
+                    // report it neither as a witness nor as a wait. Otherwise, it may yet decide dependencies that omit us.
+                    if (status != SummaryStatus.INVALIDATED)
+                    {
+                        if (dep != IsDep.IS_PROPOSED_OR_STABLE_DEP) ensureSimpleWait().add(keyOrRange, testTxnId);
+                        else if (status.compareTo(COMMITTED) >= 0) ensureSimpleNoWait().add(keyOrRange, testTxnId);
+                    }
                 }
             }
 

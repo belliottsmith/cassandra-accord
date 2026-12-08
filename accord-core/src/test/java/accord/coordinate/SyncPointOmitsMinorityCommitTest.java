@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,6 +50,7 @@ import accord.messages.BeginRecovery;
 import accord.messages.Callback;
 import accord.messages.Message;
 import accord.messages.PreAccept;
+import accord.messages.RecoverAwait;
 import accord.messages.Request;
 import accord.primitives.FullRoute;
 import accord.primitives.Keys;
@@ -87,9 +89,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code SummaryLoader.isRelevant} skips a key whose latest transaction is decided and below a decided RX, without
- * considering durability. A transaction committed only at a minority can then be omitted by a later RX, and recovery
- * of that transaction treats the RX as evidence it did not take the fast path.
+ * A sync point decided only at a minority must not let a later sync point omit the transactions it decided: a
+ * transaction committed only at a minority could then be omitted by the later RX, and recovery of that transaction
+ * would treat the RX as evidence it did not take the fast path. {@code MaxDecidedRX} therefore records a sync point
+ * only once it is durably committed.
  * <p>
  * One shard, replicas {1..5}, all in the fast-path electorate: simple fast quorum 4, slow/recovery quorum 3. Node 6
  * replicates an unrelated range only, and coordinates T.
@@ -98,12 +101,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *     to 5 is delayed. T takes the fast path; only 1 and 2 receive Stable/Apply. T is not durable.</li>
  * <li>RX1 is coordinated by 1: PreAccept and Accept reach {1,2,3}, Stable reaches only {1,2}. RX1 depends on T and
  *     is decided at 1 and 2 with an HLC_BOUND executeAt.</li>
- * <li>RX2 is coordinated by 1 with quorum {1,2,5}. 1 and 2 skip T's key (T decided, below RX1, no undecided txn),
- *     5 has never seen T: RX2 is decided with deps that omit T.</li>
- * <li>T is recovered by 3 with quorum {3,4,5}: 3 and 4 report fast votes, 5 reports RX2 (a later, decided
- *     transaction that did not witness T) as a superseding reject, so recovery invalidates T, which was committed
- *     (and applied) on the fast path at 1 and 2.</li>
+ * <li>RX2 is coordinated by 1 with quorum {1,2,5}. Were 1 and 2 to skip T's key (T decided, below RX1), as 5 has
+ *     never seen T RX2 would be decided with deps that omit T.</li>
+ * <li>T is recovered by 3 with quorum {3,4,5}: 3 and 4 report fast votes, and 5 would report RX2 (a later, decided
+ *     transaction that did not witness T) as a superseding reject. No replica in this quorum knows RX1 is decided, so
+ *     recovery would invalidate T, which was committed (and applied) on the fast path at 1 and 2.</li>
  * </ol>
+ * If instead RX1 is committed at a quorum ({1,2,3}), 1 and 2 do omit T from RX2, but 3 reports RX1 as decided with T
+ * as a dependency, so recovery must discount RX2's rejection.
  */
 public class SyncPointOmitsMinorityCommitTest
 {
@@ -125,7 +130,7 @@ public class SyncPointOmitsMinorityCommitTest
     /**
      * Which requests are delivered in each phase (self-addressed requests always are).
      */
-    private static boolean permit(Id from, Id to, Message m, TxnId t, TxnId[] rx, int phase, Set<Id> committed, Set<Id> votedOnly)
+    private static boolean permit(Id from, Id to, Message m, TxnId t, TxnId[] rx, int phase, Set<Id> committed, Set<Id> votedOnly, boolean rx1Durable)
     {
         if (!(m instanceof Request) || from.equals(to))
             return true;
@@ -141,8 +146,12 @@ public class SyncPointOmitsMinorityCommitTest
                 return true;
             return phase == 1 && from.equals(id(6)) && votedOnly.contains(to) && m instanceof PreAccept;
         }
-        if (txnId.equals(rx[0])) // RX1: anything among 1 and 2; only PreAccept and Accept to 3
+        if (phase == 4) // recovery of T may await the decision of RX1 and RX2, which may propagate freely
+            return true;
+        if (txnId.equals(rx[0])) // RX1: anything among 1 and 2; only PreAccept and Accept to 3, unless durable
         {
+            if (rx1Durable)
+                return (committed.contains(to) || to.equals(id(3))) && (committed.contains(from) || from.equals(id(3)));
             if (committed.contains(to) && committed.contains(from))
                 return true;
             return from.equals(id(1)) && to.equals(id(3)) && (m instanceof PreAccept || m instanceof Accept);
@@ -154,6 +163,17 @@ public class SyncPointOmitsMinorityCommitTest
 
     @Test
     void recoveryMustNotInvalidateMinorityCommitOmittedBySyncPoint() throws Throwable
+    {
+        recover(false);
+    }
+
+    @Test
+    void recoveryMustNotInvalidateMinorityCommitOmittedBySyncPointAfterDurableSyncPoint() throws Throwable
+    {
+        recover(true);
+    }
+
+    private void recover(boolean rx1Durable) throws Throwable
     {
         Range range = range(0, 1000);
         // T is coordinated by 6, which does not replicate T's key, so that T's coordinator has no (possibly slow)
@@ -210,6 +230,7 @@ public class SyncPointOmitsMinorityCommitTest
             AtomicInteger phase = new AtomicInteger(1);
             // observe: T must take the fast path (no Accept round); record the remote RecoverOk replies to 3
             AtomicBoolean acceptSent = new AtomicBoolean();
+            AtomicInteger awaitsOfRx2 = new AtomicInteger();
             Map<Id, BeginRecovery.RecoverOk> recoverOks = new ConcurrentSkipListMap<>();
             // a single filter, as NetworkFilter evaluates the (from, to, message) predicates of one filter in order
             ThreadLocal<Id> sender = new ThreadLocal<>(), receiver = new ThreadLocal<>();
@@ -218,9 +239,11 @@ public class SyncPointOmitsMinorityCommitTest
                                             m -> {
                                                 if (m instanceof Accept && t.equals(txnIdOf(m)))
                                                     acceptSent.set(true);
+                                                if (m instanceof RecoverAwait && rx[1] != null && rx[1].equals(txnIdOf(m)))
+                                                    awaitsOfRx2.incrementAndGet();
                                                 if (m instanceof BeginRecovery.RecoverOk && t.equals(((BeginRecovery.RecoverOk) m).txnId) && receiver.get().equals(id(3)))
                                                     recoverOks.put(sender.get(), (BeginRecovery.RecoverOk) m);
-                                                return !permit(sender.get(), receiver.get(), m, t, rx, phase.get(), committed, votedOnly);
+                                                return !permit(sender.get(), receiver.get(), m, t, rx, phase.get(), committed, votedOnly, rx1Durable);
                                             });
 
             // 1. T: fast path, Stable/Apply only at 1 and 2
@@ -243,7 +266,7 @@ public class SyncPointOmitsMinorityCommitTest
             assertNull(command(cluster.get(5), key, t));
             assertFalse(acceptSent.get(), "T must take the fast path");
 
-            // 2. RX1: PreAccept/Accept at {1,2,3}, decided only at 1 and 2; its coordinator never completes
+            // 2. RX1: PreAccept/Accept at {1,2,3}, decided only at 1 and 2 (its coordinator never completes), or durable
             rx[0] = n1.nextTxnIdWithDefaultFlags(ranges, Txn.Kind.ExclusiveSyncPoint, Domain.Range, cardinality(ranges));
             phase.set(2);
             CoordinateSyncPoint.exclusive(n1, rx[0], ranges).begin((s, f) -> {});
@@ -255,8 +278,15 @@ public class SyncPointOmitsMinorityCommitTest
                     assertTrue(c.hasBeen(Status.Committed), id + ": " + c.saveStatus());
                     assertTrue(c.executeAt().is(HLC_BOUND), "RX1 must be HLC_BOUND: " + c.executeAt());
                     assertTrue(c.partialDeps().contains(t), "RX1 must depend on T: " + c.partialDeps());
+                    assertEquals(rx1Durable, c.durability().isDurablyCommitted(), "RX1 durability at " + id + ": " + c.durability());
                     DecidedRX decided = cluster.get(id).unsafeForKey(key).unsafeGetMaxDecidedRX().get(key);
-                    assertTrue(decided.excludeDecided(t), id + " must consider T decided by RX1: " + decided);
+                    assertEquals(rx1Durable, decided.excludeDecided(t), id + " must consider T decided by RX1 iff RX1 is durably committed: " + decided);
+                }
+                if (rx1Durable)
+                {
+                    // so that T's recovery quorum knows RX1 is decided with T as a dependency
+                    Command c = command(n3, key, rx[0]);
+                    assertTrue(c != null && c.hasBeen(Status.Committed), "3: " + (c == null ? null : c.saveStatus()));
                 }
             }, TIMEOUT_SECONDS);
 
@@ -281,7 +311,23 @@ public class SyncPointOmitsMinorityCommitTest
                 if (f != null) outcome.completeExceptionally(f);
                 else outcome.complete(o);
             });
-            Object result = outcome.get(2 * TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            Object result;
+            try
+            {
+                result = outcome.get(2 * TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            }
+            catch (ExecutionException e)
+            {
+                // recovery awaits the decision of RX1, so another replica's progress log may preempt it with its own
+                // recovery, which uses the same quorum
+                if (!(e.getCause() instanceof Preempted))
+                    throw e;
+                result = e.getCause();
+                spinUntilSuccess(() -> {
+                    Command c = command(n3, key, t);
+                    assertTrue(c.status().compareTo(Status.Committed) >= 0, "T must be decided at 3: " + c.saveStatus());
+                }, 2 * TIMEOUT_SECONDS);
+            }
 
             Command c1 = command(n1, key, t), c3 = command(n3, key, t);
             String state = "T=" + t + " RX1=" + rx[0] + " RX2=" + rx[1] + "; RX2 deps=" + second.waitFor
@@ -289,12 +335,16 @@ public class SyncPointOmitsMinorityCommitTest
                            + "; replica 3 T=" + c3.saveStatus() + " executeAt=" + c3.executeAt() + "; RecoverOk replies:";
             for (Map.Entry<Id, BeginRecovery.RecoverOk> e : recoverOks.entrySet())
                 state += " " + e.getKey() + "{selfAcceptsFastPath=" + e.getValue().selfAcceptsFastPath + ",supersedingRejects=" + e.getValue().supersedingRejects + '}';
+            state += "; awaits of RX2=" + awaitsOfRx2.get();
             // T was fast-path committed and applied at 1 and 2: it must be neither invalidated nor executed elsewhere
             assertNotSame(ProgressToken.INVALIDATED, result, state);
             assertNotEquals(Status.Invalidated, c3.status(), state);
             assertTrue(c3.executeAt() == null || c3.executeAt().equals(t), state);
-            // the precondition: RX2 should witness T, which is committed but not durable
-            assertTrue(rx2WitnessesT, state);
+            // the precondition: RX2 omits T iff RX1 is durably committed, so may filter T
+            assertEquals(!rx1Durable, rx2WitnessesT, state);
+            // RX2 omits T only where RX1, which 3 reports as decided with T, precedes it, so need not be awaited
+            if (rx1Durable)
+                assertEquals(0, awaitsOfRx2.get(), state);
         }
     }
 }

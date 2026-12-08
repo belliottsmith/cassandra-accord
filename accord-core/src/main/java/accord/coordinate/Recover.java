@@ -46,10 +46,12 @@ import accord.messages.Commit;
 import accord.primitives.Ballot;
 import accord.primitives.Deps;
 import accord.primitives.FullRoute;
+import accord.primitives.KeyDeps;
 import accord.primitives.LatestDeps;
 import accord.primitives.Participants;
 import accord.primitives.ProgressToken;
 import accord.primitives.Range;
+import accord.primitives.RangeDeps;
 import accord.primitives.Ranges;
 import accord.primitives.RoutingKeys;
 import accord.primitives.Status;
@@ -473,6 +475,7 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 Deps simpleWait = Deps.merge(okList, okList.size(), List::get, ok -> ok.simpleWait);
                 Deps simpleNoWait = Deps.merge(okList, okList.size(), List::get, ok -> ok.simpleNoWait);
                 simpleWait = simpleWait.without(simpleNoWait);
+                simpleWait = withoutWitnessedBefore(simpleWait, simpleNoWait);
                 Deps laterWitnessedCoordRejects = Deps.merge(oks, oks.domainSize(), (map, i) -> selectCoordinatorReplies(map.getKey(i), map.getValue(i)), Function.identity());
 
                 if (!simpleWait.isEmpty() || !laterWitnessedCoordRejects.isEmpty())
@@ -681,6 +684,52 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
                 return AsyncChains.success(InferredFastPath.Accept);
             return AsyncChains.reduce(requests, InferredFastPath::merge);
         });
+    }
+
+    /**
+     * A later sync point may omit us from its dependencies where an earlier sync point committed at a quorum decided us
+     * (see {@link accord.local.MaxDecidedRX}), so on a participant of ours it is evidence we did not take the fast path
+     * only if no sync point between us is decided with us as a dependency there: such a sync point executes after us,
+     * and the later one after it. Some replica we have heard from reports any sync point committed at a quorum, and
+     * replicas report a later sync point as not to wait for only where it is decided with us as a dependency. So we need
+     * not await a later sync point on the participants where one of these precedes it, and its rejection stands on the
+     * remainder.
+     */
+    private Deps withoutWitnessedBefore(Deps simpleWait, Deps simpleNoWait)
+    {
+        RangeDeps waits = simpleWait.rangeDeps, witnesses = simpleNoWait.rangeDeps;
+        Ranges witnessed = Ranges.EMPTY;
+        int w = 0;
+        try (RangeDeps.BuilderByTxnId discount = new RangeDeps.BuilderByTxnId())
+        {
+            boolean any = false;
+            for (int i = 0 ; i < waits.txnIdCount() ; ++i)
+            {
+                TxnId waitId = waits.txnId(i);
+                if (!waitId.isSyncPoint() || waitId.compareTo(txnId) <= 0)
+                    continue;
+
+                for (; w < witnesses.txnIdCount() && witnesses.txnId(w).compareTo(waitId) < 0 ; ++w)
+                {
+                    TxnId witnessId = witnesses.txnId(w);
+                    if (witnessId.isSyncPoint() && witnessId.compareTo(txnId) > 0)
+                        witnessed = witnessed.with(witnesses.ranges(w));
+                }
+
+                Ranges covered = waits.ranges(i).slice(witnessed, Minimal);
+                if (covered.isEmpty())
+                    continue;
+
+                if (tracing != null)
+                    tracing.trace(null, "need not await " + waitId + " on " + covered + ", as an earlier decided sync point witnessed us");
+                for (Range range : covered)
+                    discount.add(range, waitId);
+                any = true;
+            }
+            if (!any)
+                return simpleWait;
+            return simpleWait.without(new Deps(KeyDeps.NONE, discount.build()));
+        }
     }
 
     AsyncChain<InferredFastPath> awaitSupersedingCoord(Node node, Deps waitOn, Await.Until awaitUntil, @Nullable Participants<?> selfCoordVotes)

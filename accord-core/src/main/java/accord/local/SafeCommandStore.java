@@ -382,7 +382,7 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
             commandStore().updateMaxConflicts(ranges, updated.txnId(), updated.txnId());
         }
 
-        if (newSaveStatus.compareTo(Committed) >= 0 && newSaveStatus.compareTo(TruncatedApply) <= 0 && (force || prevSaveStatus.compareTo(Committed) < 0))
+        if (isDurablyDecided(updated) && (force || !isDurablyDecided(prev)))
         {
             Ranges ranges = updated.participants().owns().toRanges();
             // HLC_BOUND is carried by executeAt; MaxDecidedRX needs it to filter key transactions, not only sync points
@@ -408,6 +408,21 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
             for (SyncPointListener listener : listeners)
                 listener.update(this, updated);
         }
+    }
+
+    /**
+     * Whether a sync point may filter the dependencies of later sync points ({@link MaxDecidedRX}): it must be decided
+     * locally, so that we report it as a dependency of any sync point we omit its dependencies from, and committed at a
+     * quorum, so that any recovery of a transaction it decided finds its dependencies, rather than a later sync point
+     * that omitted the transaction, which would otherwise appear to have not witnessed it.
+     */
+    private static boolean isDurablyDecided(@Nullable Command command)
+    {
+        if (command == null)
+            return false;
+        SaveStatus saveStatus = command.saveStatus();
+        return saveStatus.compareTo(Committed) >= 0 && saveStatus.compareTo(TruncatedApply) <= 0
+               && command.durability().isDurablyCommitted();
     }
 
     public void updateMaxConflicts(Command prev, Command updated, boolean force)
