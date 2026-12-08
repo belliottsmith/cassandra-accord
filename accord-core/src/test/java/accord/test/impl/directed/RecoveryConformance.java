@@ -699,6 +699,8 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     final List<Runnable> pendingDecisions = new ArrayList<>();
     /** the normal path's rules */
     final PathConformance path = new PathConformance(this);
+    /** report-only counters of the StableThenRead empty-slice read's precondition (Request 29) */
+    final ReadSliceObserver reads = new ReadSliceObserver(this);
 
     /** (measurement) a note on a transaction, e.g. its original coordinator's crash (see ScheduleDirector#coordinatorCrashNote); null for none */
     public @Nullable java.util.function.Function<TxnId, String> txnNote;
@@ -739,6 +741,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         {
             ProtocolModel.PhaseState state = model.stateOf(message);
             onReplySent(message.src(), state, message.message());
+            reads.onReplySent(message.src(), message.dst(), message.requestId(), message.message());
             if (state != null)
                 path.onReplySent(message.src(), state.txnId, state.phase, state.ballot, message.message());
             if (message.message() instanceof RecoverAwaitOk)
@@ -752,6 +755,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
         {
             onRequestSent(message.src(), (Request) message.message());
             path.onRequestSent(message.src(), (Request) message.message());
+            reads.onRequestSent(message.src(), message.dst(), message.requestId(), (Request) message.message());
             if (message.message() instanceof RecoverAwait)
                 awaits.put(java.util.List.of(message.src(), message.requestId()), (RecoverAwait) message.message());
         }
@@ -786,6 +790,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     public void onLocalRequest(Node node, Request request)
     {
         if (!TRACE.isEmpty()) trace("local " + node.id(), request);
+        reads.learn(request);
         path.onRequestSent(node.id(), request);
         path.onRequestDelivered(node.id(), request);
         if (request instanceof BeginRecovery)
@@ -803,6 +808,7 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     public void onLocalReply(Node node, Request request, Reply reply, boolean delivered)
     {
         if (!TRACE.isEmpty()) trace("local-reply " + node.id() + " delivered=" + delivered, reply + " to " + request);
+        reads.onLocal(node.id(), request, reply);
         if (request instanceof PreAccept || request instanceof Accept)
         {
             TxnId txnId = request instanceof PreAccept ? ((PreAccept) request).txnId : ((Accept) request).txnId;
