@@ -74,6 +74,7 @@ import static accord.local.RedundantStatus.Property.LOG_UNAVAILABLE;
 import static accord.local.RedundantStatus.Property.SHARD_APPLIED_HLC_BOUND;
 import static accord.local.RedundantStatus.Property.UNREADY;
 import static accord.local.RedundantStatus.Property.SHARD_APPLIED;
+import static accord.local.RedundantStatus.Property.WITNESSED_SHARD_BOUND;
 import static accord.local.RedundantStatus.WAS_OWNED_SYNCED;
 import static accord.local.RedundantStatus.WAS_OWNED_ONLY;
 import static accord.local.RedundantStatus.WAS_OWNED_RETIRED;
@@ -258,9 +259,15 @@ public class RedundantBefore extends ReducingRangeMap<RedundantBefore.Bounds>
             return new Bounds(range, startEpoch, endEpoch, new TxnId[] { bound }, new int[] { (int) (status.encoded & ONLY_LE_MASK), (int)status.encoded }, staleUntilAtLeast);
         }
 
+        /**
+         * The bound we report in place of the transactions before it (see {@link #collectDep}): the highest sync point
+         * applied both locally and at the shard, or reported to us as such by a peer ({@link Property#WITNESSED_SHARD_BOUND}).
+         * If we are bootstrapping past it, we also report the point before which our own log may be incomplete.
+         */
         private static TxnId depBound(TxnId[] bounds, int[] statuses)
         {
             TxnId depBound = maxBound(bounds, statuses, shiftedMask(SHARD_APPLIED, SOME) | shiftedMask(LOCALLY_APPLIED, SOME));
+            depBound = TxnId.max(depBound, maxBound(bounds, statuses, WITNESSED_SHARD_BOUND));
             if (maxBound(bounds, statuses, UNREADY).compareTo(depBound) > 0)
             {
                 depBound = TxnId.max(depBound, maxBound(bounds, statuses, LOG_INCOMPLETE));

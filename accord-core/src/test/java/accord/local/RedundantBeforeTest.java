@@ -80,6 +80,43 @@ public class RedundantBeforeTest
             Assertions.assertThat(preferring.get(routing(key)).maxBound(Property.LOCALLY_DURABLE_TO_COMMAND_STORE)).describedAs("%d", key).isEqualTo(later);
     }
 
+    /**
+     * A replica reports as its dependency bound a sync point it has applied both locally and at the shard, or one a
+     * peer reported to it ({@link Property#WITNESSED_SHARD_BOUND}), including while it is bootstrapping past it.
+     */
+    @Test
+    public void depBound()
+    {
+        Ranges ranges = Ranges.of(IntKey.range(0, 10));
+        RoutingKey key = routing(5);
+        TxnId d = new TxnId(1, 10, Txn.Kind.ExclusiveSyncPoint, Routable.Domain.Range, Node.Id.NONE);
+        TxnId bootstrap = new TxnId(2, 20, Txn.Kind.ExclusiveSyncPoint, Routable.Domain.Range, Node.Id.NONE);
+        TxnId e = new TxnId(2, 30, Txn.Kind.ExclusiveSyncPoint, Routable.Domain.Range, Node.Id.NONE);
+
+        // applied locally, or at the shard, alone is not enough
+        Assertions.assertThat(RedundantBefore.create(ranges, d, SomeStatus.LOCALLY_APPLIED_ONLY).get(key).depBound).isNull();
+        Assertions.assertThat(RedundantBefore.create(ranges, d, SomeStatus.SHARD_APPLIED_ONLY).get(key).depBound).isNull();
+
+        // a new owner, unready until its bootstrap point, reports the bound a peer reported to it
+        RedundantBefore redundantBefore = RedundantBefore.create(ranges, bootstrap, SomeStatus.UNREADY_ONLY);
+        Assertions.assertThat(redundantBefore.get(key).depBound).isNull();
+        redundantBefore = RedundantBefore.merge(redundantBefore, RedundantBefore.create(ranges, d.addFlag(Timestamp.Flag.SHARD_BOUND), SomeStatus.WITNESSED_SHARD_BOUND_ONLY));
+        assertDepBound(d, redundantBefore.get(key));
+
+        // until it has a higher bound of its own
+        redundantBefore = RedundantBefore.merge(redundantBefore, RedundantBefore.create(ranges, e, SomeStatus.LOCALLY_APPLIED_ONLY));
+        assertDepBound(d, redundantBefore.get(key));
+        redundantBefore = RedundantBefore.merge(redundantBefore, RedundantBefore.create(ranges, e.addFlag(Timestamp.Flag.SHARD_BOUND), SomeStatus.SHARD_APPLIED_ONLY));
+        assertDepBound(e, redundantBefore.get(key));
+    }
+
+    private static void assertDepBound(TxnId expect, RedundantBefore.Bounds bounds)
+    {
+        Assertions.assertThat(bounds.depBound).isNotNull();
+        Assertions.assertThat(bounds.depBound.compareTo(expect)).describedAs("%s", bounds).isEqualTo(0);
+        Assertions.assertThat(bounds.depBound.is(Timestamp.Flag.SHARD_BOUND)).isTrue();
+    }
+
     static class Unmerged extends RedundantStatus
     {
         final int insertCounter;
@@ -223,13 +260,13 @@ public class RedundantBeforeTest
     private static SomeStatus filter(SomeStatus a, SomeStatus history)
     {
         if (history.is(UNREADY))
-            return selectOrCreate((short) (a.encoded & UNREADY_MERGE_MASK), a, history);
+            return selectOrCreate((int) (a.encoded & UNREADY_MERGE_MASK), a, history);
         return a;
     }
 
     private static SomeStatus le(SomeStatus le)
     {
-        short masked = (short) (le.encoded & ONLY_LE_MASK);
+        int masked = (int) (le.encoded & ONLY_LE_MASK);
         return masked == le.encoded ? le : new SomeStatus(masked);
     }
 }

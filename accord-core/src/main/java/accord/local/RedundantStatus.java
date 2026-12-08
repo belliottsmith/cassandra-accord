@@ -18,6 +18,7 @@
 
 package accord.local;
 
+import accord.primitives.Timestamp.Flag;
 import accord.utils.Invariants;
 import accord.utils.TinyEnumSet;
 
@@ -38,6 +39,7 @@ import static accord.local.RedundantStatus.Property.NOT_OWNED;
 import static accord.local.RedundantStatus.Property.UNREADY;
 import static accord.local.RedundantStatus.Property.REVERSE_PROPERTIES;
 import static accord.local.RedundantStatus.Property.SHARD_APPLIED;
+import static accord.local.RedundantStatus.Property.WITNESSED_SHARD_BOUND;
 import static accord.local.RedundantStatus.Property.WAS_OWNED;
 
 // TODO (testing): validate that we never lose a status previously held,
@@ -144,6 +146,12 @@ public class RedundantStatus
          */
         LOG_INCOMPLETE                     ( true, false,  LT, UNREADY),
 
+        /**
+         * A dependency bound ({@link Flag#SHARD_BOUND}) that was reported as a dependency lower bound by peers via a
+         * VisibilitySyncPoint. This serves as a lower bound for the dependency bounds we report to others.
+         */
+        WITNESSED_SHARD_BOUND              (false,  true,  LE),
+
         // not persisted
         WAS_OWNED                          (false,  false, LT, LOCALLY_DEFUNCT),
         NOT_OWNED                          (false,  false, LT),
@@ -195,6 +203,7 @@ public class RedundantStatus
         public static final SomeStatus SHARD_APPLIED_ONLY = oneSlow(SHARD_APPLIED);
         public static final SomeStatus LOG_UNAVAILABLE_ONLY = oneSlow(LOG_UNAVAILABLE);
         public static final SomeStatus LOG_INCOMPLETE_ONLY = oneSlow(LOG_INCOMPLETE);
+        public static final SomeStatus WITNESSED_SHARD_BOUND_ONLY = oneSlow(WITNESSED_SHARD_BOUND);
         public static final SomeStatus LOCALLY_DURABLE_TO_DATA_STORE_ONLY = oneSlow(LOCALLY_DURABLE_TO_DATA_STORE);
         public static final SomeStatus LOCALLY_DURABLE_TO_COMMAND_STORE_ONLY = oneSlow(LOCALLY_DURABLE_TO_COMMAND_STORE);
         public static final SomeStatus GC_BEFORE_AND_LOCALLY_DURABLE = multi(GC_BEFORE, LOCALLY_DURABLE_TO_DATA_STORE, LOCALLY_DURABLE_TO_COMMAND_STORE);

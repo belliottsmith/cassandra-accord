@@ -85,10 +85,14 @@ public class Timestamp implements Comparable<Timestamp>, EpochSupplier
         HLC_BOUND(0x0400),
 
         /**
-         * An ExclusiveSyncPoint that has applied at the shard and is reported as a lower dependency bound has this bit set. If
-         * the TxnId is included as a dependency receiving replicas can use this bound to filter other transactions,
-         * but more importantly replicas processing another RX for transitive dependencies MUST report this (or a higher)
-         * SHARD_BOUND in their own dependency calculations.
+         * Marks a dependency bound, reported in place of the preceding transaction history for the covered range.
+         * <p>
+         * A replica that becomes ready to coordinate from a VisibilitySyncPoint whose deps include this bound MUST report
+         * it (or a higher bound) in its own dependency calculations, to ensure a complete transaction history is reported.
+         * <p>
+         * This is a fact about a (range, TxnId) pair, but flags are held per TxnId, so it may spread to other ranges of
+         * the same TxnId when deps are merged, or be lost where both a flagged and an unflagged copy are merged for the
+         * same range.
          */
         SHARD_BOUND(0x0200),
         ;
