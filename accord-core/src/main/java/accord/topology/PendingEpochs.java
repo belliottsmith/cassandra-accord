@@ -191,6 +191,9 @@ class PendingEpochs
 
     PendingEpoch ifExists(long epoch)
     {
+        if (isEmpty())
+            return null;
+
         long minEpoch = atIndex(0).epoch;
         if (epoch < minEpoch)
         {
