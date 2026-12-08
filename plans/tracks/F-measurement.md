@@ -2405,6 +2405,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   control-epochs genome 7915832320130336927) but not the cross-epoch combination. The -data-latency reproducer stands.
   BC idle.
 
+- **12-08 13:21, queue 76 done (leave-one-out from G6; keys 1, ops 1-4, blind writes; fresh seeds):** **the G6-vs-TJ gap on
+  the slow faults did not reproduce** (TJ/G6 pooled-without-discard 1.12, p 0.72: no verdict by the pre-set rule;
+  queue 75's 0.48-0.56 now looks partly noise; counts 5-13 per arm and fault). Discard: TJ/G6 0.56 (p 0.01). Removals vs
+  G6: noRel pooled 0.63 (p 0.008; discard 0.34, p 1e-5): **the relation gene helps discard**; noCrash 0.70 (p 0.04,
+  discard 0.56): **the crash laws help discard**; **noShared without discard 0.53 (p 0.044)**, and noShared/TJ 0.48 (p
+  0.013): **SHARED helps the slow faults** (without it G6 is below TJ there); noG6, noElect neutral. noCrash controls
+  clean (8 x 100k). Reading: generation 6's mechanisms help or are neutral; it stands. 0 unattributed failures.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
