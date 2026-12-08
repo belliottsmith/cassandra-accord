@@ -207,6 +207,9 @@ public class Rounds implements DirectedNetwork.Listener, DirectedSimulation.Deci
 
     /** the decision being applied, and its flow (to which messages it causes to be sent are attributed) */
     private long call = -1;
+
+    /** @return the call of the decision being taken (see {@link #beforeDecide}) */
+    public long call() { return call; }
     private @Nullable Decision decision;
     private Flow cause = unknown;
 

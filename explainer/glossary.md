@@ -377,9 +377,9 @@ shards by `anchorAllChance`.
 ## holds | The hold across a recovery
 - kind: gene
 - match: `hold drawn`, `hold held`, `hold released`, `levels release hold`
-- params: holdChance, holdAllChance, holdKindWeights
-- code: Relations#holds, RoundEngine#holdState, RoundEngine#holdsAtDecision
-- design: B-rules.md "(c), round search"; A-control.md "The hold across a recovery"
+- params: holdChance, holdAllChance, holdKindWeights, holdReleaseWeights, holdInvalidationChance
+- code: Relations#holds, RoundEngine#holdState, RoundEngine#holdsAtDecision, RoundEngine#fetchAnsweredSince, RoundEngine#invalidationHolds
+- design: B-rules.md "(c), round search"; A-control.md "The hold across a recovery", "The hold's fetch release and invalidation holders"
 - see: pending-set, relations
 
 A planned recovery R of X may carry a hold (off by default: `holdChance` 0): the requests of one kind (PreAccept,
@@ -388,8 +388,13 @@ are held to each recipient outside the round's cut (or, at `holdAllChance`, to e
 R's BeginRecovery or BeginInvalidation has reached that recipient; then delivered at once (stale: after R's promise).
 A hold whose recipient R can no longer reach (R crashed, X complete, or R's request to it resolved otherwise) ends
 unmet and its message rejoins the pending set; while live no other rule releases it, except at quiescence.
-**Randomised:** per planned recovery, keyed by its label: whether it holds, the holder, the kind, the scope. Text
-`holds chance PA,AC,CM all`.
+Two options (R74, off by default): `holdReleaseWeights` MET/AFTER_FETCH (default 1/0) draws a hold's release:
+AFTER_FETCH releases the held request once the recipient's next fetch of the transaction is answered after it was
+held (a reply delivered to it in a Waiting or Home flow's auxiliary round run there), whatever R's rounds did (counted
+`hold released after fetch, R at/not at the recipient`); `holdInvalidationChance` makes the holder any flow of X other
+than R that has sent a BeginInvalidation (its NotAccept or CommitInvalidate rounds; counted `hold held by invalidation`).
+**Randomised:** per planned recovery, keyed by its label: whether it holds, the holder, the kind, the scope, the
+release. Text `holds chance PA,AC,CM all [release=MET,AFTER_FETCH] [inv=chance]`.
 
 ## relations | The relation gene (steering relationships between conflicting transactions)
 - kind: gene

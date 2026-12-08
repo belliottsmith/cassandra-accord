@@ -849,6 +849,14 @@ public class Schedule
          */
         public float holdChance = 0f, holdAllChance = 0.3f;
         public float[] holdKindWeights = { 0.2f, 0.6f, 0.2f };
+        /**
+         * a hold's release mode (Track A R74; A-control.md "The hold's fetch release and invalidation holders"): MET
+         * (R's BeginRecovery/BeginInvalidation reached the recipient) or AFTER_FETCH (the recipient's next fetch of the
+         * transaction answered after it was held); the default 1/0 is R56's
+         */
+        public float[] holdReleaseWeights = { 1f, 0f };
+        /** the chance a hold's holder is any flow of X other than R that has sent a BeginInvalidation (Track A R74; 0: none) */
+        public float holdInvalidationChance = 0f;
         /** per-parameter laws drawn in every run (see {@link Laws}; null, the default: none) */
         public @javax.annotation.Nullable Laws laws = null;
         /** under {@link CrashLaw#TRIANGULAR}, the smallest first-recovery crash chance a run draws (Track A R50; 0: legacy) */
@@ -1418,6 +1426,7 @@ public class Schedule
             copy.relFocusChance = relFocusChance; copy.relContrast = relContrast; copy.relVersion = relVersion; copy.relPartnerNoCrash = relPartnerNoCrash; copy.relQuiesceHolds = relQuiesceHolds;
             copy.relEarlyAboveBlindDecides = relEarlyAboveBlindDecides; copy.relEarlyCommittedBlind = relEarlyCommittedBlind; copy.relBridge = relBridge; copy.relPrivilegedBlind = relPrivilegedBlind;
             copy.holdChance = holdChance; copy.holdAllChance = holdAllChance; copy.holdKindWeights = holdKindWeights.clone();
+            copy.holdReleaseWeights = holdReleaseWeights.clone(); copy.holdInvalidationChance = holdInvalidationChance;
             copy.laws = laws;
             copy.recCrashLow = recCrashLow;
             copy.crashChanceCap = crashChanceCap;
@@ -1662,6 +1671,9 @@ public class Schedule
     /** see {@link Options#holdChance} (text {@code holds chance kindWeights all}; 0: none) */
     public float holdChance, holdAllChance;
     public @javax.annotation.Nullable float[] holdKindWeights;
+    /** see {@link Options#holdReleaseWeights} (text: a {@code holds} token {@code release=<weights>}; null: MET only) and {@link Options#holdInvalidationChance} (token {@code inv=<chance>}) */
+    public @javax.annotation.Nullable float[] holdReleaseWeights;
+    public float holdInvalidationChance;
     /** explicit relation genes by {@code <recovery label>:<key index>}: {@code <VALUE>[/<spread>] <partner op>} or {@code NONE} (text {@code relation <label> <k> ...}) */
     public final java.util.TreeMap<String, String> relationGenes = new java.util.TreeMap<>();
 
@@ -1884,6 +1896,8 @@ public class Schedule
             schedule.holdChance = options.holdChance;
             schedule.holdAllChance = options.holdChance > 0 ? options.holdAllChance : 0;
             schedule.holdKindWeights = options.holdChance > 0 ? options.holdKindWeights.clone() : null;
+            schedule.holdReleaseWeights = options.holdChance > 0 && options.holdReleaseWeights.length > 1 && options.holdReleaseWeights[1] > 0 ? options.holdReleaseWeights.clone() : null;
+            schedule.holdInvalidationChance = options.holdChance > 0 ? options.holdInvalidationChance : 0;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2011,6 +2025,8 @@ public class Schedule
             schedule.holdChance = options.holdChance;
             schedule.holdAllChance = options.holdChance > 0 ? options.holdAllChance : 0;
             schedule.holdKindWeights = options.holdChance > 0 ? options.holdKindWeights.clone() : null;
+            schedule.holdReleaseWeights = options.holdChance > 0 && options.holdReleaseWeights.length > 1 && options.holdReleaseWeights[1] > 0 ? options.holdReleaseWeights.clone() : null;
+            schedule.holdInvalidationChance = options.holdChance > 0 ? options.holdInvalidationChance : 0;
             schedule.late = options.late;
             schedule.lateLengthWeights = options.lateLengthWeights.clone();
             schedule.lateHorizonPerFlow = options.lateHorizonPerFlow;
@@ -2472,7 +2488,9 @@ public class Schedule
             if (recSameNodeChance > 0) sb.append("recSameNode ").append(recSameNodeChance).append('\n');
             if (fateSharedShare > 0 || fateFinalShare > 0 || fateSplitShare > 0)
                 sb.append("fateModes ").append(fateSharedShare).append(' ').append(fateFinalShare).append(fateSplitShare > 0 ? " " + fateSplitShare : "").append('\n');
-            if (holdChance > 0) sb.append("holds ").append(holdChance).append(' ').append(floats(holdKindWeights)).append(' ').append(holdAllChance).append('\n');
+            if (holdChance > 0) sb.append("holds ").append(holdChance).append(' ').append(floats(holdKindWeights)).append(' ').append(holdAllChance)
+                                  .append(holdReleaseWeights != null ? " release=" + floats(holdReleaseWeights) : "")
+                                  .append(holdInvalidationChance > 0 ? " inv=" + holdInvalidationChance : "").append('\n');
             if (relationWeights != null) sb.append("relations ").append(floats(relationWeights)).append(' ').append(relFocusChance).append(' ').append(relContrast).append(relVersion > 1 || relPartnerNoCrash || relQuiesceHolds != QuiesceHolds.OLDEST ? " " + relVersion : "").append(relPartnerNoCrash ? " noPartnerCrash" : "").append(relQuiesceHolds != QuiesceHolds.OLDEST ? " quiesce=" + relQuiesceHolds : "").append('\n');
             for (java.util.Map.Entry<String, String> e : relationGenes.entrySet())
             {
@@ -2810,7 +2828,14 @@ public class Schedule
                     case "otherAnchors": schedule.otherAnchorWeights = parseFloats(tokens[1]); break;
                     case "recSameNode": schedule.recSameNodeChance = Float.parseFloat(tokens[1]); break;
                     case "fateModes": schedule.fateSharedShare = Float.parseFloat(tokens[1]); schedule.fateFinalShare = Float.parseFloat(tokens[2]); schedule.fateSplitShare = tokens.length > 3 ? Float.parseFloat(tokens[3]) : 0; break;
-                    case "holds": schedule.holdChance = Float.parseFloat(tokens[1]); schedule.holdKindWeights = parseFloats(tokens[2]); schedule.holdAllChance = Float.parseFloat(tokens[3]); break;
+                    case "holds": schedule.holdChance = Float.parseFloat(tokens[1]); schedule.holdKindWeights = parseFloats(tokens[2]); schedule.holdAllChance = Float.parseFloat(tokens[3]);
+                        for (int i = 4 ; i < tokens.length ; ++i)
+                        {
+                            if (tokens[i].startsWith("release=")) schedule.holdReleaseWeights = parseFloats(tokens[i].substring(8));
+                            else if (tokens[i].startsWith("inv=")) schedule.holdInvalidationChance = Float.parseFloat(tokens[i].substring(4));
+                            else throw new IllegalArgumentException("holds: " + tokens[i]);
+                        }
+                        break;
                     case "relations": schedule.relationWeights = parseFloats(tokens[1]); schedule.relFocusChance = Float.parseFloat(tokens[2]); schedule.relContrast = Float.parseFloat(tokens[3]); schedule.relVersion = tokens.length > 4 ? Integer.parseInt(tokens[4]) : 1; schedule.relPartnerNoCrash = false; schedule.relQuiesceHolds = QuiesceHolds.OLDEST;
                         for (int i = 5 ; i < tokens.length ; ++i)
                         {
