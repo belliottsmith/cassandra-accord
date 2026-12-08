@@ -2413,6 +2413,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   0.013): **SHARED helps the slow faults** (without it G6 is below TJ there); noG6, noElect neutral. noCrash controls
   clean (8 x 100k). Reading: generation 6's mechanisms help or are neutral; it stands. 0 unattributed failures.
 
+- **14:00, the user's decisions** (PLAN section 2 12-08 14:00). BC fresh: the upstream branch `upstream-directed-fixes`
+  (worktree wt-UP, from e7b0ec92c) with standalone tests and proposed fixes for both findings. R fresh: invariant
+  workloads (bank transfers / audits), design + build, off by default. A (running: the LOO reading) then: TUNED
+  replica-execution redefined; a privileged control variant + the two random-setup gaps behind a flag; the
+  not-accept-precommitted general proposals; the timed store as a law for the next generation.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
