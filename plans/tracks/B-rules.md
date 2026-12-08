@@ -4,6 +4,29 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-10 (fixes-121126):** `wt-UP2`, branch `upstream-directed-fixes-121126` on e85a201a:
+  `df8d60a3` PendingEpochs.ifExists returns null when empty (9c93509c3 "editing/review" NPE'd every MockCluster test
+  and every BurnTest seed at startup; e85a201a's recorded BurnTest failure is this); `a6452386` bug 1 cherry-picked,
+  the test unchanged: fails without the fix (W applied at its txnId), passes with it, so the bug is present on the
+  latest fixes; `addc8dba` bug 2: the branch's own `ReadData.definition` kept, my test added as regression (fails with
+  the old substitution, passes with definition(); two probes of a command lacking the slice's key reply
+  InsufficientAndWaiting, so no merge needed). Suites: only PropagateStaleRangeTest, DurabilityQueueTest fail in one
+  shared JVM, both pass alone. BurnTest: e85a201a NPE; guard only -s 1 946/0/49/2/3; with bug 1 identical, -s 2-4 too.
+
+- **Checkpoint 2026-12-10 (upstream branch): both fixes committed** in `wt-UP`, branch `upstream-directed-fixes`
+  (on the user's fixes stack e7b0ec92c; no directed harness; our `directed-burntest` untouched).
+  `857406a3` bug 1 (privileged-with-deps x NoMediumPath, bench/BC-g6ctl): `Propose.mergeNewDeps` marks Accept-round
+  deps UNSTABLE (the paper's dep+) also for a privileged-coordinator commit at txnId; test
+  `accord.coordinate.RecoverPrivilegedAcceptDepsTest` (MockCluster, rf 7, electorate 6, scripted message loss):
+  fails without the fix (W committed at its txnId, R's deps {W} at 2-7), passes with it (W invalidated), and passes
+  unfixed with R TrackStable. `feed031c` bug 2 (StableFastPath empty-slice read, bench/BC-tdsord): `ReadData.readDefinition`
+  merges the command's partialTxn with the message's; test `accord.messages.StableFastPathReadSliceTest` (handler
+  level) reads only the newly-owned key without the fix, both keys with it. Suites coordinate/messages/local/
+  topology/primitives (one fork, 2g, WARN logging, JUnit 180 s timeout via `-I /tmp/up-init.gradle`): the same 8
+  failures with and without the fixes (pre-existing or JVM-sharing order effects). BurnTest -s 1-4 identical to
+  e7b0ec92c (-s 1: 932/0/62/3/3; e7b0ec92c's figures, not the harness branch's 956/0/41/2/1). Hazard: the default
+  test config (2 forks x 4g, DEBUG logging to stdout) OOM-killed the shared Gradle daemon once (heap dumps deleted).
+
 - **Checkpoint 2026-12-10: Request 31 (a) done, not reproduced** (`bench/BC-r30/NOTES.md`, section "Request 31 (a)";
   ~0.35 CPU-h, one core; (c) accepted by the coordinator, who reports the bug). The reproducer genome has no
   suitable B (its only joiner is W's coordinator). A fault-free search (Scenario, keys 1, ops 2, epoch changes
