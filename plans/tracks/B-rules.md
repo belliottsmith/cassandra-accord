@@ -4,6 +4,16 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-10: Request 31 (a) done, not reproduced** (`bench/BC-r30/NOTES.md`, section "Request 31 (a)";
+  ~0.35 CPU-h, one core; (c) accepted by the coordinator, who reports the bug). The reproducer genome has no
+  suitable B (its only joiner is W's coordinator). A fault-free search (Scenario, keys 1, ops 2, epoch changes
+  and recovery coordinators forced; precursor fatal) found one backlog execution reading remotely with
+  StableFastPath (control-epochs genome 7915832320130336927, node 2, after 6,939 runs), so the remote-read step
+  happens without the timed store, but its txn was same-epoch (no slice), and node 2 was not bootstrapping (its self
+  read was presumably slow: a second trigger, unverified). Exploring around it: 0 cross-epoch hits. The full
+  conjunction (remote backlog read x cross-epoch txn x a contacted replica that gained ranges) was not reached; no
+  finding reproducer pinned. Nothing queued.
+
 - **Checkpoint 2026-12-09 (night): Request 30 (b) partial, not yet constructed** (Results, "Request 30 (b)";
   `bench/BC-r30/NOTES.md`; ~0.15 CPU-h; ended for context). The path, read from the sources: StableFastPath reads
   come only from FAST or BACKLOG execution; BACKLOG = a recovery coordinator B of a single-key R re-executes the next
@@ -2055,7 +2065,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 31 (mine if approved; ~0.5 CPU-h; or a decision).** Finish Request 30 (b) by one of: (a) a probe run
+**Request 31: (c) accepted, (a) done 2026-12-10, not reproduced** (Status; `bench/BC-r30/NOTES.md`). Was: **(mine if approved; ~0.5 CPU-h; or a decision).** Finish Request 30 (b) by one of: (a) a probe run
 making the recovery coordinator B a new owner of W's key still bootstrapping (so its LocalExecute reports it
 unavailable and B contacts the old owners with StableFastPath), via the Scenario genome's ownership change or a
 forced drop of B's bootstrap fetch; (b) a test-side, replayable explicit-flip form (e.g. `call:DROP`, default
