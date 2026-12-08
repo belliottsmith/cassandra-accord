@@ -83,6 +83,8 @@ public class Genome
         boolean blind;
         /** the transaction's role in the bank workload ({@code -bank}, Track R Part F): NONE for a list operation */
         Bank bank = Bank.NONE;
+        /** an audit held back until every other transaction has its outcome ({@code -bank-final-audit}): the last plan only */
+        boolean finalAudit;
         @Nullable Phase phase;
         Target target;
         Shape shape;
@@ -135,6 +137,7 @@ public class Genome
             if (stop && recoverers == 0) recoverers = 1;
             if (stop) recoverers = competingRecoveries ? Math.min(2, recoverers) : 1;
             if (shape != Shape.MINIMAL) leak = 0;
+            if (finalAudit && (op != planCount - 1 || bank != Bank.AUDIT)) finalAudit = false;
             if (bank == Bank.TRANSFER) isWrite = true;
             if (bank == Bank.AUDIT) isWrite = false;
             if (!isWrite) readsWrites = false;
@@ -151,7 +154,7 @@ public class Genome
         @Override
         public String toString()
         {
-            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blind ? "BW" : "W") : "R") + (bank == Bank.NONE ? "" : " " + bank)
+            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blind ? "BW" : "W") : "R") + (bank == Bank.NONE ? "" : " " + bank) + (finalAudit ? " final" : "")
                    + (phase == null ? " uncontrolled" : " " + phase + '/' + target + '/' + shape + (stop ? " stop leak " + leak + " recover after " + recoverAfter + " by " + recoverers + ' ' + raceTrigger + ' ' + coordinatorRole + (recoveryShape == RecoveryShape.NONE ? "" : " (" + recoveryShape + ")") : " continue"))
                    + " submit after " + submitAfter + (txnIdOrder == TxnIdOrder.INVERTED ? " (txnId inverted)" : "")
                    + (quorumOverlap == QuorumOverlap.ANY ? "" : " quorum " + quorumOverlap)
@@ -453,6 +456,17 @@ public class Genome
         if (firstBank != null && !anyTransfer)
             toTransfer(firstBank, random, options, accounts, blindShare);
         genome.ensureConflicts(random);
+        if (options.bankFinalAudit)
+        {
+            // uncontrolled (no stop, no phase), no votes or gates: a plain read of every account once the others are done
+            int op = genome.plans.size();
+            PlanGenes last = randomPlan(random, options, op, accounts, op == 0 ? null : genome.plans.get(op - 1).keys, 0f, 0f, 0f);
+            toAudit(last, accounts);
+            last.finalAudit = true;
+            last.votes = null;
+            last.submitAfter = SubmitAfter.PREVIOUS_SUBMITTED;
+            genome.plans.add(last);
+        }
         for (int op = 0 ; op < genome.plans.size() ; ++op)
             genome.plans.get(op).normalise(op, genome.plans, genome.options, genome.competingRecoveries);
         if (genome.epochChange != null)
@@ -470,7 +484,7 @@ public class Genome
     private static void toTransfer(PlanGenes plan, RandomSource random, ScenarioOptions options, int accounts, float blindShare)
     {
         plan.bank = Bank.TRANSFER;
-        int count = 2 + random.nextInt(Math.min(options.transferKeys, accounts) - 1);
+        int count = 2 + random.nextInt(Math.max(1, Math.min(options.transferKeys, accounts) - 1));
         int[] all = new int[accounts];
         for (int k = 0 ; k < accounts ; ++k) all[k] = k;
         for (int i = 0 ; i < count ; ++i)

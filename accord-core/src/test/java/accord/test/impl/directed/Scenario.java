@@ -520,6 +520,12 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
         {
             simulation.addOracle(bank);
             simulation.network().addListener(bank);
+            Plan last = plans.get(plans.size() - 1);
+            if (last.finalAudit)
+            {
+                bank.finalOp = last.op;
+                simulation.heldBack = m -> m.isFromClient() && m.packet.requestId == last.op && !bank.othersReplied(plans.size());
+            }
         }
         if (genome.options.conformance)
         {

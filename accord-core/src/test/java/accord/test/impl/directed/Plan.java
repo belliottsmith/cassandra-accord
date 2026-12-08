@@ -292,6 +292,8 @@ public class Plan
     final boolean blindWrite;
     /** the transaction's role in the bank workload ({@code -bank}, Track R Part F; see {@link BankOracle}) */
     final Genome.Bank bank;
+    /** an audit held back until every other transaction has its outcome ({@code -bank-final-audit}) */
+    final boolean finalAudit;
     /** the phase to control, if any (one of PRE_ACCEPT, ACCEPT, COMMIT) */
     final @Nullable Phase phase;
     final Target target;
@@ -361,6 +363,7 @@ public class Plan
         this.readsWrites = genes.readsWrites;
         this.blindWrite = genes.blind;
         this.bank = genes.bank;
+        this.finalAudit = genes.finalAudit;
         this.phase = genes.phase;
         this.target = genes.target;
         this.shape = genes.shape;
@@ -508,7 +511,7 @@ public class Plan
     @Override
     public String toString()
     {
-        return "op" + op + Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blindWrite ? "BW" : "W") : "R") + (bank == Genome.Bank.NONE ? "" : " " + bank) + (lags ? " lags" : "") + (votes.isEmpty() ? "" : " votes " + votes) + (gates.isEmpty() ? "" : " gates " + gates)
+        return "op" + op + Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blindWrite ? "BW" : "W") : "R") + (bank == Genome.Bank.NONE ? "" : " " + bank) + (finalAudit ? " final" : "") + (lags ? " lags" : "") + (votes.isEmpty() ? "" : " votes " + votes) + (gates.isEmpty() ? "" : " gates " + gates)
                + (phase == null ? " uncontrolled" : " " + controlling + '/' + target + '/' + shape
                                                       + (stop ? " stop" + (leak > 0 ? " leaking " + leak : "") + ", recover after " + recoverAfter + (recoveryShape == RecoveryShape.NONE ? "" : " (" + recoveryShape + ")") + (otherCoordinator == OtherCoordinator.ANY ? "" : " " + otherCoordinator + " other coordinator")
                                                                 + " by " + recoverers + (recoverers > 1 ? " " + raceTrigger : "") + " coordinator " + coordinatorRole

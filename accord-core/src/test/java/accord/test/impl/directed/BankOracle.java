@@ -57,6 +57,9 @@ public class BankOracle implements Oracle, DirectedNetwork.Listener
     public static final AtomicLong READS = new AtomicLong(), AUDITS = new AtomicLong(), TRANSFERS_SEEN = new AtomicLong(),
                                    PARTIAL_COVERAGE = new AtomicLong(), VIOLATIONS = new AtomicLong(), NONEMPTY_AUDITS = new AtomicLong();
 
+    /** the final audits' first outcomes by status (one without reads is suffixed -noread) */
+    public static final java.util.concurrent.ConcurrentSkipListMap<String, AtomicLong> FINAL_STATUS = new java.util.concurrent.ConcurrentSkipListMap<>();
+    public static final AtomicLong FINAL_AUDITS = new AtomicLong(), FINAL_AUDIT_TRANSFERS = new AtomicLong();
     public static final AtomicLong TRANSFERS = new AtomicLong(), MULTI_SHARD_TRANSFERS = new AtomicLong();
 
     /** a transfer's TxnId was assigned: count it, and whether its accounts span shards */
@@ -76,6 +79,18 @@ public class BankOracle implements Oracle, DirectedNetwork.Listener
     /** per transfer op, its accounts and its value on each */
     final Map<Integer, int[][]> transfers = new HashMap<>();
     final List<String> violations = new ArrayList<>();
+    /** the ops whose client has its outcome (any status but a heartbeat) */
+    final java.util.Set<Long> replied = new java.util.HashSet<>();
+    /** the final audit's op ({@code -bank-final-audit}), or -1 */
+    long finalOp = -1;
+
+    /** @return true if every op of {@code ops} other than the final audit has its outcome */
+    boolean othersReplied(int ops)
+    {
+        int others = 0;
+        for (long op : replied) if (op != finalOp) ++others;
+        return others >= ops - 1;
+    }
 
     BankOracle(int accounts)
     {
@@ -114,8 +129,12 @@ public class BankOracle implements Oracle, DirectedNetwork.Listener
     @Override
     public void onClientReply(Packet reply)
     {
-        if (reply.message instanceof ListResult)
-            onResult(reply.replyId, (ListResult) reply.message);
+        if (!(reply.message instanceof ListResult)) return;
+        ListResult.Status status = ((ListResult) reply.message).status();
+        boolean first = status != ListResult.Status.HeartBeat && status != ListResult.Status.Other && replied.add(reply.replyId);
+        if (first && reply.replyId == finalOp)
+            FINAL_STATUS.computeIfAbsent(status + (((ListResult) reply.message).read == null ? "-noread" : ""), x -> new AtomicLong()).incrementAndGet();
+        onResult(reply.replyId, (ListResult) reply.message);
     }
 
     void onResult(long replyId, ListResult result)
@@ -184,6 +203,11 @@ public class BankOracle implements Oracle, DirectedNetwork.Listener
                 }
             }
             if (entries > 0) NONEMPTY_AUDITS.incrementAndGet();
+            if (replyId == finalOp)
+            {
+                FINAL_AUDITS.incrementAndGet();
+                FINAL_AUDIT_TRANSFERS.addAndGet(checked.size());
+            }
             if (total != (long) INITIAL_BALANCE * accounts)
                 violation(what + " audited a total of " + total + ", not " + (long) INITIAL_BALANCE * accounts);
         }
@@ -211,6 +235,6 @@ public class BankOracle implements Oracle, DirectedNetwork.Listener
     public static String stats()
     {
         return "transfers " + TRANSFERS.get() + " (multi-shard " + MULTI_SHARD_TRANSFERS.get() + ") reads " + READS.get() + " audits " + AUDITS.get() + " (with entries " + NONEMPTY_AUDITS.get() + ") transfers-seen " + TRANSFERS_SEEN.get()
-               + " partially-covered " + PARTIAL_COVERAGE.get() + " violations " + VIOLATIONS.get();
+               + " partially-covered " + PARTIAL_COVERAGE.get() + " final-audits " + FINAL_AUDITS.get() + " (transfers seen " + FINAL_AUDIT_TRANSFERS.get() + "; replies " + FINAL_STATUS + ")" + " violations " + VIOLATIONS.get();
     }
 }
