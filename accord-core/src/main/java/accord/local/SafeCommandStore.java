@@ -76,7 +76,7 @@ import static accord.local.RedundantStatus.Property.LOCALLY_REDUNDANT;
 import static accord.local.RedundantStatus.Property.LOG_INCOMPLETE;
 import static accord.local.RedundantStatus.Property.LOG_UNAVAILABLE;
 import static accord.local.RedundantStatus.Property.SHARD_APPLIED;
-import static accord.local.RedundantStatus.SomeStatus.LOCALLY_WITNESSED_ONLY;
+import static accord.local.RedundantStatus.SomeStatus.WITNESSED_SHARD_BOUND_ONLY;
 import static accord.local.cfk.UpdateUnmanagedMode.REGISTER;
 import static accord.primitives.Known.KnownRoute.MaybeRoute;
 import static accord.primitives.Routable.Domain.Range;
@@ -400,29 +400,6 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
             commandStore().markExclusiveSyncPointLocallyApplied(this, updated.txnId, txnIdWithFlags, (RangeRoute) updated.route(), ranges, prevSaveStatus);
         }
 
-        if (updated.partialDeps() != null && (prev == null || updated.partialDeps() != prev.partialDeps()))
-        {
-            RedundantBefore addRedundantBefore = RedundantBefore.EMPTY;
-            RangeDeps deps = updated.partialDeps().rangeDeps;
-            for (int i = 0 ; i < deps.txnIdCount() ; ++i)
-            {
-                TxnId txnId = deps.txnIdWithFlags(i);
-                if (txnId.is(SHARD_BOUND))
-                {
-                    // TODO (required): document the justification for this - why are we marking LOCALLY_WITNESSED rather than e.g. SHARD_APPLIED?
-                    Ranges ranges = deps.ranges(txnId).slice(ranges().all(), Minimal);
-                    addRedundantBefore = RedundantBefore.merge(addRedundantBefore, RedundantBefore.create(ranges, txnId, LOCALLY_WITNESSED_ONLY));
-                }
-            }
-            // TODO (expected): we should be able to use unsafeUpsertRedundantBefore here as the implementation will replay deps
-            //  BUT the implementation may not replay all versions of the partialDeps we report here.
-            //  This is likely to still be fine, as we don't imply anything for GC, but we won't do it for the moment.
-            //  We might instead prefer to report these deps only once we are certain they won't change (i.e. when Stable),
-            //  BUT in this case we cannot update waitingOnSync until then either (also probably fine)
-            if (addRedundantBefore != RedundantBefore.EMPTY)
-                upsertRedundantBefore(addRedundantBefore);
-        }
-
         // invoke listeners only after updating redundantBefore
         List<SyncPointListener> listeners = commandStore().syncPointListeners;
         if (listeners != null)
@@ -667,6 +644,7 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
             List<AsyncChain<Void>> async = new ArrayList<>();
             RangeDeps rangeDeps = syncCommand.partialDeps().rangeDeps;
             RedundantBefore redundantBefore = safeStore.redundantBefore();
+            upsertWitnessedShardBounds(safeStore, rangeDeps, waitingOn);
             TxnId checkLog = redundantBefore.foldl(waitingOn, (b, id) -> TxnId.max(TxnId.max(id, b.maxBound(LOG_UNAVAILABLE)), b.maxBound(LOG_INCOMPLETE)), TxnId.NONE);
             rangeDeps.forEachUniqueTxnId(waitingOn, null, (ignore, txnIdWithFlags) -> {
                 TxnId txnId = txnIdWithFlags.withoutNonIdentityFlags();
@@ -705,6 +683,30 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
                            }
                        });
         };
+    }
+
+    /**
+     * A peer reports a SHARD_BOUND in place of the transactions before it, which it may have truncated, and we will
+     * register only the dependencies after it. So that we report a complete history once ready to coordinate, we
+     * must report it (or a higher bound) in our own dependencies, as we may have no history of our own before it.
+     * The deps are Stable, so this bound will not be retracted; the flag is per TxnId, so we may over-report it on
+     * ranges where the peer did not, which only adds a dependency on a decided sync point.
+     */
+    private static void upsertWitnessedShardBounds(SafeCommandStore safeStore, RangeDeps rangeDeps, Ranges waitingOn)
+    {
+        RedundantBefore add = RedundantBefore.EMPTY;
+        for (int i = 0 ; i < rangeDeps.txnIdCount() ; ++i)
+        {
+            TxnId txnIdWithFlags = rangeDeps.txnIdWithFlags(i);
+            if (!txnIdWithFlags.is(SHARD_BOUND))
+                continue;
+
+            Ranges ranges = rangeDeps.ranges(i).slice(waitingOn, Minimal);
+            if (!ranges.isEmpty())
+                add = RedundantBefore.merge(add, RedundantBefore.create(ranges, txnIdWithFlags, WITNESSED_SHARD_BOUND_ONLY));
+        }
+        if (add != RedundantBefore.EMPTY)
+            safeStore.upsertRedundantBefore(add);
     }
 
     private static void registerTransitive(SafeCommandStore safeStore, TxnId txnId, Ranges witnessedBy)
