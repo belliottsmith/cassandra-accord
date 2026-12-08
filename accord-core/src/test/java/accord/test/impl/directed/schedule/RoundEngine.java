@@ -2268,6 +2268,8 @@ public class RoundEngine extends ScheduleDirector
     /** the run's holds (null until first needed; see {@link Relations#holds}) and the messages held, in the order held */
     private @Nullable List<Relations.Hold> holds;
     private final Map<InFlight, Relations.Hold> heldBy = new LinkedHashMap<>();
+    /** (R74) the call at which each message of an AFTER_FETCH hold was held */
+    private final Map<InFlight, Long> heldAt = new HashMap<>();
 
     private List<Relations.Hold> holds()
     {
@@ -2288,6 +2290,17 @@ public class RoundEngine extends ScheduleDirector
     /** @return the hold's state for the recipient: 1 met (its release flow's round of its kind, e.g. R's BeginRecovery/BeginInvalidation, reached it), 0 live, -1 ended unmet */
     private int holdState(Relations.Hold h, Id to)
     {
+        return holdState(h, to, -1);
+    }
+
+    /** @param since the call the message was held at (-1 at the event: an AFTER_FETCH hold is then live unless X is complete) */
+    private int holdState(Relations.Hold h, Id to, long since)
+    {
+        if (h.afterFetch)
+        {
+            if (context.isComplete(h.releaseOp)) return -1;
+            return since >= 0 && fetchAnsweredSince(h.releaseOp, to, since) ? 1 : 0;
+        }
         if (h.releaseAnchor != null)
             return reached(h.releaseAnchor, "hold") != null ? 1 : never(h.releaseAnchor, null) ? -1 : 0;
         SFlow r = flowLabelled(h.releaseFlow);
@@ -2310,20 +2323,53 @@ public class RoundEngine extends ScheduleDirector
         return -1;
     }
 
+    /** @return whether the hold's release flow (R) has a round of its release kind delivered to the node (measurement, R74) */
+    private boolean releaseFlowReached(Relations.Hold h, Id to)
+    {
+        SFlow r = flowLabelled(h.releaseFlow);
+        if (r == null) return false;
+        for (Round round : parts.roundsOf("T" + h.releaseOp, h.releaseKind))
+            if (flowOf(round.flow) == r && Roles.witness(round, to)) return true;
+        return false;
+    }
+
+    /** @return whether a reply to a fetch of the transaction run at the node (an AUX round of a Waiting or Home flow there) reached it after the call (R74) */
+    private boolean fetchAnsweredSince(int op, Id node, long since)
+    {
+        for (Round round : parts.roundsOf("T" + op, Levels.RoundKind.AUX))
+        {
+            if (!node.equals(round.flow.node) || (round.flow.kind != Flow.Kind.WAITING && round.flow.kind != Flow.Kind.HOME)) continue;
+            for (long at : round.replyDelivered.values()) if (at > since) return true;
+        }
+        return false;
+    }
+
+    /** @return whether the round is an invalidation holder's for the hold (R74): of its transaction, not of R's flow, after a BeginInvalidation of its flow */
+    private boolean invalidationHolds(Relations.Hold h, Round round, @Nullable SFlow sf)
+    {
+        if (sf != null && sf == flowLabelled(h.releaseFlow)) return false;
+        if (!("T" + h.releaseOp).equals(Roles.labelOf(round))) return false;
+        for (Round r : parts.roundsOf("T" + h.releaseOp, Levels.RoundKind.RECOVER))
+            if (r.flow == round.flow && r.kind.startsWith("BEGIN_INVALIDAT") && r.sentAt <= round.sentAt) return true;
+        return false;
+    }
+
     /** @return true if the request is held by a live hold (and marks it), at its round's event (see {@link #open}) */
     private boolean holdAtEvent(Round round, InFlight message, Set<Id> cut)
     {
         if (holds().isEmpty() || message.dst().equals(round.flow.node)) return false;
         SFlow sf = flowOf(round.flow);
-        if (sf == null) return false;
-        String label = sf.genes.label();
+        String label = sf == null ? null : sf.genes.label();
         for (Relations.Hold h : holds)
         {
-            if (!h.holder.equals(label) || h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
+            if (h.kind != round.roundKind || (!h.all && cut.contains(message.dst()))) continue;
+            if (h.invalidation ? !invalidationHolds(h, round, sf) : !h.holder.equals(label)) continue;
             if (h.onlyReachedBy != null && !roles.voted(h.onlyReachedBy, message.dst())) continue;
             if (h.onlyNode != null && !h.onlyNode.equals(message.dst())) continue;
             if (holdState(h, message.dst()) != 0) continue;
             heldBy.put(message, h);
+            if (h.afterFetch) heldAt.put(message, parts.call());
+            if (h.invalidation) counts.merge("hold held by invalidation " + Anchor.KINDS[h.kind.ordinal()], 1, Integer::sum);
             counts.merge("hold held " + Anchor.KINDS[h.kind.ordinal()] + (cut.contains(message.dst()) ? " (cut)" : " (rest)"), 1, Integer::sum);
             return true;
         }
@@ -2339,8 +2385,9 @@ public class RoundEngine extends ScheduleDirector
             Map.Entry<InFlight, Relations.Hold> e = it.next();
             InFlight m = e.getKey();
             if (!pendingSet.containsKey(m) || !inFlightSet.contains(m)) { it.remove(); continue; }
-            int state = holdState(e.getValue(), m.dst());
-            if (state == 1 && met == null) { it.remove(); met = m; continue; }
+            Long since = e.getValue().afterFetch ? heldAt.get(m) : null;
+            int state = holdState(e.getValue(), m.dst(), since == null ? -1 : since);
+            if (state == 1 && met == null) { it.remove(); heldAt.remove(m); met = m; if (e.getValue().afterFetch) { counts.merge("hold released after fetch", 1, Integer::sum); counts.merge("hold released after fetch, R " + (releaseFlowReached(e.getValue(), m.dst()) ? "at" : "not at") + " the recipient", 1, Integer::sum); } continue; }
             if (state == -1) { it.remove(); counts.merge("hold released unmet", 1, Integer::sum); noteHeldRelease(m, "unmet"); continue; }
             if (state == 0)
             {

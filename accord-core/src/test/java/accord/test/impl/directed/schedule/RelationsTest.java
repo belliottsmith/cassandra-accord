@@ -161,6 +161,32 @@ public class RelationsTest
         Assertions.assertEquals(0.3, all / (double) n, 0.08);
     }
 
+    /** R74: the fetch release and invalidation holders are drawn, and round-trip through the text */
+    @Test
+    public void holdReleaseAndInvalidationHolders()
+    {
+        int fetch = 0, inv = 0, n = 0;
+        for (int seed = 0 ; seed < 200 ; ++seed)
+        {
+            Schedule s = Schedule.random(new DefaultRandom(seed), 3, new Schedule.Options().set("coordinatorCrashChance=1,secondRecoveryChance=1,holdChance=1,holdReleaseWeights=0.5/0.5,holdInvalidationChance=0.4"));
+            String text = s.toText();
+            Assertions.assertTrue(text.contains("holds 1.0 0.2,0.6,0.2 0.3 release=0.5,0.5 inv=0.4"), text);
+            Assertions.assertEquals(text, Schedule.parse(text).toText());
+            for (Relations.Hold h : Relations.holds(Schedule.parse(text), new TreeMap<>()))
+            {
+                if (h.afterFetch) ++fetch;
+                if (h.invalidation) { ++inv; Assertions.assertEquals("T" + h.releaseOp + ".INVALIDATION", h.holder); }
+                ++n;
+            }
+        }
+        Assertions.assertTrue(fetch > n / 4 && fetch < 3 * n / 4, fetch + " of " + n);
+        Assertions.assertTrue(inv > n / 5 && inv < 3 * n / 5, inv + " of " + n);
+        // (off by default: R56's text and holds)
+        Schedule s = Schedule.random(new DefaultRandom(7), 3, new Schedule.Options().set("coordinatorCrashChance=1,secondRecoveryChance=1,holdChance=1"));
+        Assertions.assertFalse(s.toText().contains("release=") || s.toText().contains("inv="));
+        for (Relations.Hold h : Relations.holds(s, new TreeMap<>())) Assertions.assertFalse(h.afterFetch || h.invalidation);
+    }
+
     /** the relation gene's runs replay from their materialised schedules (R63: its anchors were written as explicit genes, so the replay found them taken) */
     @Test
     public void materialisedReplays()

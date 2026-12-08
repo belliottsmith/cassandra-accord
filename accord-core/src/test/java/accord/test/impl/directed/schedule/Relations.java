@@ -78,6 +78,10 @@ public final class Relations
         @Nullable Id onlyNode;
         final int releaseOp;
         final Levels.RoundKind releaseKind;
+        /** (R74) released after the recipient's next fetch of the transaction is answered, not on the release flow's round */
+        boolean afterFetch;
+        /** (R74) the holder is any flow of the transaction other than the release flow that has sent a BeginInvalidation ({@link #holder} names none) */
+        boolean invalidation;
 
         Hold(String name, String holder, Levels.RoundKind kind, boolean all, String releaseFlow, int releaseOp, Levels.RoundKind releaseKind)
         {
@@ -88,7 +92,7 @@ public final class Relations
         @Override
         public String toString()
         {
-            return name + " holds " + holder + '/' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest") + " until " + releaseFlow + '/' + releaseKind;
+            return name + " holds " + holder + '/' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest") + " until " + (afterFetch ? "the recipient's fetch" : releaseFlow + "/" + releaseKind);
         }
     }
 
@@ -106,9 +110,14 @@ public final class Relations
             String holder = flow.index > 1 && u.applyAsDouble("hold:" + label + ":prev") < 0.5 ? "T" + flow.op + '.' + Schedule.FlowType.REC + (flow.index - 1) : "T" + flow.op + '.' + Schedule.FlowType.COORD;
             Levels.RoundKind kind = HOLD_KIND_VALUES[RoundEngine.pickOf(schedule.holdKindWeights, u.applyAsDouble("hold:" + label + ":kind"))];
             boolean all = u.applyAsDouble("hold:" + label + ":all") < schedule.holdAllChance;
+            boolean invalidation = schedule.holdInvalidationChance > 0 && u.applyAsDouble("hold:" + label + ":inv") < schedule.holdInvalidationChance;
+            if (invalidation) holder = "T" + flow.op + ".INVALIDATION";
             Hold hold = new Hold(label, holder, kind, all, label, flow.op, Levels.RoundKind.RECOVER);
+            hold.invalidation = invalidation;
+            hold.afterFetch = schedule.holdReleaseWeights != null && RoundEngine.pickOf(schedule.holdReleaseWeights, u.applyAsDouble("hold:" + label + ":release")) == 1;
             holds.add(hold);
-            counts.merge("hold drawn " + (holder.endsWith("COORD") ? "coordinator" : "previous recovery") + ' ' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest"), 1, Integer::sum);
+            counts.merge("hold drawn " + (invalidation ? "invalidation" : holder.endsWith("COORD") ? "coordinator" : "previous recovery") + ' ' + RoundEngine.Anchor.KINDS[kind.ordinal()] + (all ? " all" : " rest")
+                         + (hold.afterFetch ? " release AFTER_FETCH" : ""), 1, Integer::sum);
         }
         return holds;
     }

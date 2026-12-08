@@ -244,6 +244,8 @@ public class FeatureCoverage
         feature("fate-final", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateFinalShare=1", 40, "fateFinalShare"),
         feature("fate-split", " -schedule-params late=SEQUENCE,seqFate=TOTAL,fateSplitShare=1", 40, "fateSplitShare"),
         feature("hold", " -schedule-params holdChance=0.6,holdAllChance=0.5", 60, "holdChance", "holdAllChance", "holdKindWeights"),
+        // (R74: the fetch release and invalidation holders)
+        feature("hold-fetch-inv", " -schedule-params holdChance=1,holdAllChance=0.5,holdReleaseWeights=0.5/0.5,holdInvalidationChance=0.5", 100, "holdReleaseWeights", "holdInvalidationChance"),
         feature2("relation-gene-3", " -ops 3-4 -schedule-params relEarlyAboveBlindDecides=0.3,relEarlyCommittedBlind=0.25,relBridge=0.25,relPrivilegedBlind=0.2", 60,
                  "relEarlyAboveBlindDecides", "relEarlyCommittedBlind", "relBridge", "relPrivilegedBlind"),
         feature("relation-quiesce-oldest", " -ops 2-4 -schedule-params relLateBlindDecided=0.6,relQuiesceHolds=OLDEST", 60, "relQuiesceHolds=OLDEST"),
