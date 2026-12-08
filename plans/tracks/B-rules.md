@@ -641,8 +641,9 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
   | control | 0/40k | 0/40k (n/a: Unoptimised) |
   | privileged-epochs-fixed | 0/40k | 179/40k (4.48e-3) |
 
-  8 sampled ON failures replayed: all NP6; PrivilegedCoordinatorWithDeps and -WithoutDeps (keys 2: WithoutDeps
-  only, as privileged-with-deps is single key); mostly recovery ballots, one at ballot 0. **Reading:** the
+  8 sampled ON failures replayed: all NP6; PrivilegedCoordinatorWithDeps and -WithoutDeps (keys 2: my 5 samples
+  were WithoutDeps; *corrected 2026-12-08:* WithDeps occurs there too, 27 of 91, as privileged-multi-key-fixed is not
+  single-key only); mostly recovery ballots, one at ballot 0. **Reading:** the
   deviation is common (~0.2-0.45% of privileged runs), the harm rare (one genome in queue 75's ~2M G6o runs per
   privileged config). Off by default it changes nothing; on, it would fail privileged controls by design. Whether
   WithoutDeps x NoMediumPath can be harmed is not shown: its fast quorum (5 here) equals the unoptimised one, so
@@ -1857,7 +1858,7 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
-**Request 26 (optional, ~0.3 CPU-h, mine if approved).** Scope NP6 by fast path (an option value `with-deps`)
+**Request 26: done 2026-12-08** (`371fd0ce`; Results, "Request 26"). Was: **(optional, ~0.3 CPU-h, mine if approved).** Scope NP6 by fast path (an option value `with-deps`)
 and measure its rate on the three privileged controls, to separate the PrivilegedCoordinatorWithDeps deviations
 (the finding's combination) from WithoutDeps ones; plus a short search for a WithoutDeps x NoMediumPath harm
 (ActivationRates on privileged-multi-key-fixed, keys 2, NP6 off, failures replayed) if the user wants the
