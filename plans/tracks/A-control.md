@@ -4,6 +4,39 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-09 (the user's decisions 2026-12-08 14:00, items (2)-(3) for Track A; checkpoints R72, R73).**
+  `track-A` fast-forwarded to directed-burntest 68fbfd8a.
+  - **R72 (`3143c600`): TUNED replica-execution redefined.** @tuned has `replica-execution-detects` instead of
+    `replica-execution`; `replica-execution` and `replica-execution-fixed` are ungrouped (OTHER; ReplicaExecution.ALL
+    without dataStoreDetectsFutureReads is what Configure.validate forbids), kept for old reproducers and FaultFunnels.
+    ParallelBench's default selector drops the two now-redundant exclusions (`@control,@tuned,@unseen,
+    -privileged-multi-key,-track-stable-fixed`), so default benches now run replica-execution-detects. KnownDetections
+    has no group lines (its only replica-execution line is replica-execution-detects' pinned `-data-latency` one);
+    @tuned still has 16 configs. **Decision:** the TUNED config carries no `-data-latency`: its fault is reached in our
+    runs only under the timed data store (B-rules: 0/40k without it), so it scores ~0 until generation 7 meta-randomises
+    the store (item (4)), as the old replica-execution did in effect; the coordinator may instead add
+    `-data-latency 0.5/1` to its config options (one line; changes its baseline). Gates: Fingerprints identical;
+    KnownDetections, DirectedHarness, DirectedBurnTest, ParallelBenchHeldOut, FeatureCoverage pass.
+  - **R73 (`4604a4ff`): privileged fast paths in controls.** (a) R's two random-setup gaps fixed behind a flag, off by
+    default: `BurnTestBase.FULL_RANDOM_SETUP` (system property `accord.burn.fullRandomSetup`), directed option
+    `-full-random-setup true` (ScenarioOptions.fullRandomSetup, printed in reproducers): fast-path case "both privileged
+    variants" (`nextInt(0, 3)`) and the full medium-path set (`nextInt(1, values.length + 1)`). The draws are factored
+    into `randomFastPaths`/`randomMediumPaths` (same draw order); `RandomSetupTest` (legacy: never both, never every
+    medium path; full: both and every medium path occur). (b) New @control config **`control-privileged`**: control's
+    ProtocolConfig with fastPaths and mediumPaths unpinned (drawn per run by the full setup: {U}, one privileged variant,
+    both, each 1/3), options `-full-random-setup true`. Existing configs unchanged. Gates: BurnTest -s 1 956/0/41/2/1
+    (flag on: 833/0/132/30/5, passes); Fingerprints identical; the 6 directed suites + RandomSetupTest + ExplainerSync
+    pass. Smoke: AR G6 keys 1 1.5k runs clean (183 runs/s vs control 265); ParallelBench 1 x 60 s directed/guided,
+    both directors, clean (~106k runs; `bench/A-r73-smoke-*`). FeatureCoverage: `S.fullRandomSetup` both values
+    UNCOVERED (a protocol-setup draw, not a director feature).
+  - **Request R73 (written, NOT run): `bench/A-r73/request-controls.sh`** (C=4604a4ff, JOBS 3, nice 10, ~10.5 CPU-h,
+    cap 12): control-privileged, ParallelBench scenario|schedule x keys 1|2 (-workload keys2), 6 trials x 600 s x
+    directed/guided per cell; ActivationRates G6 keys 1 1M runs, keys 2 500k. Reading fixed: 0 failures; a failure
+    with the 0x5F4016C6 signature (PrivilegedCoordinatorWithDeps without the medium path; the upstream finding) is
+    counted separately, confirmed by NP6 (`-deps-plus-no-medium-path with-deps`), not blocking; any other blocks.
+  - **Sighting (minor):** reading FaultBench's `group(...)` helper I saw the `HELDOUT2_HARD` name list (config names
+    only, no definitions or sites).
+
 - **2026-12-09 (queue 76 read against R68's pre-set rules; pooled G6 vs TJ; checkpoint R71).** No code change (HEAD
   38a8c1c9). Pooling script and request: `bench/A-pool-g6tj/` (pool.py, summary.txt), `bench/A-r71/`.
   - **Queue 76 against R68's rules (pooled over the 4 slow faults):** coordinator's reading (F-measurement 12-08 13:21)
