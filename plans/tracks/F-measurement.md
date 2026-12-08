@@ -2426,6 +2426,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   (G6 0.1/0.35/0.6, Sp 0.35/0.6/0.85, S1 = 1; 2.5M per slow fault, controls for Sp/S1), JOBS 3, ~20 CPU-h. A resumed on
   the user's decisions (2)-(5).
 
+- **12-08 14:18, VM restart** (session unresponsive; agents and queue 77 terminated). setup.sh; main rebuilt
+  (--rerun-tasks); Fingerprints as before; billing OK; watchdog restarted. Queue 77 (SHARED dose-response) to be re-run.
+  BC, A, R resumed with their interrupted state (BC's bug-1 fix and test uncommitted in wt-UP; a stray heap dump removed).
+- **14:40, A R72/R73 merged (`3143c600`, `4604a4ff`, notes; merge `873d9d46`; gates pass; Fingerprints identical):** TUNED
+  replica-execution -> replica-execution-detects (the old pair ungrouped; no -data-latency on the TUNED config, so it
+  scores ~0 until the timed store is meta-randomised); the random protocol setup's two gaps fixed behind
+  `-full-random-setup` (off), `control-privileged` in @control, RandomSetupTest. R's bank workload (`58ea04bf`) merged
+  and reverted: FeatureCoverageTest fails (S.bank, bankAudits, bankBlind, transferKeys unaccounted); R to add claims.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
