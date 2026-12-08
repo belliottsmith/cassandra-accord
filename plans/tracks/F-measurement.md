@@ -2329,6 +2329,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   recovers >= half the gap). **Queue 76** after 72, ~34 CPU-h (~9 h). Caveat: medium-path-quorum's activation shares
   before/after BC's e7ee1b3b are not comparable (failure counts are).
 
+- **02:35, BC NP6 narrowed (`371fd0ce`, notes `69a4cf06`, merged; Fingerprints identical):** `-deps-plus-no-medium-path`
+  false | with-deps | without-deps | true. On controls (40k runs): with-deps 6.8e-4-1.7e-3 per run, without-deps
+  1.6-2.8e-3 (both deviate from the paper; without-deps more often). Harm search with the combination forced (NP6 off):
+  0 failures in 500k/150k (without-deps, keys 1/2) and 0 in 300k (with-deps, the positive control): harm < ~1e-5 per
+  run even forced; the finding's genome fails with with-deps forced and passes with without-deps (fast quorum 5 vs its
+  4 local votes). Only with-deps is shown to cause harm.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
