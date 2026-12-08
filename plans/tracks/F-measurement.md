@@ -2419,6 +2419,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   replica-execution redefined; a privileged control variant + the two random-setup gaps behind a flag; the
   not-accept-precommitted general proposals; the timed store as a law for the next generation.
 
+- **13:29, A R71 (notes `a373ec38`, merged):** corrected reading: noG6/noElect/noRel on the slow faults "no verdict"
+  (intervals wide); the relation gene and the crash laws are each needed for G6's discard gain. Pooled queues 75+76 (best
+  estimate, selection-inflated): slow 4 TJ/G6 1.43 (p 0.033; queue 76 alone 1.12); privileged-coord-wp TJ ahead in both
+  (2.54, p 0.02, unexplained); discard G6 ahead (0.60, p 0.003); all five 0.94 (par). **Queue 77**: SHARED dose-response
+  (G6 0.1/0.35/0.6, Sp 0.35/0.6/0.85, S1 = 1; 2.5M per slow fault, controls for Sp/S1), JOBS 3, ~20 CPU-h. A resumed on
+  the user's decisions (2)-(5).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
