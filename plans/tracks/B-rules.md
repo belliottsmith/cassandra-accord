@@ -4,6 +4,15 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-10 (fixes-121126):** `wt-UP2`, branch `upstream-directed-fixes-121126` on e85a201a:
+  `df8d60a3` PendingEpochs.ifExists returns null when empty (9c93509c3 "editing/review" NPE'd every MockCluster test
+  and every BurnTest seed at startup; e85a201a's recorded BurnTest failure is this); `a6452386` bug 1 cherry-picked,
+  the test unchanged: fails without the fix (W applied at its txnId), passes with it, so the bug is present on the
+  latest fixes; `addc8dba` bug 2: the branch's own `ReadData.definition` kept, my test added as regression (fails with
+  the old substitution, passes with definition(); two probes of a command lacking the slice's key reply
+  InsufficientAndWaiting, so no merge needed). Suites: only PropagateStaleRangeTest, DurabilityQueueTest fail in one
+  shared JVM, both pass alone. BurnTest: e85a201a NPE; guard only -s 1 946/0/49/2/3; with bug 1 identical, -s 2-4 too.
+
 - **Checkpoint 2026-12-10 (upstream branch): both fixes committed** in `wt-UP`, branch `upstream-directed-fixes`
   (on the user's fixes stack e7b0ec92c; no directed harness; our `directed-burntest` untouched).
   `857406a3` bug 1 (privileged-with-deps x NoMediumPath, bench/BC-g6ctl): `Propose.mergeNewDeps` marks Accept-round
