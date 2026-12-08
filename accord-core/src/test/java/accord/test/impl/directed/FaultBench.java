@@ -205,7 +205,8 @@ public class FaultBench
             () -> new ProtocolConfig().fastPaths(PRIVILEGED).replicaExecution(ReplicaExecution.NONE), Fault.PRIVILEGED_MULTI_SHARD);
         add("privileged-multi-key-fixed", "as privileged-multi-key, without the fault (a control for privileged multi key transactions)",
             () -> new ProtocolConfig().fastPaths(PRIVILEGED).replicaExecution(ReplicaExecution.NONE));
-        add("replica-execution", "replica execution of all single key writes, without data store detection of future reads",
+        // (ungrouped, OTHER, since 2026-12-08: an invalid configuration, see replica-execution-fixed; TUNED has replica-execution-detects)
+        add("replica-execution", "replica execution of all single key writes, without data store detection of future reads (an invalid configuration: ungrouped)",
             () -> safe().replicaExecution(ReplicaExecution.ALL).dataStoreDetectsFutureReads(false), Fault.REPLICA_EXECUTION);
         // (Track BC, Request 21) not a control: ReplicaExecution.ALL without dataStoreDetectsFutureReads is the configuration
         // Configure.validate forbids ("the read may race with its own write"), reachable only through the fault's flag; it
@@ -290,7 +291,13 @@ public class FaultBench
         group(Group.TUNED, "instability", "discard-preaccept-deps", "medium-path-quorum", "fast-quorum-medium-path",
               "privileged-coord-wp", "recover-await-committed", "committed-no-wait", "propose-no-mark-unstable",
               "stable-fast-ignore-promised", "privileged-commit-fail-stable", "privileged-skip-earlier-wait",
-              "recover-accept-skip-wait", "not-accept-precommitted", "privileged-multi-key", "replica-execution",
+              "recover-accept-skip-wait", "not-accept-precommitted", "privileged-multi-key",
+              // (the user's decision, 2026-12-08: TUNED's replica-execution is redefined on the valid pair; the old
+              //  replica-execution and replica-execution-fixed run ReplicaExecution.ALL without dataStoreDetectsFutureReads,
+              //  the configuration Configure.validate forbids, so they are ungrouped (OTHER), kept for old reproducers and
+              //  FaultFunnels; replica-execution-detects' fault is reached in our runs only under the timed data store,
+              //  -data-latency: KnownDetections.SCHEDULE_PINNED; Track A R72)
+              "replica-execution-detects",
               // detected only once an oracle was written for it (checkpoint 14)
               "rejected-no-medium-path");
         group(Group.UNSEEN, "reaccept-keeps-max-conflicts", "recover-coord-vote-wait-rf", "recover-skips-unstable-dep",

@@ -75,9 +75,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@code -workload keys2} uses {@link ScenarioOptions#BENCH_KEYS2_OPTIONS} instead (the keys-2 bench set, by default on
  * {@code @keys2}: {@link FaultBench#KEYS2_SET}; Track A R67).
  * The configuration selector is as for {@link FaultBench#select}, by default
- * {@code @control,@tuned,@unseen,-privileged-multi-key,-replica-execution,-replica-execution-fixed,-track-stable-fixed}:
- * the first needs intra-node interleaving, which we do not simulate yet, replica execution stalls in directed runs
- * whether or not its fault is enabled (see plans/archive/PLAN-checkpoints-1-17.md), and track-stable-fixed is only for attribution. Each configuration's own options ({@link FaultBench.Config#options}) are
+ * {@code @control,@tuned,@unseen,-privileged-multi-key,-track-stable-fixed}:
+ * the first needs intra-node interleaving, which we do not simulate yet, and track-stable-fixed is only for attribution
+ * (the old replica-execution pair, an invalid configuration that stalled directed runs, is ungrouped since 2026-12-08;
+ * @tuned has replica-execution-detects instead, @control its -fixed twin). Each configuration's own options ({@link FaultBench.Config#options}) are
  * appended last. Workers log with {@code directed-bench-logback.xml} (quiet) unless {@code -Dlogback.configurationFile}
  * is given to this JVM, and their output is in {@code <out>/worker-N.log}.
  */
@@ -809,7 +810,7 @@ public class ParallelBench
 
     public static void main(String[] args) throws IOException, InterruptedException
     {
-        String out = "build/parallel-bench", selector = "@control,@tuned,@unseen,-privileged-multi-key,-replica-execution,-replica-execution-fixed,-track-stable-fixed", xmx = "1g", summarise = null, compare = null;
+        String out = "build/parallel-bench", selector = "@control,@tuned,@unseen,-privileged-multi-key,-track-stable-fixed", xmx = "1g", summarise = null, compare = null;
         List<String> modes = List.of("directed", "guided");
         int jobs = Math.max(1, Runtime.getRuntime().availableProcessors() - 1), trials = 5, firstTrial = 0;
         long loopSeed = 51;
