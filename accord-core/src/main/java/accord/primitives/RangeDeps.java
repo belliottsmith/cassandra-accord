@@ -612,7 +612,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
         int end = txnIdsToRanges[txnIdx];
         for (int i = start ; i < end ; ++i)
         {
-            int c = ranges[i].compareTo(key);
+            int c = ranges[txnIdsToRanges[i]].compareTo(key);
             if (c == 0) return true;
             if (c > 0) return false;
         }
