@@ -38,6 +38,15 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-08 16:00 (handover): upstream branches for the user.** `upstream-directed-fixes-121126` (on
+`local/fixes-121126` e85a201a; three commits: a PendingEpochs.ifExists NPE fix that unblocks that branch's tests and
+BurnTest, bug 1's fix with `RecoverPrivilegedAcceptDepsTest` (fails without the fix on that branch), and a regression test
+for bug 2, which that branch already fixes) and `upstream-directed-fixes` (on e7b0ec92c; both fixes). directed-burntest
+keeps the unfixed main code until the rebase onto the fixes branch (then KnownDetections etc. re-checked, per the
+rebase checklist). Since 12-08 14:00 also: TUNED replica-execution -> replica-execution-detects; `control-privileged`
+and `-full-random-setup` (off); the hold's AFTER_FETCH release and invalidation holders (off); the bank workload
+(`-bank`, final audit; off). Running: queue 78 (A's R71, R73, R74, R75), queue 79 (R-bank2).
+
 **Update 2026-12-08 14:00: the user's decisions.** The user (Accord's primary author) takes both findings
 (privileged-with-deps fast path without the medium path; the StableFastPath empty-slice read): **an upstream branch
 `upstream-directed-fixes`** (from `e7b0ec92c`, the fixes stack below the harness; worktree `wt-UP`) with dedicated tests

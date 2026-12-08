@@ -2456,6 +2456,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   the audit too; a benign-flow flag would be A's). **Queue 79**: R-bank2 (controls with the final audit; a sense check
   on three TUNED faults), one JVM.
 
+- **15:50, upstream branches ready for the user (BC; verified by me):**
+  - **`upstream-directed-fixes-121126`** (on the user's latest `local/fixes-121126` e85a201a; worktree wt-UP2):
+    `df8d60a33` PendingEpochs.ifExists returns null when empty (9c93509c3 made it read atIndex(0) on an empty queue: every
+    MockCluster test and every BurnTest seed failed at startup: the recorded e85a201a BurnTest failure); `a6452386d` bug 1
+    fix + `RecoverPrivilegedAcceptDepsTest` (**fails without the fix on this branch, passes with it: the bug is present on
+    the latest fixes**); `addc8dba0` bug 2 regression test only (`StableFastPathReadSliceTest`, 3 cases; the branch's own
+    `ReadData.definition` (aff658a3f) already fixes it and covers a command whose own definition lacks the slice's keys:
+    such a replica replies InsufficientAndWaiting). BurnTest -s 1 with the PendingEpochs fix 946/0/49/2/3, identical with
+    bug 1's fix (seeds 2-4 identical too). Suites: only two shared-JVM artefacts (pass alone).
+  - **`upstream-directed-fixes`** (on e7b0ec92c, our fixes stack; wt-UP): `857406a33` bug 1, `feed031c0` bug 2 (BC's merge
+    variant; superseded by the user's definition() on the latest branch).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
