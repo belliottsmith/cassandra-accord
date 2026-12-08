@@ -2359,6 +2359,18 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   agreement failures (~47k runs). New for BC: privileged-epochs-fixed genome 5467270987498213525 fails ListUpdate.apply's
   prev.timestamp < executeAt only with -data-latency. BC: review the oracle change; diagnose that.
 
+- **04:06, BC (notes `86d28cb4`, merged): (1) R69's weakened agreement check can mask lost writes** (lost first/last
+  appends, extra later appends, wrong base, misplaced runs, unreadable keys, stuck bootstraps): A to strengthen (base as
+  prefix; appends between the replica's bootstrap point and the reference equal exactly the key's writes; count deferred
+  comparisons). **(2) POSSIBLE FINDING: a read with an empty slice** (`directedburn/bench/findings/2026-12-08-stablethenread-empty-slice.md`;
+  genome 5467270987498213525, privileged-epochs-fixed, Scenario, keys 2, -data-latency; deterministic; fault-free):
+  a recovering coordinator sends a `StableThenRead` (StableFastPath) carrying the transaction sliced to the ranges the
+  recipient newly owns (non-null, no keys, since the recipient owned the key since epoch 1); `ReadData.read` uses the
+  message's partial txn in place of the replica's own (`partialTxn != null ? partialTxn : command.partialTxn()`), reads
+  nothing and replies an empty ReadOk, which the coordinator accepts. The timed store only shifts the schedule. Harness
+  hazard: the timed store's delayed ListRead uses the SafeCommandStore after its task. Approved: BC's fault-free search
+  without -data-latency (~1 CPU-h) and the timed-store fix; A the stronger check.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
