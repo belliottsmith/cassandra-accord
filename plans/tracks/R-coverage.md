@@ -8,6 +8,13 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
 `qa-ops4-15-k{1,2}.txt` without `-ops` (4-15 operations, as A's screens)).
 
 ## Status
+- 2026-12-08, session 15: the merge of 58ea04bf was reverted (FeatureCoverageTest: UNACCOUNTED S.bank, S.bankAudits,
+  S.bankBlind, S.transferKeys; PLAN section 4: a new option needs a coverage claim and a glossary entry in the same
+  commit). track-R3 reset to directed-burntest 6d5de3e6, my three commits cherry-picked (31b00f9e, 2a0d1584,
+  dd8a055d), then **d3c334cd**: the claims (items `bank`, `bank-final-audit`: six claims COVERED), the glossary
+  entry `bank`, and **F.6 (1) the final audit** (`-bank-final-audit true`, off). Gates: the 13 classes of
+  `F-gates-main.sh` plus BankOracleTest pass; `BurnTest -s 1` unchanged; Fingerprints Scenario/schedule/known-schedule
+  identical, **features 7e25aaeb415875ef** (new items only; was 3012606ce0482dce). Smoke F.8; request R-bank2 below.
 - 2026-12-08, session 14: **checkpoint (Part F, the bank workload).** Branch track-R3 reset to directed-burntest
   80bb83c3. Built test-side behind `-bank` (off by default) at **58ea04bf**: Fingerprints identical (Scenario
   3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule 3cf0678e96851ea3, features df5d89b621b8416c), the three
@@ -564,6 +571,26 @@ Violations are recorded on the reply and thrown (`BankOracle.Violation`) at the 
 5. **Partitioned audits** (branches: transfers inside a branch, audits of one branch), so audits can be narrow at
    larger key counts.
 
+### F.8 The final audit (d3c334cd; F.6 (1) built)
+- `-bank-final-audit true` (with `-bank`): `drawBank` appends one more plan, an audit of every account, uncontrolled
+  (no stop, no phase, no votes or gates; `PlanGenes.finalAudit`, text ` final`; `normalise` keeps it only as the last
+  plan). Its client request is held back from the director (`DirectedSimulation.heldBack`, a predicate on in-flight
+  messages, null in every other run) until every other op's client has an outcome (any status but a heartbeat).
+  Director-independent: neither director's code changed.
+- Smoke (control, F.7 options plus `-bank-final-audit true`, `-liveness-detects true`; 20 s and 60 s per director):
+  **0 failures** (11.6k Scenario, 12.0k schedule runs). First outcomes of the final audit:
+  | director | runs | Applied | Invalidated | Lost | final audits checked | transfers they saw / transfers |
+  |---|---|---|---|---|---|---|
+  | Scenario (20 s) | 2,209 | 2,152 (97%) | 8 | 49 | 2,174 (98%) | 2,622 |
+  | schedule (20 s) | 2,442 | 829 (34%) | 1,107 (45%) | 506 (21%) | 1,148 (47%) | 984 |
+  (60 s smoke: Scenario 9,281 final audits in 9,386 runs, seeing 11,339 of 13,195 transfers; schedule 4,624 in 9,590,
+  seeing 3,706 of 13,502.)
+- **The schedule director invalidates or loses most final audits**: it schedules every op's flow with its own genes
+  (cuts, fates, crashes, node faults, recoveries), so the "uncontrolled" Scenario genes do not protect it. Proposal
+  for Track A (schedule package, not mine): a benign-flow flag in `ScheduleContext` for such an op (no cuts or
+  faults; delivered as unscheduled leftovers are), or treat the held op as unknown to the schedule. Until then the
+  final audit raises the schedule director's audited share from 21% of audits to about half the runs.
+
 ### F.7 Control check (58ea04bf; `bench/R-bank/{control.sh,scenario.txt,schedule.txt}`)
 `BankCheck -config control -seconds 900 -liveness-detects true -keys 2-4 -ops 1-4 -blind-writes 0/0.2/0.5 -rf 5,5,5,7
 -electorates 0.7 -votes 0.5 -gates 0.3 -bank 0.5/0.8/1` (one JVM, nice 10; schedule arm `-director schedule`, gen-6
@@ -580,6 +607,12 @@ defaults, `-Xmx1g`):
 - Not done: a sense check on TUNED faults (does the oracle fire, before or beside the verifier?); see Requests.
 
 ## Requests
+- **R-bank2 (2026-12-08, ~0.5 CPU-h, one JVM at a time, nice 10, -Xmx1g; replaces R-bank below):** from a clean
+  worktree of track-R3 **d3c334cd**, built: `WT=<worktree> CP=<its classpath file> bash bench/R-bank/request.sh`.
+  (1) controls with the final audit, both directors, 300 s each (expect 0 failures; reports final-audit outcomes);
+  (2) TUNED sense check, Scenario director, 400 s each on `committed-no-wait`, `discard-preaccept-deps`,
+  `replica-execution-detects`, with the bank workload and final audit. Output `bench/R-bank/req-*.txt` (the BANK
+  lines only). Read: per config, how many failures are `BankOracle.Violation` (the oracle fires) vs other oracles.
 - **R-bank (2026-12-08, for the coordinator, optional):** a TUNED sense check of the bank oracle, ~0.5 CPU-h, one JVM:
   from a clean worktree of track-R3 **58ea04bf**, for each of `committed-no-wait`, `discard-preaccept-deps`,
   `replica-execution-detects`: `BankCheck -config <c> -seconds 600 <F.7 options>` (Scenario director); record per
