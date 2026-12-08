@@ -4,6 +4,19 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-09 (night): Request 30 (b) partial, not yet constructed** (Results, "Request 30 (b)";
+  `bench/BC-r30/NOTES.md`; ~0.15 CPU-h; ended for context). The path, read from the sources: StableFastPath reads
+  come only from FAST or BACKLOG execution; BACKLOG = a recovery coordinator B of a single-key R re-executes the next
+  STABLE single-key W (ExecuteTxnBacklog). B reads itself via `LocalExecute` (full txn, safe) and contacts other
+  replicas with StableFastPath only if its self read is slow or insufficient; the timed store supplied the slow
+  self read (node 3). A contacted C that gained ranges since W's txnId epoch gets a non-null (possibly empty)
+  slice, which replaces its definition. Without the timed store, the remaining route is **B's self read
+  unavailable** (B newly owns W's key, not yet bootstrapped). Bench probe (`R30Probe`, forced drops and
+  progress-log runs on the reproducer genome): R recovered by 5, 3 or 7 each backlog-executes W but reads only
+  itself; all pass. Flips cannot DROP (Perturbations never picks it), so forced drops are not replayable by
+  DirectedBurn. `ReadSliceObserver` gained `read:<kind>[:cross-epoch][:by-other]` denominators (committed;
+  Fingerprints identical; tests pass). Next: Request 31.
+
 - **Checkpoint 2026-12-09 (later): Request 29 done** (Results, "Request 29"; `97f979c6`; `bench/BC-r29/SUMMARY.md`;
   ~0.5 CPU-h, one core). `ReadSliceObserver`: report-only observations under `-conformance` (precondition: a read
   request whose txn slice omits read keys the replica executes; harm: its ReadOk then lacks one; a control; and
@@ -685,6 +698,17 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 30 (b) (approved 2026-12-09; partial; `bench/BC-r30`)
+
+See Status and `bench/BC-r30/NOTES.md`. Denominators (privileged-epochs-fixed keys 2, ~3.3k runs each, with and
+without `-data-latency`): StableThenRead(StableFastPath) ~190-250 reads, **never cross-epoch and never by another
+node**; cross-epoch reads are StableSlowPath (~460-880) and recovery StableWithTxnAndDeps (by-other ~20). Steered
+options (`-keys 1 -ops 2-2 -recovery-coordinators 1 -epoch-changes 1`) did not change that. Local exploration of
+the reproducer genome without `-data-latency` (`-explore 2000`, 1, 2, 4, 8 flips, precondition fatal): 0 hits.
+The probe's forced runs reach backlog execution of the cross-epoch W by nodes 5, 3 and 7, but each reads only
+itself (LocalExecute), so no remote StableFastPath and no slice; this confirms the timed store's role (a slow
+self read makes B contact remote replicas) and leaves an unavailable self read as the fault-free route.
 
 ### Request 29 (approved 2026-12-09; `97f979c6`, `bench/BC-r29`)
 
@@ -2030,6 +2054,16 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 31 (mine if approved; ~0.5 CPU-h; or a decision).** Finish Request 30 (b) by one of: (a) a probe run
+making the recovery coordinator B a new owner of W's key still bootstrapping (so its LocalExecute reports it
+unavailable and B contacts the old owners with StableFastPath), via the Scenario genome's ownership change or a
+forced drop of B's bootstrap fetch; (b) a test-side, replayable explicit-flip form (e.g. `call:DROP`, default
+unchanged) so that forced drops become DirectedBurn reproducers; (c) accept the mechanism as shown (reproducer with
+`-data-latency` plus the source reading) and report it, which may be enough: the slow-self-read trigger is
+realistic (a slow local read stage), so the timed store is not an artefact here.
+
+**Request 30: (b) partial** (Results, "Request 30 (b)"; Request 31).
 
 **Request 30 (reading only, no CPU; or a decision).** The StableThenRead empty-slice bug cannot be confirmed fault-free by
 passive counting (Request 29: the precondition is as rare as the harm). Options: (a) for the user, report it as found

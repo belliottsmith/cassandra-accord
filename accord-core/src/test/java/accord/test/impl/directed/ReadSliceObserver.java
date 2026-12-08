@@ -52,6 +52,9 @@ import static accord.primitives.Routables.Slice.Minimal;
  * unavailable). The transaction's read keys are the union of the slices of it the oracle has seen in any request
  * (PreAccept, BeginRecovery, Commit, ReadData), so they may be under-counted, never over-counted. Observations:
  * <ul>
+ *   <li>{@code read:<kind>[:cross-epoch][:by-other]} (denominators): every read request by kind, marked if its
+ *       executeAt is in a later epoch than its TxnId and if a node other than the TxnId's coordinator sent it (a
+ *       recovery, or a backlog execution: a StableFastPath read by another node);</li>
  *   <li>{@code read-slice} (denominator): a read request carrying a txn slice of a key transaction; and
  *       {@code read-slice:<kind>} by request kind (e.g. {@code StableThenRead(StableFastPath)}, whose slice is of the
  *       replica's newly owned ranges only);</li>
@@ -66,6 +69,7 @@ import static accord.primitives.Routables.Slice.Minimal;
  */
 class ReadSliceObserver
 {
+    static final String READ = "read:";
     static final String SLICE = "read-slice";
     static final String OMITS = "read-slice-omits-executed-read-key";
     static final String HARM = "read-slice-omits-executed-read-key-then-read-ok-lacks-it";
@@ -102,7 +106,7 @@ class ReadSliceObserver
         learn(request);
         if (!(request instanceof ReadData))
             return;
-        Pending p = examine(to, (ReadData) request);
+        Pending p = examine(from, to, (ReadData) request);
         if (p != null)
             pending.put(List.of(from, requestId, to), p);
     }
@@ -120,7 +124,7 @@ class ReadSliceObserver
     {
         if (!(request instanceof ReadData))
             return;
-        Pending p = examine(node, (ReadData) request);
+        Pending p = examine(node, node, (ReadData) request);
         if (p != null)
             onReply(p, reply);
     }
@@ -147,9 +151,13 @@ class ReadSliceObserver
         return keys instanceof Keys ? (Keys) keys : null;
     }
 
-    private @Nullable Pending examine(Id to, ReadData read)
+    private @Nullable Pending examine(Id from, Id to, ReadData read)
     {
         Timestamp executeAt = read.executeAt();
+        String kind = read instanceof StableThenRead ? "StableThenRead(" + ((StableThenRead) read).kind + ')' : read.getClass().getSimpleName();
+        boolean crossEpoch = executeAt != null && executeAt.epoch() != read.txnId.epoch();
+        boolean byOther = !from.equals(read.txnId.node);
+        owner.observeCase(READ + kind + (crossEpoch ? ":cross-epoch" : "") + (byOther ? ":by-other" : ""), read.txnId + " at " + executeAt + " from " + from + " to " + to);
         Keys all = readKeys.get(read.txnId);
         if (executeAt == null || all == null || !(read.scope instanceof Participants))
             return null;
@@ -164,7 +172,6 @@ class ReadSliceObserver
             return null;
         PartialTxn slice = read.partialTxn();
         Keys omitted = Keys.EMPTY;
-        String kind = read instanceof StableThenRead ? "StableThenRead(" + ((StableThenRead) read).kind + ')' : read.getClass().getSimpleName();
         String what = read.txnId + " at " + executeAt + " to " + to + " by " + kind;
         if (slice != null)
         {
