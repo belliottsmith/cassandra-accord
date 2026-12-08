@@ -4,6 +4,44 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-08 (BC's Request 27: the blind-writes x epochs artefact; checkpoint R69).** `track-A` fast-forwarded to
+  directed-burntest 7910c86f. **Commit `4d6ef1e2`.**
+  - **Fix (1), the data model:** `ListStore.BlindValue` (a `Timestamped<int[]>`): the last full value written (its
+    base) plus the blind appends after it as timestamped elements; `ListStore.merge` of any BlindValue takes the later
+    base (validated as before) and the union of the appends after it (equal executeAt must append equal elements).
+    `ListWrite.applySync`'s blind path is `ListStore.appendBlind` (a one-element BlindValue merged in), no longer an
+    append to the local latest value. Fetched and local appends commute; reapply is a no-op; a later full write (a
+    read-modify-write, whose read saw the appends) supersedes them. Only blind writes create a BlindValue: with blind
+    writes off every path is as before. `ListStoreBlindTest` (3 tests: fetch after a local append in either order,
+    two appends + fetch, reapply; full writes superseding; plain values unchanged).
+  - **Fix (2), the oracle (found while verifying):** BC's four agreement reproducers did NOT involve a fetch merge:
+    at the check node 3 (t0) had never fetched the key's range (not safe to read: diagnosed with a temporary probe of
+    `unsafeGetSafeToRead`), so `ReplicaAgreement.checkData` compared a not-yet-bootstrapped replica's [2] with [1, 2].
+    Before blind writes that was sound (a full value is the coordinator's whole list); a blind-appended value is
+    replica-computed and may lack pre-bootstrap writes until its fetch completes. Now such a value (BlindValue at a
+    replica with no current store that owns and can read the key) is checked only by its appends up to the
+    reference (longest) value's timestamp, which must be a contiguous run of the reference (non-vacuous: t0's [2] is
+    checked against [1, 2]); full values and readable replicas are compared as before. A temporary counter of union
+    merges where an older incoming value changes the result found 0 in BC's 8 replays and in ~90k control runs: the
+    union is correct by construction but was not what these runs needed.
+  - **Verification:** `bench/BC-r23diag/repros.txt`'s four agreement lines pass, with and without `-data-latency`
+    (were failing, deterministically). Control check (Scenario director, `-defaults false -keys 2 -ops 1-2
+    -blind-writes 0/0.2/0.5 -conformance true`, control-epochs + privileged-epochs-fixed, loop seed 91 as BC's queue 72):
+    `bench/A-bw-epochs-ctl` (2 x 300 s each, with `-data-latency 0.3/1 -data-latency-ms 5/200`, at the intermediate code
+    without the deferred check): no agreement failure (BC's MTTD there was ~17 s); 2 invariants, both NOT blind-write
+    related: control-epochs `Topology 3 is not ready` (the known 2026-11-20 setDone finding), and privileged-epochs-fixed
+    genome 5467270987498213525: `ListUpdate.apply`'s `prev.timestamp < executeAt` invariant, which also fails with
+    `-blind-writes 0` and passes without `-data-latency` (**for BC: the timed data store**; it failed before my change
+    too). `bench/A-bw-epochs-ctl2` (final code, no data latency, 1 x 300 s each, ~47k runs): clean. ~0.5 CPU-h.
+  - **Gates:** Fingerprints identical (Scenario 3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule
+    3cf0678e96851ea3, features df5d89b621b8416c: the corpora's blind-write runs have no epoch changes, so every
+    replica reads its keys and values are identical); KnownDetections, DirectedHarness, DirectedBurnTest,
+    FeatureCoverageTest, ExplainerSyncTest, ParallelBenchHeldOutTest, WritesTest, ListStoreBlindTest pass; BurnTest -s 1
+    956/0/41/2/1.
+  - **Requests:** none new; R68's leave-one-out request stands (code-independent of this fix: no epoch changes).
+    Suggest: re-run queue 72's keys-2 blind-write Scenario controls at `4d6ef1e2` (BC's command) to confirm at scale.
+    **Checkpoint R69.**
+
 - **2026-12-08 (after queue 75's 2x2: which generation-6 mechanism costs; checkpoint R68).** `track-A` fast-forwarded
   to directed-burntest 158c8f02 (contains 0619f498). No code change.
   - **Generation 6 over TJ, as fields** (a reflection diff of `Schedule.Options`, `/tmp/a-diag/OptDiff`, G6 vs gen 5 +
