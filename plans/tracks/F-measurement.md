@@ -2391,6 +2391,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   coordinator's StableFastPath-across-ownership-change path and build the case directly (a hand-built schedule or an
   in-JVM test), to show the bug without the timed store.
 
+- **07:22, BC Request 30 (b) (notes `3e820d41`, merged):** the StableFastPath route: a node that just recovered a
+  single-key transaction backlog-executes the next stable one on the key, reads itself first (full txn), and contacts
+  other replicas only if its own read is slow/incomplete; a contacted replica that gained ranges since the txn's epoch
+  gets a slice, and an empty slice replaces its own definition. The timed store supplies the slow self-read (realistic:
+  a slow local read stage), so it is not an artefact here. No fault-free reproducer without it yet (probe of forced
+  drops and progress-log runs: passed). **Decision (Request 31 (c)): accept the mechanism** with the -data-latency
+  reproducer and the reading; report to the user. (a) the bootstrapping route (B newly owns the key and has not
+  finished fetching) approved as a bounded probe.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
