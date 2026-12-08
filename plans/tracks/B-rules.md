@@ -4,6 +4,18 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-08: Request 26 done** (Results, "Request 26"; `371fd0ce`; `bench/BC-np6b`; ~0.55 CPU-h,
+  one core). Branch fast-forwarded to `directed-burntest` `158c8f02` (the coordinator's merge of R25/NP6 was
+  `0619f498`). `-deps-plus-no-medium-path` now takes `false` | `with-deps` | `without-deps` | `true` (both: the
+  first meaning, printed as before). (a) On the privileged controls the scopes partition `true`'s failures exactly:
+  with-deps 1.68e-3 / 6.8e-4 / 1.70e-3 per run (medium-path-quorum-fixed / privileged-multi-key-fixed keys 2 /
+  privileged-epochs-fixed), without-deps 2.78e-3 / 1.60e-3 / 2.78e-3. (b) Harm search with NP6 off, forced fast
+  path x NoMediumPath, no faults: **0 failures in 650k without-deps runs (keys 1 and 2), but also 0 in 300k
+  with-deps runs (the positive control), so the search is underpowered** (harm < ~1e-5 per run even forced) and
+  says nothing about without-deps. Matched pair: genome 0x5F4016C6 fails forced with-deps, passes forced
+  without-deps. Fingerprints identical; gates pass; `BurnTest -s 1` 956/0/41/2/1. Next: nothing queued; a powered
+  search would need a directed steer (e.g. the finding's gene shape) or ~10 CPU-h.
+
 - **Checkpoint 2026-12-07 (later): Request 25 done and NP6 built and measured** (Results, "Request 25 and NP6";
   Decisions 22; `bench/BC-np6`; ~0.3 CPU-h). `e7ee1b3b`: attribution counting only (medium-path-quorum's set gains
   `FAST_QUORUM_MEDIUM_PATH`; `Propose.mergeDeps` counts any lost dep, `Deps.equals`); the three K3x seeds are now
@@ -620,6 +632,23 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 26 (approved 2026-12-08; `371fd0ce`, `bench/BC-np6b`)
+
+`bench/BC-np6b/summary.txt` has the tables; `Reg.java` registers two test-only configs (by reflection, nothing
+committed): `wd-nmp` (fastPaths PrivilegedCoordinatorWithDeps, privilegedOnlySingleKey, NoMediumPath) and
+`wod-nmp` (PrivilegedCoordinatorWithoutDeps, NoMediumPath), and runs ActivationRates on them.
+- **Scopes** (40k matched runs per config, as `bench/BC-np6`): with-deps 67 / 27 / 68 and without-deps 111 / 64 /
+  111 failing runs (medium-path-quorum-fixed / privileged-multi-key-fixed / privileged-epochs-fixed): exactly
+  178 / 91 / 179, the `true` counts, so no run has both kinds before its first. Forced (3k runs): wd-nmp 9.3e-3,
+  wod-nmp 1.47e-2 per run.
+- **Harm search** (NP6 off; G6 defaults): wod-nmp keys 1 ops 1-2: 0/500k; wd-nmp keys 1 ops 1-2: 0/300k; wod-nmp
+  keys 2 ops 1-4 blind writes: 0/150k. **A null without power**: the positive control shows nothing either, so the
+  harm is below ~1e-5 per run even with the combination forced (queue 75: one genome in ~2M runs). The finding's
+  genome under the forced configs: wd-nmp fails (agreement), wod-nmp passes (R's fast quorum is then 5, which its
+  4 local votes do not reach).
+- **Reading for the user's report:** the deviation exists for both privileged variants (without-deps somewhat more
+  often), but only with-deps is shown harmful; without-deps is unshown either way at this budget.
 
 ### Request 25 and NP6 (the coordinator's approval, 2026-12-07; `e7ee1b3b`, `a7572526`, `bench/BC-np6`)
 
