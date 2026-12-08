@@ -4,6 +4,23 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-07: the coordinator's urgent diagnosis (gen-6 control failure 0x5F4016C6; K3x cases)
+  done, report only** (Results, "Gen-6 control failure"; `bench/BC-g6ctl/FINDING.md`; ~0.1 CPU-h). Branch
+  fast-forwarded to `directed-burntest` `1754b749`. **(1) A real safety violation in fault-free Accord**, replaying
+  deterministically: `DirectedBurn -config medium-path-quorum-fixed -keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7
+  -votes 0.5 -gates 0.3 -director schedule -schedule-defaults 6 -genome 1598035654` (also privileged-multi-key-fixed).
+  A privileged (PrivilegedCoordinatorWithDeps, fast quorum 4 of electorate 6, rf 7) NoMediumPath read R commits
+  locally on the fast path with deps {} and executes without the write W; R's recovery commits it at t0 with the
+  AcceptOK-found W merged into its stable deps, so W's later recovery sees no reject and commits W at t0 = 100 <
+  200. The paper's medium path (N l.117-125) keeps such deps in dep^+, and S (R l.28-31) would then invalidate W.
+  **Forcing TrackStable on the same genome: passes, W Invalidated**; NoMediumPath: fails. Unsafe combination:
+  PrivilegedCoordinatorWithDeps x NoMediumPath (drawn by the stock RANDOM config too). NP5 skips NoMediumPath by
+  design. **(2) K3x: not nondeterminism** (fresh-JVM replays: fail with the switch on, pass off, every time):
+  activation under-counting. medium-path-quorum's switch also enables fast-quorum-medium-path's behaviour, counted
+  as `FAST_QUORUM_MEDIUM_PATH` (not in the config's set); discard-preaccept-deps counts only when `txnIdCount`
+  changes, missing per-key dep loss in multi-key txns. Requests 24 (decide the finding's handling) and 25
+  (attribution fixes). **Sightings** (Decisions 21).
+
 - **Checkpoint 2026-12-06 (later): Requests 17/18 (queue 60, NP5_DEPS_PLUS) read. Verdict: NP5 is clean and
   valuable in sample and within TUNED; no out-of-sample gain on HELDOUT2** (Results, "Requests 17 and 18 read").
   (17) Schedule lines (keys 1, 2): 0 non-clean trials. Scenario "bad 7" confirmed as the coordinator read it: 5 trials
@@ -502,6 +519,14 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    is exactly where the fault would apply with wrong data. **Sighting (2026-12-05):** a `grep READY_TO_EXECUTE` over
    the main sources printed one `CommandsForKey` line naming an `H2_22` switch beside a TUNED fault's activation
    (no condition or effect). I did not read further; nothing here uses it.
+21. **Gen-6 diagnosis sightings (2026-12-07).** (a) Filtering `activatedIf` lines does not hide a fault branch's
+   body: printing `Shard.fastQuorumSize(FastPath)` showed one branch's body (an alternative quorum formula without
+   the `+1`), and `Recover.java` ~l.526-530 / `Propose.onAccepted` ~l.175-181 bodies (TUNED medium-path faults). (b)
+   Printing `ProtocolModifiers` l.745-770 to read one comment showed the **descriptions of 11 fault switches**
+   (persistInsufficientEpochsIsFinal ... propagateDefinesAtZeroBallot), just above the held-out-set-2 marker (no H2
+   names). I do not know which, if any, are UNSEEN; I used none. (c) For the K3x attribution I read, deliberately,
+   the activation sites of two TUNED faults (`Propose.mergeDeps`/`mergeNewDeps`, `Propose` l.93-94/177-181,
+   `ProtocolModifiers` l.794-808). Nothing in the oracle or the director changed.
 
 ## The rules
 
@@ -567,6 +592,34 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Gen-6 control failure 0x5F4016C6 and the K3x cases (the coordinator's urgent task, 2026-12-07; `bench/BC-g6ctl`)
+
+Full write-up with the step-by-step trace: `bench/BC-g6ctl/FINDING.md` (traces `ft.txt`, `trace.txt`, `ts.txt`;
+snippets `MP.java` (force the medium-path draw), `NoFault.java` (a config with its switches off, fresh JVM),
+`Repro.java` (resolve options to a reproducer line)). Summary:
+
+- **Reproducer** above (Status); `ReplicaAgreement$Disagreement: [1,200,64(KR),1] is missing dependency
+  [1,100,2(KW),5] for 0#57116 at 1:6=Applied@[1,200,64(KR),1] (deps [])`; same with `-conformance true`.
+- **Invariant:** replicas' stable deps must (transitively) include every conflicting txn executing earlier; here
+  strict serialisability fails outright: W (write, executeAt 100) precedes R (read, 200) on key 57116, but R read [].
+- **Rounds:** R's coordinator 1 (privileged, with deps) fast-commits locally at t0 with deps {} (votes 1,3,7,9), its
+  Commits never leave (gene "stop"); 9 recovers R (ballot 201, Q {2,3,7,9}), proposes t0 with {}; W pre-accepts
+  (t0 votes only 6, 8), W's coordinator crashes after a nacked Accept; R's AcceptOKs (6,2,8) bring {W}; 9 commits R
+  at t0 with deps {W} (CommitSlowPath, StableWithTxnAndDeps); node 1 executes R with {} and 9 applies R's result [];
+  8 recovers W (ballot 60001, Q {2,3,6,8}): no reject (R Stable with W in deps), no WP; W committed at t0.
+- **Verdict: a real bug of the implementation, not an artefact.** Deviation from the paper: a t0 commit after an
+  Accept carries AcceptOK-found deps as stable deps (NoMediumPath merges them, `Propose.onAccepted`); the paper
+  keeps them in dep^+, which S ignores, so W would be invalidated. Forcing TrackStable on the same genome: passes,
+  W Invalidated. The unoptimised fast quorum (5) would be safe by intersection; PrivilegedCoordinatorWithDeps (4) is
+  not without the dep/dep^+ split. The same genome's failures on three TUNED configs in queue 75 (privileged
+  configs, faults not activated) are this bug.
+- **K3x:** deterministic (each seed: 2 ActivationRates replays fail; 2 fresh-JVM runs with the switch on fail,
+  2 with it off pass). Cause: activation under-counting, so the detections are the faults' genuine harm,
+  misattributed. medium-path-quorum 0x5F308EA6: `FaultTrace` shows `ACTIVATED FAST_QUORUM_MEDIUM_PATH` (the
+  privileged switch turns on `fastQuorumMediumPath`; Propose counts the non-privileged fault unless the privileged
+  condition holds). discard-preaccept-deps 0x5F2FB028, 0x5F37A2F8: no activation counted; `mergeDeps` counts only
+  when `txnIdCount` changes, so a dep dropped on one key but kept on another of a 3-key txn is missed.
 
 ### Requests 17 and 18 read (queue 60, NP5_DEPS_PLUS; `bench/BC-fp8-*`, `bench/BC-measure7-*`; 2026-12-06)
 
@@ -1748,6 +1801,22 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 24 (the 0x5F4016C6 finding; a decision, no CPU).** A fault-free safety violation in
+PrivilegedCoordinatorWithDeps x NoMediumPath (Results, "Gen-6 control failure"; `bench/BC-g6ctl/FINDING.md`).
+Until it is fixed, the privileged @control configs (medium-path-quorum-fixed, privileged-multi-key-fixed,
+track-stable-fixed?, privileged-epochs-fixed) can fail through it, so queue-75-style control failures on privileged
+configs should first be replayed with `bench/BC-g6ctl/MP.java TrackStable ...`. Options: (a) report it to the
+Accord authors with the reproducer; (b) a test-side workaround, privileged configs drawing mediumPaths TrackStable
+only when PrivilegedCoordinatorWithDeps is possible (changes those configs' runs: legacy option needed); (c) an
+oracle rule (NP5 extended to NoMediumPath privileged-with-deps txns: a t0 recovery commit carrying a stable dep
+the Accept did not propose) to detect the precondition early; I can measure its rate on the controls (~0.5 CPU-h).
+I recommend (a) and (c); (b) only if the controls must stay clean meanwhile.
+
+**Request 25 (attribution counting, Track A or the coordinator; main-code instrumentation only).** (1)
+`medium-path-quorum`'s fault set should include `FAST_QUORUM_MEDIUM_PATH` (its switch enables that behaviour), or
+attribution should count by enabled switch. (2) `Propose.mergeDeps`' activation test should compare deps, not
+`txnIdCount` (multi-key txns). Both change only activation counts (Fingerprints unaffected unless they hash them).
 
 **Request 23 (the timed data store's false-positive run and replica-execution-detects' detection rate; at
 `b4545d5d` or a later notes-only commit, from a clean worktree; ~6.2 CPU-hours; queue after queue 63).** Script:
