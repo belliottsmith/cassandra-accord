@@ -3205,6 +3205,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Design
 
+### The hold's fetch release and invalidation holders: semantics (2026-12-09 R74; written before coding)
+
+The user's decision 2026-12-08 (4): build BC's two general proposals for not-accept-precommitted (B-rules.md "(c) with
+Track A's hold and SPLIT") and judge them on the group; NOT BC's coupling of a SPLIT ballot fate with the release.
+Both extend R56's hold (below); both off by default (no keyed draw is consulted, no count changes: Fingerprints
+identical).
+- **Release mode per hold** (option `holdReleaseWeights` MET / AFTER_FETCH, default 1/0; text `holdRelease`): drawn
+  per hold of a planned recovery R, keyed by the levels seed and `hold:<R's label>:release` (no stream draw). MET is
+  R56's release (R's BeginRecovery/BeginInvalidation reached the recipient r). **AFTER_FETCH:** the held request to r
+  is released once **r's next fetch of the transaction is answered** after it was held: a reply delivered to r, at a
+  call after the hold, in an AUX round (CheckStatus, FetchData, ...) of a Waiting or Home progress-log flow of the
+  transaction run at r. R's rounds play no part: R's BeginRecovery may or may not have reached r (both the stale and
+  BC's X case; nothing couples r with R's fates). Live while X is not complete; X complete -> unmet (rejoins the
+  pending set). No fetch at r -> it stays held until true quiescence (R56's rule: the oldest held is released when
+  nothing else can happen; the liveness tail, whose progress-log runs fetch, comes before that rule). Counted `hold
+  drawn ... release AFTER_FETCH`, `hold released after fetch`.
+- **Invalidation holders** (option `holdInvalidationChance`, default 0): drawn per hold, keyed `hold:<R's label>:inv`;
+  if under it, the holder is **any flow of X other than R, planned or not, that has sent a BeginInvalidation** (its
+  NotAccept and CommitInvalidate rounds: kinds AC and CM; a PA kind never matches), instead of X's coordinator or R's
+  previous recovery. Matched at the round's event: the round's transaction is X, its flow is not R's, and the flow
+  has a BEGIN_INVALIDATE round before it. Scope (rest / all) and release mode as for any hold. Counted `hold drawn
+  invalidation <K> ...`, `hold held by invalidation <K>`.
+- **Measured by failing-run rates** (Request R74): G6 + R56's hold (MH: holdChance 0.5, holdKindWeights 0.1/0.8/0.1),
+  with the fetch release, with invalidation holders, with both, against G6, on the main keys-1 faults and the keys-2
+  set (not-accept-precommitted's own rate is 0 in 14.6M so far; the group decides).
+
 ### The hold across a recovery: semantics (2026-12-04 R56; written before coding)
 
 BC's second ingredient (B-rules.md "(c), round search"): a per-recipient **hold of an earlier flow's request across a
