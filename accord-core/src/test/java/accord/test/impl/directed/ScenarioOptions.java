@@ -214,6 +214,11 @@ public class ScenarioOptions
      * (PrivilegedCoordinatorWithoutDeps only), {@code true} (both, the option's first meaning)
      */
     public DepsPlusScope depsPlusNoMediumPath = DepsPlusScope.OFF;
+    /**
+     * the random protocol setup's full range ({@link accord.burn.BurnTestBase#FULL_RANDOM_SETUP}: both privileged fast
+     * paths together, every medium path permitted); off by default (Track A R73); FaultBench's control-privileged sets it
+     */
+    public boolean fullRandomSetup;
 
     /** the transactions NP6 checks (see {@link #depsPlusNoMediumPath}) */
     public enum DepsPlusScope
@@ -408,6 +413,7 @@ public class ScenarioOptions
             case "-case-features": caseFeatures = Boolean.parseBoolean(value); break;
             case "-hard-oracles": hardOracles = Boolean.parseBoolean(value); break;
             case "-deps-plus-no-medium-path": depsPlusNoMediumPath = DepsPlusScope.parse(value); break;
+            case "-full-random-setup": fullRandomSetup = Boolean.parseBoolean(value); break;
             case "-schedule-meta": scheduleMetaChance = Float.parseFloat(value); break;
             case "-schedule-cross-recoveries": scheduleCrossRecoveryChance = Float.parseFloat(value); break;
             case "-schedule-progress-log": scheduleProgressLogChance = Float.parseFloat(value); break;
@@ -616,6 +622,7 @@ public class ScenarioOptions
         if (caseFeatures) sb.append(" -case-features true");
         if (hardOracles) sb.append(" -hard-oracles true");
         if (depsPlusNoMediumPath != DepsPlusScope.OFF) sb.append(" -deps-plus-no-medium-path ").append(depsPlusNoMediumPath.arg);
+        if (fullRandomSetup) sb.append(" -full-random-setup true");
         // (the schedule director's: its generation, then only what differs from its defaults, R-simplify.md P7)
         boolean schedule = director == DirectorKind.SCHEDULE;
         if (schedule) sb.append(" -schedule-defaults ").append(scheduleGeneration);

@@ -170,6 +170,11 @@ public class FaultBench
     static
     {
         add("control", "avoids all known faults", FaultBench::safe);
+        // (the user's decision 2026-12-08 (3); Track R, R-coverage.md A.1: control never uses a privileged fast path) the
+        // fast and medium paths drawn per run by the random protocol setup over its full range (-full-random-setup:
+        // {Unoptimised}, with one privileged variant, or with both, each 1/3; any medium path set, the full one too)
+        add("control-privileged", "as control, with the fast paths (privileged with and without deps) and medium paths drawn per run by the full random protocol setup",
+            () -> new ProtocolConfig().replicaExecution(ReplicaExecution.NONE));
         add("instability", "execute without stabilising", FaultBench::safe, Fault.TXN_INSTABILITY);
         add("discard-preaccept-deps", "only Accept round dependencies are retained", FaultBench::safe, Fault.TXN_DISCARD_PREACCEPT_DEPS);
         add("medium-path-quorum", "fast quorum medium path uses privileged coordinator quorum sizes",
@@ -286,7 +291,7 @@ public class FaultBench
         add("random", "the default randomised configuration (includes all live faults)", () -> ProtocolConfig.RANDOM,
             Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH, Fault.PRIVILEGED_COORD_RECOVERY_WP);
 
-        group(Group.CONTROL, "control", "medium-path-quorum-fixed", "no-medium-path-fixed", "track-stable-fixed",
+        group(Group.CONTROL, "control", "control-privileged", "medium-path-quorum-fixed", "no-medium-path-fixed", "track-stable-fixed",
               "privileged-multi-key-fixed", "replica-execution-detects-fixed");
         group(Group.TUNED, "instability", "discard-preaccept-deps", "medium-path-quorum", "fast-quorum-medium-path",
               "privileged-coord-wp", "recover-await-committed", "committed-no-wait", "propose-no-mark-unstable",
@@ -321,6 +326,7 @@ public class FaultBench
             config(name).options = "-epoch-changes 0.5 -epoch-orders 0.5 -epoch-quorums 0.5 -epoch-learns 0.5 -second-epoch 0.5"
                                    + " -max-conflict-shapes 0.5 -recovery-coordinators 0.3";
         // multi shard faults
+        config("control-privileged").options = "-full-random-setup true";
         config("not-accept-precommitted").options = "-keys 2";
         config("privileged-multi-key").options = "-keys 2";
         config("privileged-multi-key-fixed").options = "-keys 2";
