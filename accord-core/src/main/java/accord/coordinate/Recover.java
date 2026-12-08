@@ -694,6 +694,10 @@ public class Recover extends AbstractCoordination<FullRoute<?>, Outcome, Recover
      * replicas report a later sync point as not to wait for only where it is decided with us as a dependency. So we need
      * not await a later sync point on the participants where one of these precedes it, and its rejection stands on the
      * remainder.
+     * <p>
+     * A replica that has truncated the earlier sync point does not report it. It may truncate a sync point that is not
+     * invalidated only once it is SHARD_APPLIED (and so QUORUM_APPLIED), or once a later sync point has applied locally;
+     * either way some replica we have heard from knows our outcome, so we do not reach this decision.
      */
     private Deps withoutWitnessedBefore(Deps simpleWait, Deps simpleNoWait)
     {

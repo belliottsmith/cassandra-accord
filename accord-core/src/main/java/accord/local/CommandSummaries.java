@@ -25,6 +25,7 @@ import javax.annotation.Nullable;
 
 import com.google.common.annotations.VisibleForTesting;
 
+import accord.api.ProtocolModifiers;
 import accord.api.RoutingKey;
 import accord.local.MaxDecidedRX.DecidedRX;
 import accord.local.RedundantBefore.Bounds;
@@ -331,7 +332,7 @@ public interface CommandSummaries
             // transactions are all decided by an earlier sync point may still hold one that
             // executes after primaryTxnId without witnessing it. Today only a sync point may filter, and its recovery
             // never infers a fast path from superseding transactions, but we should not rely on this.
-            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint) || findKeys == FindKeys.SUPERSEDING)
+            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint) || findKeys == FindKeys.SUPERSEDING || !ProtocolModifiers.syncPointsOmitDecidedDependencies())
                 maxDecidedRX = null;
             return factory.create(param, redundantBefore, maxDecidedRX, primaryTxnId, keysOrRanges, kinds, minTxnId, executeAt, findKeys);
         }

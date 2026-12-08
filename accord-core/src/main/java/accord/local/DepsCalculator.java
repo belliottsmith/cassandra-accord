@@ -23,6 +23,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.annotation.Nullable;
 
+import accord.api.ProtocolModifiers;
 import accord.coordinate.ExecuteFlag.ExecuteFlags;
 import accord.local.CommandSummaries.SummaryStatus;
 import accord.local.MaxDecidedRX.DecidedRX;
@@ -336,7 +337,7 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
         }
 
         // the main difference between RX and RV is whether we apply this filtering
-        if (txnId.is(ExclusiveSyncPoint))
+        if (txnId.is(ExclusiveSyncPoint) && ProtocolModifiers.syncPointsOmitDecidedDependencies())
             minDepCalc = new MinDependencyCalculator(safeStore.maxDecidedRX(), touches, txnId);
 
         safeStore.visit(touches, executeAt, txnId.witnesses(), this, executeAt == txnId ? null : txnId, minDepCalc);

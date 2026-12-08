@@ -336,20 +336,23 @@ public class CheckStatus extends ParticipantsRequest<Participants<?>, CheckStatu
             }
 
             Known validForAll = map.computeValidForAll(routeOrParticipants);
-            if (withQuorum == HasQuorum)
+            if (withQuorum.hasQuorum())
             {
                 Known minKnown = finished.minKnown(queried),
                       minMaxKnown = finished.minMaxKnown(queried),
                       maxKnown = finished.maxKnown(queried);
                 {
-                    HasOutcome addShard = HasOutcome.max(minKnown.outcome().isOrWasApply() ? Quorum : None, finished.durability.shard());
+                    // a sync point's decision and outcome may need a quorum of epochs we did not query (see WithQuorum)
+                    boolean inferDurability = withQuorum == HasQuorum;
+                    HasOutcome addShard = HasOutcome.max(inferDurability && minKnown.outcome().isOrWasApply() ? Quorum : None, finished.durability.shard());
                     boolean upgradeAll = Route.isFullRoute(finished.route) && queried.containsAll(finished.route);
                     HasOutcome addAllShards = None;
                     HasDecision addDecision = HasDecision.None;
                     if (upgradeAll)
                     {
                         addAllShards = addShard;
-                        if (minKnown.is(DepsKnown)) addDecision = DurablyStable;
+                        if (!inferDurability) addDecision = HasDecision.None;
+                        else if (minKnown.is(DepsKnown)) addDecision = DurablyStable;
                         else if (minKnown.is(ExecuteAtKnown)) addDecision = DurablyCommitted;
                         else if (minKnown.is(ExecuteAtProposed)) addDecision = FastPathDecided;
                     }

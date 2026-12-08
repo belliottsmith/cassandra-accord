@@ -24,6 +24,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -38,7 +39,13 @@ import accord.local.Node;
 import accord.local.RedundantStatus;
 import accord.local.durability.DurabilityResult;
 import accord.local.durability.DurabilityService.SyncRemote;
+import accord.local.Command;
+import accord.messages.Apply;
 import accord.messages.ApplyThenWaitUntilApplied;
+import accord.messages.CheckStatus;
+import accord.messages.Commit;
+import accord.messages.StableThenRead;
+import accord.primitives.Status;
 import accord.messages.SetShardDurable;
 import accord.primitives.Deps;
 import accord.primitives.FullRoute;
@@ -60,6 +67,7 @@ import static accord.Utils.spinUntilSuccess;
 import static accord.Utils.topologies;
 import static accord.Utils.topology;
 import static accord.coordinate.CoordinationAdapter.Adapters.exclusiveSyncPoint;
+import static accord.impl.InMemoryCommandStore.inMemory;
 import static accord.impl.IntKey.range;
 import static accord.impl.IntKey.routing;
 import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
@@ -197,6 +205,94 @@ public class SyncPointDurabilityPriorEpochsTest
         }
     }
 
+    /**
+     * A sync point of epoch 2 committed only by {4,5}, a quorum of epoch 2 but disjoint from epoch 1's quorum {1,2,3},
+     * must not become durably committed (and so enter MaxDecidedRX) while epoch 1 is not retired: a later sync point
+     * could then omit a transaction of epoch 1 that it decided, whose recovery quorum {1,2,3} knows of no decision.
+     * CheckStatus to 3 is dropped, so that a CheckShards of epoch 2 hears only from {4,5}.
+     */
+    @Test
+    void durablyCommittedCoversPriorEpoch() throws Throwable
+    {
+        Topology t1 = topology(1, shard(RANGE_E2E, idList(1, 2, 3, 4, 5), idSet(1, 2, 3, 4, 5)));
+        Topology t2 = topology(2, shard(RANGE_E2E, idList(3, 4, 5), idSet(3, 4, 5)));
+        RoutingKey key = routing(150);
+        Ranges ranges = Ranges.of(RANGE_E2E);
+
+        try (MockCluster cluster = MockCluster.builder().nodes(5).topology(t1).setFetchTopology(epoch -> epoch == 2 ? t2 : null).build())
+        {
+            for (Node node : cluster)
+                node.durability().stop();
+
+            // no sync point is applied at 1 or 2, so epoch 1 is not retired
+            Set<Node.Id> notCommitted = Set.of(id(1), id(2), id(3));
+            AtomicBoolean commitOnlyAtFourAndFive = new AtomicBoolean();
+            ThreadLocal<Node.Id> sender = new ThreadLocal<>(), receiver = new ThreadLocal<>();
+            cluster.networkFilter.addFilter(from -> { sender.set(from); return true; }, to -> { receiver.set(to); return true; }, m -> {
+                Node.Id to = receiver.get();
+                if (!commitOnlyAtFourAndFive.get())
+                    return m instanceof ApplyThenWaitUntilApplied && (to.equals(id(1)) || to.equals(id(2)));
+                // 3 neither answers nor fetches (so it never learns the sync point is committed)
+                if (m instanceof CheckStatus)
+                    return to.equals(id(3)) || sender.get().equals(id(3));
+                return (m instanceof Commit || m instanceof Apply || m instanceof ApplyThenWaitUntilApplied || m instanceof StableThenRead)
+                       && notCommitted.contains(to);
+            });
+
+            for (Node node : cluster)
+                node.topology().reportTopology(t2);
+            for (Node node : cluster)
+                getUninterruptibly(node.topology().await(2, null), TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            // let the replicas of epoch 2 catch up, so that their sync points do not contend with ours
+            for (Node node : cluster.nodes(3, 4, 5))
+                getUninterruptibly(node.topology().epochReady(2, ready -> ready.reads), 3 * TIMEOUT_SECONDS, TimeUnit.SECONDS);
+
+            Node n4 = cluster.get(4);
+            commitOnlyAtFourAndFive.set(true);
+            TxnId syncId = coordinateSyncPoint(n4, ranges).syncId;
+            assertEquals(List.of(2L, 1L), epochs(exclusiveSyncPoint().forExecution(n4, n4.computeRoute(syncId, ranges), syncId, syncId, Deps.NONE)),
+                         "precondition: epoch 1 must not be retired");
+            spinUntilSuccess(() -> {
+                for (Node node : cluster.nodes(4, 5))
+                    assertTrue(command(node, key, syncId).hasBeen(Status.Applied), node.id() + " must apply the sync point");
+            }, TIMEOUT_SECONDS);
+
+            // give the progress log time to try to settle the sync point's durability
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3 * TIMEOUT_SECONDS);
+            while (System.nanoTime() < deadline)
+            {
+                for (Node node : cluster.nodes(3, 4, 5))
+                {
+                    Command command = command(node, key, syncId);
+                    boolean committed = command != null && command.hasBeen(Status.Committed);
+                    assertEquals(!node.id().equals(id(3)), committed, () -> node.id() + ": " + command.saveStatus());
+                    assertFalse(committed && command.durability().isDurablyCommitted(),
+                                () -> node.id() + " must not consider the sync point durably committed: " + command.durability());
+                }
+                Thread.sleep(100);
+            }
+
+            // once epoch 1 can apply it, the sync point becomes durable without any inference (by its coordinator's
+            // Persist or, if that has given up, by recovery's), and the progress log can stop tracking it
+            commitOnlyAtFourAndFive.set(false);
+            spinUntilSuccess(() -> {
+                for (Node node : cluster.nodes(3, 4, 5))
+                {
+                    Command command = command(node, key, syncId);
+                    assertTrue(command != null && command.durability().isDurablyCommitted(), () -> node.id() + " must learn the sync point is durably committed: " + (command == null ? null : command.durability()));
+                }
+            }, 9 * TIMEOUT_SECONDS);
+        }
+    }
+
+    private static Command command(Node node, RoutingKey key, TxnId txnId)
+    {
+        CommandStore store = node.unsafeForKey(key);
+        if (!inMemory(store).hasCommand(txnId))
+            return null;
+        return inMemory(store).command(txnId).value();
+    }
+
     static class Durable
     {
         final TxnId syncId;
@@ -211,23 +307,26 @@ public class SyncPointDurabilityPriorEpochsTest
 
     private static Durable executeSyncPoint(Node node, Ranges ranges) throws Throwable
     {
+        SyncPoint syncPoint = coordinateSyncPoint(node, ranges);
+        return new Durable(syncPoint.syncId, getUninterruptibly(ExecuteSyncPoint.coordinate(node, syncPoint, 1).onDone(), 2 * TIMEOUT_SECONDS, TimeUnit.SECONDS));
+    }
+
+    private static SyncPoint coordinateSyncPoint(Node node, Ranges ranges) throws Throwable
+    {
         for (int attempt = 0 ; ; ++attempt)
         {
             TxnId syncId = node.nextTxnIdWithDefaultFlags(ranges, Txn.Kind.ExclusiveSyncPoint, Domain.Range, cardinality(ranges));
             assertEquals(2, syncId.epoch());
-            SyncPoint syncPoint;
             try
             {
-                syncPoint = getUninterruptibly(CoordinateSyncPoint.exclusive(node, syncId, ranges), TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                return getUninterruptibly(CoordinateSyncPoint.exclusive(node, syncId, ranges), TIMEOUT_SECONDS, TimeUnit.SECONDS);
             }
             catch (ExecutionException e)
             {
                 // the sync point may be invalidated by contention with another
                 if (!(e.getCause() instanceof Invalidated) || attempt >= 3)
                     throw e;
-                continue;
             }
-            return new Durable(syncId, getUninterruptibly(ExecuteSyncPoint.coordinate(node, syncPoint, 1).onDone(), 2 * TIMEOUT_SECONDS, TimeUnit.SECONDS));
         }
     }
 

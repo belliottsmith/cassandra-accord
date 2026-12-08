@@ -94,8 +94,10 @@ public class Timestamp implements Comparable<Timestamp>, EpochSupplier
          * ({@code RedundantStatus.Property.WITNESSED_SHARD_BOUND}).
          * <p>
          * This is a fact about a (range, TxnId) pair, but flags are held per TxnId, so it may spread to other ranges of
-         * the same TxnId when deps are merged, or be lost where both a flagged and an unflagged copy are merged for the
-         * same range.
+         * the same TxnId when deps are merged (copies of a TxnId merge by the union of their flags), including ranges
+         * on which the sync point has not applied at the shard (it may be durable at the shard on only some of its
+         * ranges). This is safe, as the flag is consumed only as a bound to report as a dependency, and a decided sync
+         * point transitively depends on every earlier conflicting transaction on each of its ranges.
          */
         SHARD_BOUND(0x0200),
         ;
@@ -111,6 +113,11 @@ public class Timestamp implements Comparable<Timestamp>, EpochSupplier
      * The set of flags we want to retain as we merge timestamps (e.g. when taking mergeMax).
      */
     static final int MERGE_FLAGS = REJECTED.bit | SOFT_REJECT.bit | UNSTABLE.bit | HLC_BOUND.bit | SHARD_BOUND.bit;
+    /**
+     * The flags a TxnId may carry in a dependency collection, where copies of a TxnId merge by their union.
+     * HLC_BOUND accompanies a SHARD_BOUND taken from a sync point's executeAt.
+     */
+    public static final int DEPS_FLAGS = UNSTABLE.bit | HLC_BOUND.bit | SHARD_BOUND.bit;
     public static final long IDENTITY_LSB = 0xFFFFFFFF_FFFF00FFL;
     public static final int IDENTITY_FLAGS = 0x00000000_000000FF;
     public static final int NON_IDENTITY_FLAGS = 0x00000000_0000FF00;

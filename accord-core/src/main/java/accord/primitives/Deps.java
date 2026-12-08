@@ -86,6 +86,15 @@ public class Deps
         public DepRelationList(TxnId[] values, int[] ids, int startIndex, int endIndex) { super(values, ids, startIndex, endIndex); }
     }
 
+    /**
+     * A dependency may carry only {@link Timestamp#DEPS_FLAGS}, so that merging copies by the union of their
+     * flags is meaningful.
+     */
+    static void requireDepFlags(TxnId txnId)
+    {
+        Invariants.require((txnId.flags() & Timestamp.NON_IDENTITY_FLAGS & ~Timestamp.DEPS_FLAGS) == 0, "%s carries flags a dependency may not", txnId);
+    }
+
     public static Builder builder(boolean buildRangeByTxnId)
     {
         return new Builder(buildRangeByTxnId);
@@ -106,6 +115,7 @@ public class Deps
         public AbstractBuilder<T> add(Unseekable keyOrRange, TxnId txnId)
         {
             Invariants.requireArgument(keyOrRange.domain() == txnId.domain(), "%s is not same domain as %s", keyOrRange,  txnId);
+            requireDepFlags(txnId);
             switch (txnId.domain())
             {
                 default: throw new AssertionError();

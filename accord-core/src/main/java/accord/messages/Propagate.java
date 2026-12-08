@@ -73,7 +73,6 @@ import static accord.primitives.Known.Nothing;
 import static accord.primitives.SaveStatus.Stable;
 import static accord.primitives.Status.NotDefined;
 import static accord.primitives.Status.PreApplied;
-import static accord.primitives.WithQuorum.HasQuorum;
 import static accord.utils.Invariants.illegalState;
 
 // TODO (required): detect propagate loops where we don't manage to update anything but should
@@ -248,7 +247,7 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
         // TODO (required): hasAnyFullyTruncated could hit edge cases where two replicas are behind and cannot catch up and each participate in the others' result set
         //     should either try to include all peers, or else exclude those that are e.g. pre-bootstrap or otherwise cannot catch up.
         //     Maybe reconsider the logic more holistically, and introduce some strong invariants.
-        boolean isShardTruncated = withQuorum == HasQuorum && known.hasAnyFullyTruncated(participants.stillTouches());
+        boolean isShardTruncated = withQuorum.hasQuorum() && known.hasAnyFullyTruncated(participants.stillTouches());
         if (isShardTruncated)
         {
             found = tryUpgradeTruncated(safeStore, safeCommand, participants, command, executeAtIfKnown, found);

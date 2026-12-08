@@ -139,6 +139,15 @@ public class ProtocolModifiers
         private static boolean recoveryAwaitsSupersedingSyncPoints = true;
         public static synchronized void setRecoveryAwaitsSupersedingSyncPoints(boolean newRecoveryAwaitsSupersedingSyncPoints) { pre(); recoveryAwaitsSupersedingSyncPoints = newRecoveryAwaitsSupersedingSyncPoints; }
 
+        /**
+         * An ExclusiveSyncPoint may omit any transaction decided by an earlier sync point committed at a quorum (see
+         * {@link accord.local.MaxDecidedRX}). Recovery must then discount the later sync point (see Recover), so this
+         * may be enabled only once every replica runs that recovery, and must not be disabled (nor the replicas
+         * downgraded) while any transaction it may have omitted can still be recovered.
+         */
+        private static boolean syncPointsOmitDecidedDependencies = true;
+        public static synchronized void setSyncPointsOmitDecidedDependencies(boolean newSyncPointsOmitDecidedDependencies) { pre(); syncPointsOmitDecidedDependencies = newSyncPointsOmitDecidedDependencies; }
+
         private static boolean syncPointsTrackUnstableMediumPathDependencies = false;
         public static synchronized void setSyncPointsTrackUnstableMediumPathDependencies(boolean newSyncPointsTrackUnstableMediumPathDependencies) { pre(); syncPointsTrackUnstableMediumPathDependencies = newSyncPointsTrackUnstableMediumPathDependencies; }
 
@@ -268,6 +277,9 @@ public class ProtocolModifiers
 
     private static final boolean recoveryAwaitsSupersedingSyncPoints = Configure.recoveryAwaitsSupersedingSyncPoints;
     public static boolean recoveryAwaitsSupersedingSyncPoints() { return recoveryAwaitsSupersedingSyncPoints; }
+
+    private static final boolean syncPointsOmitDecidedDependencies = Configure.syncPointsOmitDecidedDependencies;
+    public static boolean syncPointsOmitDecidedDependencies() { return syncPointsOmitDecidedDependencies; }
 
     private static final boolean syncPointsTrackUnstableMediumPathDependencies = Configure.syncPointsTrackUnstableMediumPathDependencies;
     public static boolean syncPointsTrackUnstableMediumPathDependencies() { return syncPointsTrackUnstableMediumPathDependencies; }

@@ -52,7 +52,6 @@ import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.TxnId.Cardinality.cardinality;
 import static accord.utils.async.AsyncChainUtils.getUninterruptibly;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -75,7 +74,7 @@ public class SyncPointKeyFilteringTest
     @Test
     void durableWrites() throws Throwable
     {
-        run(Cardinality.Any, true);
+        run(Cardinality.Any, true, true);
     }
 
     /**
@@ -86,10 +85,14 @@ public class SyncPointKeyFilteringTest
     @Test
     void notDurableSingleKeyWrites() throws Throwable
     {
-        run(Cardinality.SingleKey, false);
+        run(Cardinality.SingleKey, false, true);
     }
 
-    private static void run(Cardinality writeCardinality, boolean durable) throws Throwable
+    /**
+     * @param omitDecided whether sync points omit transactions decided by an earlier sync point
+     *                    ({@link accord.api.ProtocolModifiers#syncPointsOmitDecidedDependencies()})
+     */
+    static void run(Cardinality writeCardinality, boolean durable, boolean omitDecided) throws Throwable
     {
         try (MockCluster cluster = MockCluster.builder().nodes(3).replication(3).maxKey(MAX_KEY).build())
         {
@@ -123,12 +126,16 @@ public class SyncPointKeyFilteringTest
             TxnId newWrite = write(coordinator, keys(ks[0]), writeCardinality);
 
             // loading: only the key with new work should be loaded by a new sync point
-            checkScan(cluster, coordinator, ranges, allKeys, touchedKey, first.syncId);
+            checkScan(cluster, coordinator, ranges, allKeys, touchedKey, first.syncId, omitDecided);
 
             // dependencies: only the new write should be reported
             SyncPoint second = syncPoint(coordinator, ranges);
             KeyDeps keyDeps = second.waitFor.keyDeps;
-            assertEquals(List.of(newWrite), txnIds(keyDeps), "the second sync point should depend only on " + newWrite + "; found " + keyDeps);
+            List<TxnId> expect = new ArrayList<>();
+            if (!omitDecided)
+                expect.addAll(oldWrites);
+            expect.add(newWrite);
+            assertEquals(expect, txnIds(keyDeps), "the second sync point should depend only on " + expect + "; found " + keyDeps);
             assertTrue(second.waitFor.rangeDeps.contains(first.syncId), "the second sync point should depend on " + first.syncId + "; found " + second.waitFor.rangeDeps);
         }
     }
@@ -137,7 +144,7 @@ public class SyncPointKeyFilteringTest
      * Check every replica still holds the writes before {@code firstId}, and that a new sync point would load only
      * {@code touchedKey}.
      */
-    private static void checkScan(MockCluster cluster, Node coordinator, Ranges ranges, RoutingKeys allKeys, RoutingKey touchedKey, TxnId firstId) throws Exception
+    private static void checkScan(MockCluster cluster, Node coordinator, Ranges ranges, RoutingKeys allKeys, RoutingKey touchedKey, TxnId firstId, boolean omitDecided) throws Exception
     {
         TxnId probe = coordinator.nextTxnIdWithDefaultFlags(ranges, Txn.Kind.ExclusiveSyncPoint, Range, cardinality(ranges));
         for (Node node : cluster)
@@ -152,10 +159,12 @@ public class SyncPointKeyFilteringTest
                 assertEquals(ownedKeys, scan.retained, "precondition: " + desc + " must still hold the writes before " + firstId);
 
                 TreeSet<RoutingKey> expect = new TreeSet<>();
-                if (ownedKeys.contains(touchedKey))
+                if (!omitDecided)
+                    expect.addAll(ownedKeys);
+                else if (ownedKeys.contains(touchedKey))
                     expect.add(touchedKey);
                 assertEquals(expect, scan.relevant, desc + " would load keys with no new work since " + firstId);
-                assertFalse(scan.anyRangeRelevantBeforeFirst, desc + " would scan a range with no new work since " + firstId);
+                assertEquals(!omitDecided && !ownedKeys.isEmpty(), scan.anyRangeRelevantBeforeFirst, desc + " would scan a range with no new work since " + firstId);
                 assertTrue(scan.everyRangeRelevantAfterFirst, desc + " would not scan a range with new work since " + firstId);
             }
         }

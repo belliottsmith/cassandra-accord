@@ -1201,6 +1201,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
         @Override
         public void add(Range range, TxnId txnId)
         {
+            Deps.requireDepFlags(txnId);
             super.add(range, txnId);
         }
 
@@ -1246,6 +1247,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
         {
             if (txnId.equals(lastKey()))
             {
+                updateLastKey(lastKey().addFlags(txnId));
                 Range last = lastValue();
                 if (range.compareIntersecting(last) == 0)
                 {
