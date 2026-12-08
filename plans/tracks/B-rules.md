@@ -4,6 +4,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-09: Request 28 (a) and (c) done** (Results, "Request 28"; `2da8878f`; `bench/BC-r28`;
+  ~1.05 CPU-h, one core). (c) `ListRead.read` now takes its unavailable ranges from the SafeCommandStore inside the
+  task, not in the chained (possibly delayed) closure; Fingerprints identical, the three tests pass, `BurnTest -s 1`
+  956/0/41/2/1; **the 5467270987498213525 reproducer still fails identically** (output equal to `BC-tdsord/run.txt`
+  but for times), so the failure is not that hazard. (a) **Null, underpowered:** no failure of any kind in 299k
+  keys-1 and 144k keys-2 Scenario runs on control-epochs and privileged-epochs-fixed without `-data-latency`; no
+  reproducer. With the timed store the rate was ~1e-5 per run (1 in 112k), so 0 in 144k (< 2.1e-5 at 95%) does not
+  tell whether the bug needs the timed store's schedules. Next (proposal, Request 29): a passive precondition
+  counter (a StableThenRead whose non-null txn slice lacks read keys the receiving replica executes), powered where
+  the harm is not.
+
 - **Checkpoint 2026-12-08 (night): R69's oracle change reviewed; A's timed-store invariant diagnosed, report only**
   (Results, "R69 review and genome 5467270987498213525"; `bench/BC-tdsord/DIAGNOSIS.md`; ~0.1 CPU-h; branch at
   `943ff3f1`). (1) **The weakened check can mask real lost writes** at a not-yet-bootstrapped replica: a missing
@@ -661,6 +672,27 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 28 (a) and (c) (approved 2026-12-09; `2da8878f`, `bench/BC-r28`)
+
+**(c)** `ListRead.read` computed `safeStore.unsafeToReadAt(executeAt)` inside the chained closure, which runs as a
+later store task or, with `-data-latency`, on the node's scheduler after a delay, outside the task in which the
+SafeCommandStore is valid. It is now computed before the chain (the closure keeps only the ListStore and the
+ranges; `unavailable` only decides whether `ListStore.get` checks read access). Fingerprints identical (Scenario
+`3b97ed3b913d544d`, schedule `0e94702cd5b4de5b`, known-schedule `3cf0678e96851ea3`, features `df5d89b621b8416c`);
+DirectedBurnTest, DirectedHarnessTest, KnownDetectionsTest pass; `BurnTest -s 1` 956/0/41/2/1. The
+5467270987498213525 reproducer (`bench/BC-tdsord/repro.args`) fails identically after the fix (same 425-line
+output, `ListUpdate.apply` line 81), so the hazard is not its cause.
+
+**(a)** Fault-free search without `-data-latency` (`bench/BC-r28/SUMMARY.md`, `search.sh`): Scenario director, 300 s
+trials, the original options otherwise (`-ops 1-2 -rf 5,5,5,7 ... -blind-writes 0/0.2/0.5 -conformance true`).
+keys 1: 0/6 trials, 299,033 runs; keys 2: 0/6 trials, 144,296 runs, 13 over-budget runs (the known inconclusive
+kind). No failure, so no reproducer. **Null and underpowered:** with the timed store the same keys-2 configs failed
+this way once in 112,081 runs (~1e-5); 0 in 144k bounds the rate without it at < 2.1e-5, so it neither confirms the
+bug occurs without the timed store nor shows that it needs it. The diagnosis's argument stands (the slice
+substitution in `ReadData.read`/`unsafeToExecute`, `partialTxn != null ? partialTxn : command.partialTxn()`, does not
+use the delay; the delay only shapes the schedule that makes node 3's recovery re-read from node 7 with a slice).
+A powered check would count the precondition, not the harm (Request 29).
 
 ### R69 review and genome 5467270987498213525 (the coordinator's task, 2026-12-08 night; `bench/BC-tdsord`)
 
@@ -1962,6 +1994,16 @@ reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
 
+**Request 29 (proposal; no CPU to decide, ~0.5 CPU-h if approved).** A passive precondition counter in the
+conformance oracle for the StableThenRead empty-slice read: on a StableThenRead (or other ReadData carrying a txn)
+to replica n, count when its non-null partialTxn's read keys omit keys of the txn's read that n's stores execute at
+executeAt (from the topology), and separately when n then replies ReadOk without those keys. Report-only counters
+(not a rule, since the precondition is legitimate message content); run on the Scenario epoch configs with and
+without `-data-latency` to see whether the precondition arises without the timed store, at a rate the harm search
+cannot reach. Plus, for the user: report the slice substitution with `bench/BC-tdsord` (Request 28 (b) stays Track A's).
+
+**Request 28: (a) and (c) done 2026-12-09** (`2da8878f`; Results, "Request 28"): (a) null, no reproducer without
+`-data-latency`; (c) fixed, the reproducer still fails. (b) remains Track A's. Was:
 **Request 28 (decisions; small CPU if wanted).** (a) Report the ReadData/StableThenRead slice bug
 (`bench/BC-tdsord/DIAGNOSIS.md`) with the reproducer; a confirming check would be a fault-free search for it
 without `-data-latency` (Scenario epochs configs, keys 1-2, ~1 CPU-h), mine if approved. (b) Track A: strengthen
