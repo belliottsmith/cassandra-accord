@@ -4,6 +4,20 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-08 (later): queue 72 (Request 23) read; its control failures diagnosed, report only**
+  (Results, "Request 23 read"; `bench/BC-r23diag/DIAGNOSIS.md`; ~0.1 CPU-h). All 5 replay deterministically.
+  **(A) The 4 agreement Disagreements (keys 2, blind writes, Scenario, control-epochs and privileged-epochs-fixed on
+  2 genomes): a harness artefact of blind writes x epoch changes**, not the timed store (fail without it) and not
+  Accord: a replica that joins a range in a new epoch applies a blind write before it holds the earlier write's
+  value (legitimate in Accord: writes after a bootstrap point do not wait for the fetch), and `ListWrite.applySync`
+  builds a blind write's value by appending to the replica's local latest value (`-> [2]` vs `[1, 2]`); the fetched
+  older value then loses the timestamp merge. Pass with `-blind-writes 0` or `-epoch-changes 0`. Unrelated to the
+  privileged finding (the unprivileged control-epochs fails identically). **(B) The invariant (privileged-epochs-fixed
+  t0) is the known control-epochs setDone finding** (`Topology 3 is not ready`), without the timed store too; t1's
+  over-budget run is the known inconclusive kind. Schedule lines clean (40k+ runs). **Value:**
+  replica-execution-detects 4/4 under both directors, MTTD 0.2 s; -detects-fixed 0/4; rates as Request 22.
+  Request 27 (the blind-write store fix, Track A).
+
 - **Checkpoint 2026-12-08: Request 26 done** (Results, "Request 26"; `371fd0ce`; `bench/BC-np6b`; ~0.55 CPU-h,
   one core). Branch fast-forwarded to `directed-burntest` `158c8f02` (the coordinator's merge of R25/NP6 was
   `0619f498`). `-deps-plus-no-medium-path` now takes `false` | `with-deps` | `without-deps` | `true` (both: the
@@ -632,6 +646,22 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 23 read (queue 72, at `c9a9d5fc`; `bench/BC-r23-*`, diagnosis `bench/BC-r23diag`; 2026-12-08)
+
+- **False positives** (`@control` x 2 trials x 300 s, `-conformance true -data-latency 0.3/1 -data-latency-ms
+  5/200`): schedule director keys 1 and keys 2 + blind writes: 0/16 each. Scenario keys 1: privileged-epochs-fixed
+  t0 invariant (the known setDone finding) and t1 inconclusive (cpu); others 0. Scenario keys 2 + blind writes:
+  control-epochs and privileged-epochs-fixed 2/2 each (agreement; same genomes in both configs; MTTD ~17 s), others 0.
+- **Diagnosis** (`DIAGNOSIS.md`): the agreement failures are the blind-write emulation's dependence on local state
+  under bootstrap (harness artefact; trace: node 3 `WRITE ... key:57116 -> [2]` where old replicas have `[1, 2]`); they
+  need blind writes and epoch changes, not the timed store; the invariant is the 2026-11-20 finding. Neither relates
+  to the privileged-with-deps finding.
+- **Value:** `replica-execution-detects` 4/4 under both directors (MTTD 0.2 s, ~5 activations/s), `-detects-fixed`
+  0/4. **Rates** (ActivationRates): keys 1 ops 1-2: base 0/20k for both; with the timed store `-detects` fails
+  18.4% (all activated, attributed), `-detects-fixed` 0/20k; keys 2 + blind writes: 8.0% (activated 13%,
+  failed|activated 0.61), `-fixed` 0/10k; TUNED `replica-execution` and `-fixed` both 18.7%, never activated (the
+  configuration Configure.validate forbids, as found in Request 21).
 
 ### Request 26 (approved 2026-12-08; `371fd0ce`, `bench/BC-np6b`)
 
@@ -1886,6 +1916,12 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 27 (harness, Track A's -blind-writes; no CPU to decide).** Blind writes in the list store are applied as
+"append to the local latest value" (`ListWrite.applySync`), which is wrong at a replica still bootstrapping a range
+(`bench/BC-r23diag/DIAGNOSIS.md`). Either store blind-written keys as timestamped elements merged by union, or keep
+`-blind-writes` off with epoch changes until then. Until fixed, Scenario epoch configs with blind writes fail by
+artefact within ~17 CPU-s.
 
 **Request 26: done 2026-12-08** (`371fd0ce`; Results, "Request 26"). Was: **(optional, ~0.3 CPU-h, mine if approved).** Scope NP6 by fast path (an option value `with-deps`)
 and measure its rate on the three privileged controls, to separate the PrivilegedCoordinatorWithDeps deviations
