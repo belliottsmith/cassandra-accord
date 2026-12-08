@@ -2352,6 +2352,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   credited. **Request 27 (A):** blind-written keys as timestamped elements merged by union (or blind writes off for epoch
   configs).
 
+- **03:52, A R69 merged (`4d6ef1e2`/`f50b6a2e`; Fingerprints identical; tests incl. new ListStoreBlindTest pass; BurnTest
+  unchanged):** blind writes as timestamped appends merged by union (`ListStore.BlindValue`); ReplicaAgreement checks a
+  blind-appended value at a replica not yet bootstrapped for the key more weakly (contiguous run of the longest
+  replica's value; full values unchanged). BC's reproducers pass; Scenario epoch controls with blind writes clean of
+  agreement failures (~47k runs). New for BC: privileged-epochs-fixed genome 5467270987498213525 fails ListUpdate.apply's
+  prev.timestamp < executeAt only with -data-latency. BC: review the oracle change; diagnose that.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
