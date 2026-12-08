@@ -227,10 +227,14 @@ class PathConformance
     {
         TxnId txnId = commit.txnId;
         if (commit.partialDeps() == null || !txnId.equals(commit.executeAt)) return;
-        if (!txnId.is(accord.primitives.TxnId.MediumPath.TrackStable) || !owner.inScope(txnId)) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
+        // NP6: the same rule for a privileged transaction without the medium path (only with -deps-plus-no-medium-path)
+        boolean trackStable = txnId.is(accord.primitives.TxnId.MediumPath.TrackStable);
+        Rule rule = trackStable ? Rule.NP5_DEPS_PLUS : Rule.NP6_DEPS_PLUS_NO_MEDIUM_PATH;
+        if (!trackStable && !(owner.depsPlusNoMediumPath && txnId.fastPath() != accord.primitives.TxnId.FastPath.Unoptimised)) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
+        if (!owner.inScope(txnId)) { owner.skip(rule); return; }
         Round accept = accepts.get(new Key(txnId, commit.ballot));
-        if (accept == null) { owner.skip(Rule.NP5_DEPS_PLUS); return; }
-        owner.check(Rule.NP5_DEPS_PLUS);
+        if (accept == null) { owner.skip(rule); return; }
+        owner.check(rule);
         Deps deps = commit.partialDeps();
         for (TxnId dep : deps.txnIds())
         {
@@ -238,9 +242,10 @@ class PathConformance
             int i = deps.indexOf(dep);
             if (i < 0 || !deps.isStable(i)) continue;
             if (accept.proposed.contains(dep)) continue;
-            owner.fail(Rule.NP5_DEPS_PLUS, txnId + "'s " + commit.kind + " at ballot " + commit.ballot + " (executeAt = t0) carries " + dep
-                                            + " as a stable dep, but its Accept at that ballot proposed only " + accept.proposed.txnIds()
-                                            + " (a dep the Accept round newly found belongs to dep^+: UNSTABLE)");
+            owner.fail(rule, txnId + "'s " + commit.kind + " at ballot " + commit.ballot + " (executeAt = t0) carries " + dep
+                             + " as a stable dep, but its Accept at that ballot proposed only " + accept.proposed.txnIds()
+                             + (trackStable ? " (a dep the Accept round newly found belongs to dep^+: UNSTABLE)"
+                                            : " (" + txnId.fastPath() + " without the medium path: the paper's dep^+ has no counterpart, so recovery's S would count it a witness)"));
             return;
         }
     }
