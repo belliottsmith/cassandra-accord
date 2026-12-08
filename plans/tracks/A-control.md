@@ -4,6 +4,42 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-09 (items (4) and (5) of the user's 2026-12-08 decisions; checkpoint R75).** Resumed after a VM restart
+  (R74's uncommitted edits were intact; rebuilt with --rerun-tasks).
+  - **R74 (`a2f291e9`): the hold's AFTER_FETCH release and invalidation holders** (semantics: Design, "The hold's
+    fetch release and invalidation holders", `4ed39b8b`). `holdReleaseWeights` MET/AFTER_FETCH (default 1/0) and
+    `holdInvalidationChance` (default 0), keyed per hold; text `holds c w,w,w a [release=w,w] [inv=c]`. AFTER_FETCH:
+    met once a reply reaches r in an AUX round of a Waiting/Home flow of X run at r, at a call after the hold
+    (`Rounds.call()`); X complete -> unmet; else held until true quiescence. Invalidation holder: a round of X's, not
+    R's flow (planned or not), after a BEGIN_INVALIDATE round of the same flow. Not BC's SPLIT coupling.
+    Inventory (not-accept-precommitted, keys 2, 1.5k runs, holdChance 0.5 kinds 0.1/0.8/0.1, release 0/1, inv 0.5):
+    `hold released after fetch` 10.2% of runs (R not at the recipient: 3.1%, BC's X case; at: 8.3%), `hold held by
+    invalidation` AC 1.7%, CM 0.3% (invalidations are rare). Gates: Scenario, schedule, known-schedule identical;
+    **features 3012606ce0482dce** (new FeatureCoverage item `hold-fetch-inv`; df5d89b621b8416c without it, checked
+    before adding it); KnownDetections, DirectedHarness, DirectedBurnTest (x2), ParallelBenchHeldOut, RelationsTest
+    (new test), LawsTest, FeatureCoverage, ExplainerSync (glossary `holds` entry updated) pass; BurnTest -s 1
+    956/0/41/2/1. Smoke `bench/A-r74-smoke/ar.txt` (H vs H+F+I on control, control-privileged, not-accept-precommitted,
+    keys 2, 1k runs): clean.
+  - **Request R74 (written, NOT run): `bench/A-r74/request-screen.sh`** (C=a2f291e9, JOBS 3, nice 10, -Xmx1g, ~24.5
+    CPU-h, cap 27; `CHUNKS4=2` saves ~4.6). Arms G6 | H (holdChance 0.5, R56 defaults: not BC's AC-weighted kinds,
+    to stay general) | HF (+ release 0.5/0.5) | HI (+ invalidation 0.3); keys-1 set (4 slow faults 1.5M per arm,
+    discard 0.5M) and keys-2 set (not-accept-precommitted 1M, privileged-multi-key 0.5M, discard 0.5M; the
+    replica-execution-detects pair needs -data-latency, left out); Part C: HF, HI on the 9 @control configs at keys 1
+    and 2, 50k each. `A-r74/summarise.py` (dirs k1/, k2/ as strata prefixes). Reading fixed in the header (F1-F3):
+    X helps if X/H >= 1.33 at p < 0.05 pooled over the 7 non-discard strata, no stratum or discard counter-indication,
+    Part C clean; X/G6 and H/G6 also reported; any not-accept-precommitted detection reported with its genome.
+  - **Request R75 (written, NOT run): `bench/A-r75/request-tds-controls.sh`** (C=a2f291e9, JOBS 3, ~21 CPU-h, cap 24):
+    the timed data store as a meta-randomised option needs no code (-data-latency is already a per-genome law, and
+    `TimedDataStore.wrap` returns the plain store for a drawn chance <= 0, so an off share is a law below 0). Proposed
+    generation-7 law **L7 = `-data-latency -0.6/0.3/1 -data-latency-ms 5/200`** (off in ~25% of genomes, mode 0.3).
+    Controls: @control (9 configs) ParallelBench -modes directed -conformance true, 3 x 600 s per config, scenario |
+    schedule x keys 1 | keys 2 (~18 CPU-h), and ActivationRates G6 150k runs per config and keys (~3 CPU-h). Reading:
+    0 failures/conformance detections apart from the two known real bugs (K1 StableThenRead empty slice, K2
+    0x5F4016C6), listed and counted separately; any other blocks L7. Smoke `bench/A-r75-smoke/` (L7 parses; AR
+    control-epochs/control-privileged keys 2 800 runs each, PB control 40 s with conformance: clean).
+  - **Queue order suggested:** R73 (control-privileged controls, ~10.5) before R74's Part C relies on it; R75 (~21)
+    covers control-privileged under L7 too. **Checkpoint R75.**
+
 - **2026-12-09 (the user's decisions 2026-12-08 14:00, items (2)-(3) for Track A; checkpoints R72, R73).**
   `track-A` fast-forwarded to directed-burntest 68fbfd8a.
   - **R72 (`3143c600`): TUNED replica-execution redefined.** @tuned has `replica-execution-detects` instead of
