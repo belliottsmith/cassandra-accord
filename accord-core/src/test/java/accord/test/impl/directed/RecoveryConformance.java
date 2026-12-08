@@ -147,6 +147,15 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
          * {@code propose-no-mark-unstable} showed the gap (B-rules.md Open question 9), so FAULT as RR8 and RA2
          */
         NP5_DEPS_PLUS(Provenance.FAULT, "propose-no-mark-unstable"),
+        /**
+         * NP5's rule extended to privileged transactions without the medium path (NoMediumPath with a privileged fast
+         * path, a combination the paper does not have: its optimised protocol has both): a Commit at t0 after an Accept
+         * at its ballot must not carry as a dep one the Accept did not propose, since the implementation has no dep^+ for
+         * them and recovery's S then counts the transaction as a witness (the 0x5F4016C6 finding, B-rules.md Results
+         * "Gen-6 control failure"). Only with {@link ScenarioOptions#depsPlusNoMediumPath}; written after a found bug,
+         * not an injected fault, so GENERAL
+         */
+        NP6_DEPS_PLUS_NO_MEDIUM_PATH,
         /** not a rule: an observation made fatal with {@code -Daccord.directed.conformanceFatal=<name>,...} (diagnosis only) */
         OBSERVATION_MADE_FATAL(Provenance.DIAGNOSIS, null);
 
@@ -684,6 +693,8 @@ public class RecoveryConformance implements DirectedNetwork.Listener, Oracle, Re
     boolean caseFeatures;
     /** whether the rules motivated by specific known faults are off (see {@link Provenance}, {@link ScenarioOptions#hardOracles}) */
     boolean hard;
+    /** whether NP6 (NP5 for privileged NoMediumPath transactions) is checked (see {@link ScenarioOptions#depsPlusNoMediumPath}) */
+    boolean depsPlusNoMediumPath;
     /** decisions to check once local work has drained */
     final List<Runnable> pendingDecisions = new ArrayList<>();
     /** the normal path's rules */

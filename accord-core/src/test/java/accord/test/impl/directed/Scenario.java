@@ -504,6 +504,7 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
             conformance = new RecoveryConformance(model, simulation.network(), simulation.nodes(), this::topology, topologies::size, stats);
             conformance.caseFeatures = genome.options.caseFeatures;
             conformance.hard = genome.options.hardOracles;
+            conformance.depsPlusNoMediumPath = genome.options.depsPlusNoMediumPath;
             simulation.addOracle(conformance);
             ListAgent.testLocalDeliveries = conformance;
         }

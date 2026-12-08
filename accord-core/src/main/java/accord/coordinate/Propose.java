@@ -204,7 +204,10 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         if (!Faults.discardPreAcceptDeps(txnId))
             return newDeps.with(deps);
 
-        if (newDeps.with(deps).txnIdCount() != newDeps.txnIdCount())
+        // (count whenever a proposal dep is lost, on any key: comparing TxnId counts missed a dep kept through another
+        //  key of a multi-key transaction; Track BC, B-rules.md Request 25. Instrumentation only: the result is unchanged)
+        Deps merged = newDeps.with(deps);
+        if (!merged.equals(newDeps))
         {
             Faults.activated(txnId.isSyncPoint() ? Faults.Fault.SYNC_POINT_DISCARD_PREACCEPT_DEPS : Faults.Fault.TXN_DISCARD_PREACCEPT_DEPS);
             if (Faults.onDiscardedDeps != null)

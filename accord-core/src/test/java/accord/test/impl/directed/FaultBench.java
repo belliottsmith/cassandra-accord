@@ -173,7 +173,10 @@ public class FaultBench
         add("instability", "execute without stabilising", FaultBench::safe, Fault.TXN_INSTABILITY);
         add("discard-preaccept-deps", "only Accept round dependencies are retained", FaultBench::safe, Fault.TXN_DISCARD_PREACCEPT_DEPS);
         add("medium-path-quorum", "fast quorum medium path uses privileged coordinator quorum sizes",
-            FaultBench::privilegedSingleKey, Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH);
+            // (its switch also turns on FAST_QUORUM_MEDIUM_PATH's, ProtocolModifiers.Faults.set, whose activations Propose
+            //  counts under that name when the privileged condition does not hold: so both are this config's faults, for
+            //  attribution; the switches set are identical. Track BC, B-rules.md Request 25)
+            FaultBench::privilegedSingleKey, Fault.PRIVILEGED_FAST_QUORUM_MEDIUM_PATH, Fault.FAST_QUORUM_MEDIUM_PATH);
         add("fast-quorum-medium-path", "Propose skips Stabilise on Accept(SLOW) when a fast quorum accepts",
             FaultBench::safe, Fault.FAST_QUORUM_MEDIUM_PATH);
         add("privileged-coord-wp", "privileged coordinator fails to report later transaction in BeginRecovery WP set",

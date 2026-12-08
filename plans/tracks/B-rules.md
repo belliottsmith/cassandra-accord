@@ -4,6 +4,21 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-07 (later): Request 25 done and NP6 built and measured** (Results, "Request 25 and NP6";
+  Decisions 22; `bench/BC-np6`; ~0.3 CPU-h). `e7ee1b3b`: attribution counting only (medium-path-quorum's set gains
+  `FAST_QUORUM_MEDIUM_PATH`; `Propose.mergeDeps` counts any lost dep, `Deps.equals`); the three K3x seeds are now
+  `activated true ... attributed yes`; known-schedule Fingerprint `3cf0678e96851ea3 actions e6291bc11ebbdf08`
+  (only its activation summary line: TXN_DISCARD_PREACCEPT_DEPS 2 -> 3), the other three identical (Scenario
+  `3b97ed3b913d544d`, schedule `0e94702cd5b4de5b`, features `df5d89b621b8416c`: these are HEAD's values, PLAN.md
+  section 2 is stale). `a7572526`: rule NP6_DEPS_PLUS_NO_MEDIUM_PATH behind `-deps-plus-no-medium-path` (default
+  false); on the finding's reproducer it fires at R's recovery commit. All directed tests, DirectedBurnTest x2,
+  WritesTest pass; `BurnTest -s 1` 956/0/41/2/1. **Measured (40k matched runs per config and arm):** OFF 0
+  failures in 200k; ON fails 4.45e-3 (medium-path-quorum-fixed), 2.28e-3 (privileged-multi-key-fixed, keys 2),
+  4.48e-3 (privileged-epochs-fixed), 0 on track-stable-fixed and control (not applicable). Every sampled failure is
+  NP6, on WithDeps and WithoutDeps transactions. **Verdict:** NP6 reports the design deviation (the precondition)
+  ~1e3-1e4x more often than the harm, so it must stay off on @control; it is a diagnostic until the user decides
+  Request 24. Next: Request 26 (scope NP6 to WithDeps and measure, if wanted).
+
 - **Checkpoint 2026-12-07: the coordinator's urgent diagnosis (gen-6 control failure 0x5F4016C6; K3x cases)
   done, report only** (Results, "Gen-6 control failure"; `bench/BC-g6ctl/FINDING.md`; ~0.1 CPU-h). Branch
   fast-forwarded to `directed-burntest` `1754b749`. **(1) A real safety violation in fault-free Accord**, replaying
@@ -527,6 +542,19 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    names). I do not know which, if any, are UNSEEN; I used none. (c) For the K3x attribution I read, deliberately,
    the activation sites of two TUNED faults (`Propose.mergeDeps`/`mergeNewDeps`, `Propose` l.93-94/177-181,
    `ProtocolModifiers` l.794-808). Nothing in the oracle or the director changed.
+22. **Request 25 and NP6 (2026-12-07, approved by the coordinator).** (1) Attribution: medium-path-quorum's set
+   gains `FAST_QUORUM_MEDIUM_PATH` (explicit, not a generic "count by enabled switch", which would also reach
+   held-out configs blindly); `Propose.mergeDeps` counts on `!merged.equals(newDeps)` (main code, instrumentation
+   only; the coordinator's "test-side only" read as "no behaviour change"). (2) NP6 is a separate rule
+   (`NP6_DEPS_PLUS_NO_MEDIUM_PATH`, so its rate is separable from NP5), scoped to NoMediumPath transactions with a
+   privileged fast path (either privileged variant; Unoptimised NoMediumPath is the paper's unoptimised protocol,
+   which merges AcceptOK deps legitimately); tagged GENERAL (motivated by a found bug, not an injected fault);
+   option `-deps-plus-no-medium-path` (default false, printed only when true). Skip counters for the default path
+   unchanged. **Sighting:** a grep of FaultBench for three control configs printed lines 274-275 and 310-311: the
+   name and description of `recover-rejects-for-non-elector` and four epoch-config names
+   (max-conflict-ignores-newer-epoch, max-conflict-epoch-major-merge, persist-insufficient-epochs-final,
+   invalidate-requires-promises). Unknown whether UNSEEN; unused. From now on I avoid the ProtocolModifiers
+   comment block (l.~700-800) and print FaultBench lines only by exact config name.
 
 ## The rules
 
@@ -592,6 +620,33 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 25 and NP6 (the coordinator's approval, 2026-12-07; `e7ee1b3b`, `a7572526`, `bench/BC-np6`)
+
+- **Attribution (`e7ee1b3b`):** queue 75's three K3x seeds replayed with ActivationRates: all `activated true`,
+  `attributed yes`. Behaviour unchanged: all 14 known-schedule run lines identical before and after (dumped with
+  `bench/BC-g6ctl` snippet KS, reflection on `Fingerprint.knownSchedule`); only its corpus line's activation
+  summary changes (TXN_DISCARD_PREACCEPT_DEPS 2 -> 3), hence the new known-schedule Fingerprint.
+- **NP6 (`a7572526`):** NP5's check for NoMediumPath transactions with a privileged fast path, rule
+  `NP6_DEPS_PLUS_NO_MEDIUM_PATH`, option `-deps-plus-no-medium-path true` (with `-conformance true`). On
+  `0x5F4016C6` it fails at decision 50 (R's CommitSlowPath at ballot [1,201,0,9] carries W, its Accept proposed []).
+- **Control measurement** (`bench/BC-np6/run.sh`, `summary.txt`; G6 defaults, `-ops 1-4 -blind-writes 0/0.2/0.5`,
+  arms OFF/ON matched by seed):
+
+  | config | OFF | ON |
+  |---|---|---|
+  | medium-path-quorum-fixed | 0/40k | 178/40k (4.45e-3) |
+  | privileged-multi-key-fixed (keys 2) | 0/40k | 91/40k (2.28e-3) |
+  | track-stable-fixed | 0/40k | 0/40k (n/a: TrackStable) |
+  | control | 0/40k | 0/40k (n/a: Unoptimised) |
+  | privileged-epochs-fixed | 0/40k | 179/40k (4.48e-3) |
+
+  8 sampled ON failures replayed: all NP6; PrivilegedCoordinatorWithDeps and -WithoutDeps (keys 2: WithoutDeps
+  only, as privileged-with-deps is single key); mostly recovery ballots, one at ballot 0. **Reading:** the
+  deviation is common (~0.2-0.45% of privileged runs), the harm rare (one genome in queue 75's ~2M G6o runs per
+  privileged config). Off by default it changes nothing; on, it would fail privileged controls by design. Whether
+  WithoutDeps x NoMediumPath can be harmed is not shown: its fast quorum (5 here) equals the unoptimised one, so
+  quorum intersection may protect it, and a WithDeps-only scope would then be the tighter rule (Request 26).
 
 ### Gen-6 control failure 0x5F4016C6 and the K3x cases (the coordinator's urgent task, 2026-12-07; `bench/BC-g6ctl`)
 
@@ -1801,6 +1856,14 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 26 (optional, ~0.3 CPU-h, mine if approved).** Scope NP6 by fast path (an option value `with-deps`)
+and measure its rate on the three privileged controls, to separate the PrivilegedCoordinatorWithDeps deviations
+(the finding's combination) from WithoutDeps ones; plus a short search for a WithoutDeps x NoMediumPath harm
+(ActivationRates on privileged-multi-key-fixed, keys 2, NP6 off, failures replayed) if the user wants the
+combination's full extent before reporting.
+
+**Request 25: done** (`e7ee1b3b`; Results, "Request 25 and NP6").
 
 **Request 24 (the 0x5F4016C6 finding; a decision, no CPU).** A fault-free safety violation in
 PrivilegedCoordinatorWithDeps x NoMediumPath (Results, "Gen-6 control failure"; `bench/BC-g6ctl/FINDING.md`).
