@@ -64,15 +64,7 @@ public interface Journal
     MinimalCommand loadMinimal(int commandStoreId, TxnId txnId, RedundantBefore redundantBefore, DurableBefore durableBefore);
     MinimalCommand.MinimalWithDeps loadMinimalWithDeps(int store, TxnId txnId, RedundantBefore redundantBefore, DurableBefore durableBefore);
     void saveCommand(CommandStore store, CommandUpdate value, Runnable onFlush);
-
-    /**
-     * @return true iff every record written for {@code store} so far is durable
-     */
     boolean isDurable(CommandStore store);
-
-    /**
-     * Invoke {@code onDurable} once every record written for {@code store} so far is durable (immediately if it is)
-     */
     void onDurable(CommandStore store, Runnable onDurable);
 
     List<? extends TopologyUpdate> loadTopologies();

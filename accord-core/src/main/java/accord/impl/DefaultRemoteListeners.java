@@ -495,7 +495,7 @@ public class DefaultRemoteListeners implements RemoteListeners
 
     private static int listenerCallbackId(long encodedListener)
     {
-        return (int) (encodedListener & 0x3fffffff);
+        return (int) (encodedListener & 0x7fffffff);
     }
 
     @VisibleForTesting

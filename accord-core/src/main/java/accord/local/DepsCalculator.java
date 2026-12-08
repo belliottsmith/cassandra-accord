@@ -83,10 +83,9 @@ public abstract class DepsCalculator extends Deps.Builder implements CommandSumm
         }
 
         /**
-         * A dependency decided by an earlier sync point may be omitted only if this cannot mislead its recovery, which
-         * may treat a later sync point that did not witness it as evidence it did not take the fast path. That holds
-         * for sync points and durably committed transactions, and for any transaction a quorum has applied, as
-         * recovery will find its outcome.
+         * A dependency decided by an earlier sync point may be omitted if this won't affect its fast-path recovery
+         * i.e. sync points (which have no fast path), durably committed transactions or those that are applied at a quorum
+         * (which do not need to recover a fast path decision)
          */
         boolean include(Durability durability, Unseekable keyOrRange, TxnId depId)
         {

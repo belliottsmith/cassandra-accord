@@ -764,7 +764,6 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
     /**
      * The privileged coordinator commits to each local CommandStore independently, so a recovery or invalidation may
      * promise one store but not another; until this is supported a privileged coordinator may involve only one store.
-     * TODO (required): test the local CommandStores intersected, rather than conservatively requiring a single key
      */
     private static boolean mayIntersectMultipleLocalStores(Routables<?> keys)
     {

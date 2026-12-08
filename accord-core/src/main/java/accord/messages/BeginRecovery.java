@@ -19,10 +19,8 @@
 package accord.messages;
 
 import java.util.Collection;
-
 import javax.annotation.Nullable;
 
-import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
 import accord.local.Command;
 import accord.local.CommandSummaries;
@@ -30,8 +28,8 @@ import accord.local.CommandSummaries.IsDep;
 import accord.local.CommandSummaries.SummaryStatus;
 import accord.local.Commands;
 import accord.local.DepsCalculator.SynchronousDepsCalculator;
-import accord.local.LoadKeys;
 import accord.local.FindKeys;
+import accord.local.LoadKeys;
 import accord.local.Node.Id;
 import accord.local.SafeCommand;
 import accord.local.SafeCommandStore;
@@ -59,10 +57,7 @@ import accord.utils.UnhandledEnum;
 import accord.utils.async.Cancellable;
 
 import static accord.local.CommandSummaries.SummaryStatus.ACCEPTED;
-import static accord.local.CommandSummaries.SummaryStatus.APPLIED;
-import static accord.local.CommandSummaries.SummaryStatus.COMMITTED;
 import static accord.local.CommandSummaries.SummaryStatus.NOT_DIRECTLY_WITNESSED;
-import static accord.local.CommandSummaries.SummaryStatus.STABLE;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Ok;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Reject;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Retired;

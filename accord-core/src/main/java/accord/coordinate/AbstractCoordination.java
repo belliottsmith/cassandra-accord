@@ -307,14 +307,8 @@ public abstract class AbstractCoordination<P extends Participants<?>, Result, Re
 
         boolean wasUnsafeToReply = unsafeToReply;
         unsafeToReply = true;
-        try
-        {
-            replyState[toIndex] = node.send(to, send, executor, this, tracing);
-        }
-        finally
-        {
-            unsafeToReply = wasUnsafeToReply;
-        }
+        try { replyState[toIndex] = node.send(to, send, executor, this, tracing); }
+        finally { unsafeToReply = wasUnsafeToReply; }
     }
 
     @Override
