@@ -4,6 +4,17 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-08 (night): R69's oracle change reviewed; A's timed-store invariant diagnosed, report only**
+  (Results, "R69 review and genome 5467270987498213525"; `bench/BC-tdsord/DIAGNOSIS.md`; ~0.1 CPU-h; branch at
+  `943ff3f1`). (1) **The weakened check can mask real lost writes** at a not-yet-bootstrapped replica: a missing
+  first or last post-bootstrap append, any extra append after the reference's timestamp, a wrong base, and keys
+  with no readable replica all pass; proposals below (base as prefix; anchor appends on the replica's bootstrap
+  point; count deferrals). (2) **Not a timed-store artefact; a probable Accord bug:** the coordinator's read data
+  lacks the key (prev null, not a future read) because node 7's ReadOk is empty: a StableFastPath StableThenRead
+  carries a txn slice of node 7's newly owned ranges (non-null, keys []), and `ReadData.read` uses it instead of
+  the command's own definition, so node 7, which owned the key since epoch 1, reads nothing. Temporary traces in
+  ReadData/StableThenRead were reverted (tree clean, rebuilt, reproducer still fails). Request 28.
+
 - **Checkpoint 2026-12-08 (later): queue 72 (Request 23) read; its control failures diagnosed, report only**
   (Results, "Request 23 read"; `bench/BC-r23diag/DIAGNOSIS.md`; ~0.1 CPU-h). All 5 replay deterministically.
   **(A) The 4 agreement Disagreements (keys 2, blind writes, Scenario, control-epochs and privileged-epochs-fixed on
@@ -581,6 +592,10 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
    (max-conflict-ignores-newer-epoch, max-conflict-epoch-major-merge, persist-insufficient-epochs-final,
    invalidate-requires-promises). Unknown whether UNSEEN; unused. From now on I avoid the ProtocolModifiers
    comment block (l.~700-800) and print FaultBench lines only by exact config name.
+23. **Sighting and temporary instrumentation (2026-12-08 night).** Printing `ReadData` l.392 (with fault names
+   masked) showed `Faults.replicaExecution` in `actionFor`'s OBSOLETE condition (a TUNED fault's switch). For the
+   diagnosis I added trace lines to `ReadData.read`/`readComplete` and the `StableThenRead` constructor, ran the
+   reproducer, and restored both files from copies (tree clean, rebuilt, reproducer re-checked); nothing committed.
 
 ## The rules
 
@@ -646,6 +661,36 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### R69 review and genome 5467270987498213525 (the coordinator's task, 2026-12-08 night; `bench/BC-tdsord`)
+
+**(1) R69's `ReplicaAgreement.checkData` change** (`4d6ef1e2`): a value with blind appends at a replica not
+readable for the key is excluded from the prefix check and only its appends up to the longest value's timestamp
+must occur as a contiguous run somewhere in that value. What it lets through (each a real lost/extra write):
+- a lost **first or last** post-bootstrap append (the remaining appends are still a contiguous run); only gaps
+  inside the run are caught;
+- an **extra** append (e.g. an invalidated txn's write) with timestamp above the reference's: `blindAppendsUpTo`
+  drops it;
+- a wrong **base** (the BlindValue's last full value), never compared, though bases are self-contained values
+  (fetched, or written after the bootstrap point) and so always valid to compare as a prefix;
+- the run's position is not anchored (a match anywhere in the reference), and a key with **no** readable replica
+  is not checked at all; a replica that never finishes bootstrapping is weakened for good (a stuck bootstrap goes
+  unnoticed).
+Proposals: (a) compare the base as a prefix always; (b) anchor on the replica's bootstrap point B for the key (its
+command store's safe-to-read / bootstrap bound): its appends with executeAt in (B, ts] must equal exactly the
+writes to the key in that interval (from a readable BlindValue's per-append timestamps, or from the run's record
+of applied writes), not merely occur in it; (c) count deferred comparisons per run so the weakening is visible.
+
+**(2) genome 5467270987498213525** (`DIAGNOSIS.md`): deterministic; fails with `-blind-writes 0` and
+`-conformance false`, passes without `-data-latency` or with `-epoch-changes 0`. `ListUpdate.apply`'s invariant
+fails because prev is **null** (the key is absent from the read data), not because of a future read, so it is not
+the FIFO-bypass race. W = [1,90,194(KW),6] (read-write, key 57116, executeAt [3,101,0,6]) is recovered by node 3,
+which sends node 7 a `StableThenRead` of kind StableFastPath; its partialTxn (HasNewlyOwnedTxnRanges: sliced to
+node 7's newly owned ranges) is non-null with keys [] (to 4 and 5: null). `ReadData.read` (and `unsafeToExecute`)
+use `partialTxn != null ? partialTxn : command.partialTxn()`, so node 7, whose store executes 57116 and whose command
+holds read [57116], reads nothing and replies ReadOk{{}}, accepted for its shard. **Probable Accord bug** (fault
+free; the timed store only changes the schedule into it). Side note: `ListRead.read`'s delayed closure uses the
+SafeCommandStore after its task (a harness hazard to fix in TimedDataStore's read path, unrelated here).
 
 ### Request 23 read (queue 72, at `c9a9d5fc`; `bench/BC-r23-*`, diagnosis `bench/BC-r23diag`; 2026-12-08)
 
@@ -1916,6 +1961,12 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 28 (decisions; small CPU if wanted).** (a) Report the ReadData/StableThenRead slice bug
+(`bench/BC-tdsord/DIAGNOSIS.md`) with the reproducer; a confirming check would be a fault-free search for it
+without `-data-latency` (Scenario epochs configs, keys 1-2, ~1 CPU-h), mine if approved. (b) Track A: strengthen
+R69's deferred check as proposed (Results, "R69 review"). (c) Me: make TimedDataStore's delayed ListRead compute
+what it needs from the SafeCommandStore inside the task (Scenario option behaviour unchanged otherwise).
 
 **Request 27 (harness, Track A's -blind-writes; no CPU to decide).** Blind writes in the list store are applied as
 "append to the local latest value" (`ListWrite.applySync`), which is wrong at a replica still bootstrapping a range
