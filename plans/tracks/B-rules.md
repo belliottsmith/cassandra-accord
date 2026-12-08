@@ -4,6 +4,19 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-09 (later): Request 29 done** (Results, "Request 29"; `97f979c6`; `bench/BC-r29/SUMMARY.md`;
+  ~0.5 CPU-h, one core). `ReadSliceObserver`: report-only observations under `-conformance` (precondition: a read
+  request whose txn slice omits read keys the replica executes; harm: its ReadOk then lacks one; a control; and
+  `read-slice` denominators by request kind); fatal on demand. Fingerprints identical; the three tests pass;
+  `BurnTest -s 1` 956/0/41/2/1; on the 5467270987498213525 reproducer the harm observation fires at node 7's read.
+  **Result: the precondition is as rare as the harm.** 0 preconditions, harms and control misses in 62,555 runs
+  without and 79,187 with `-data-latency` (control-epochs and privileged-epochs-fixed, keys 1 and 2); no
+  StableThenRead(StableFastPath) slice at all in 10k runs with per-kind counts (slices that occur are
+  StableWithTxnAndDeps and ReadTxnData, full slices). The rare step is the StableFastPath stable read carrying a
+  newly-owned-ranges slice (`Commit.WithTxn.HasNewlyOwnedTxnRanges`: only if txnId's epoch is not the current one and
+  the replica gained ranges); once it omits a key, the reply lacks it. **No fault-free reproducer; the counter adds no
+  power.** Next: Request 30 (reading only).
+
 - **Checkpoint 2026-12-09: Request 28 (a) and (c) done** (Results, "Request 28"; `2da8878f`; `bench/BC-r28`;
   ~1.05 CPU-h, one core). (c) `ListRead.read` now takes its unavailable ranges from the SafeCommandStore inside the
   task, not in the chained (possibly delayed) closure; Fingerprints identical, the three tests pass, `BurnTest -s 1`
@@ -672,6 +685,30 @@ instrumentation. Status: **oracle** = checked by `RecoveryConformance` (rule id)
 | execute when deps committed/stable and earlier executed | E l.8-14 | `Commands.maybeExecute` | loc | covered by `ReplicaAgreement`/verifier |
 
 ## Results
+
+### Request 29 (approved 2026-12-09; `97f979c6`, `bench/BC-r29`)
+
+`ReadSliceObserver` (owned by RecoveryConformance, so `-conformance` only; observations, never rules): it learns each
+transaction's read keys as the union of the txn slices in PreAccept, BeginRecovery, Commit and ReadData requests, and
+on each ReadData to replica n computes the expected keys (read keys in the request's scope that n owns at executeAt's
+epoch). Observations: `read-slice` and `read-slice:<kind>` (denominators), `read-slice-omits-executed-read-key`
+(precondition), `...-then-read-ok-lacks-it` (harm: a ReadOk without an omitted key, not reported unavailable),
+`read-ok-lacks-executed-read-key-otherwise` (control). Remote replies are matched by (coordinator, request id,
+replica); local reads through `onLocalReply`. Sanity on the reproducer (`-Daccord.directed.conformanceFatal=...`): the
+harm fires exactly as diagnosed (`[1,90,194(KW),6] at [3,101,0,6] to 7 by StableThenRead(StableFastPath): slice read
+[] omits [57116:0] of expected [57116:0]; ReadOk lacks [57116:0] (data {}, unavailable null)`); the control does not.
+
+Measurement (FaultBench, Scenario director, one 200 s trial per cell, the reproducer's options; table in
+`SUMMARY.md`): **0 preconditions, 0 harms, 0 control misses** in 62,555 runs without `-data-latency` (95% upper bound
+4.8e-5 per run) and 79,187 with it (3.8e-5). `read-slice` occurs in ~0.5-5% of runs, but those slices are full
+(StableWithTxnAndDeps, ReadTxnData); StableThenRead(StableFastPath) with a slice occurred 0 times in 10,057 runs with
+per-kind counts. Both keys-1 no-latency cells stopped at the known control-epochs setDone finding (genome
+6530937337742610971, the same loop seed). **Reading:** the precondition is not more common than the harm (with the
+timed store ~1e-5); the rare event is reaching a StableFastPath stable read whose `HasNewlyOwnedTxnRanges` slice is
+non-null (txnId's epoch is not the coordinator's current epoch and the replica gained ranges), and it then omits the
+keys the replica owned at txnId's epoch, which the replica reads from the slice instead of its own definition. So a
+passive counter cannot confirm the bug fault-free at this budget; a powered check would have to steer toward that
+path (a recovery or late execution sending StableFastPath across an ownership change), or construct it directly.
 
 ### Request 28 (a) and (c) (approved 2026-12-09; `2da8878f`, `bench/BC-r28`)
 
@@ -1993,6 +2030,18 @@ the 3 RD2 by a CommitInvalidate from the original recovery's node after another 
 reported under the rule id `RD3_WAITS`; harmless, but worth a proper id.)
 
 ## Requests
+
+**Request 30 (reading only, no CPU; or a decision).** The StableThenRead empty-slice bug cannot be confirmed fault-free by
+passive counting (Request 29: the precondition is as rare as the harm). Options: (a) for the user, report it as found
+under the timed store, with `bench/BC-tdsord` and the mechanism (`ReadData.read`/`unsafeToExecute` prefer a
+`HasNewlyOwnedTxnRanges` slice over the command's definition; the slice omits ranges the replica owned at txnId's
+epoch), noting that the timed store only shapes the schedule; (b) mine if wanted: read when ExecuteTxn sends
+StableFastPath with txnId's epoch older than the current one (the path's reachability in fault-free schedules), and
+propose a non-fault-specific schedule lever if one exists (e.g. an epoch change between a fast-path decision and its
+execution reads), or an in-JVM dtest that constructs it.
+
+**Request 29: done 2026-12-09** (`97f979c6`; Results, "Request 29"): precondition and harm 0 in 142k runs with and
+without `-data-latency`; no reproducer.
 
 **Request 29 (proposal; no CPU to decide, ~0.5 CPU-h if approved).** A passive precondition counter in the
 conformance oracle for the StableThenRead empty-slice read: on a StableThenRead (or other ReadData carrying a txn)
