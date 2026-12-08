@@ -2299,6 +2299,21 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   privileged-multi-key-fixed** (control passes): a control failure at generation 6, ops 1-2, keys 1 (a possible finding,
   or a harness artefact). 3 K3x failures look like nondeterminism. BC fresh: diagnose both (urgent).
 
+- **01:00, FINDING (BC, notes `31486add`, merged; `directedburn/bench/findings/2026-12-08-privileged-deps-no-medium-path.md`):
+  genome 0x5F4016C6 is a real strict-serialisability violation in fault-free Accord.** Reproducer: `DirectedBurn -config
+  medium-path-quorum-fixed -keys 1 -ops 1-2 -rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3 -director schedule
+  -schedule-defaults 6 -genome 1598035654` (deterministic; also privileged-multi-key-fixed; `control` passes).
+  ReplicaAgreement: read R misses write W's dependency. Combination: PrivilegedCoordinatorWithDeps fast path WITHOUT the
+  medium path: R's coordinator commits R locally at t0 with deps {} (its Commits lost); a recovery of R proposes t0 with
+  deps {} and commits at t0 with the AcceptOK deps {W} merged into the stable deps (Propose.onAccepted); node 1
+  executes R with {}; W's recovery then finds no rejecting reply (R stable there with W in its deps) and commits W at t0
+  = 100 < 200. The paper (N l.117-125, R l.28-31) keeps AcceptOK deps in dep^+, which recovery ignores, so W would be
+  invalidated; forcing TrackStable on the same genome passes with W invalidated. The stock burn test's random protocol
+  config can draw this combination. K3x cases: not nondeterminism, misattribution (medium-path-quorum's switch counts as
+  FAST_QUORUM_MEDIUM_PATH; mergeDeps counts activations by dep count, which multi-key deps hide). Sighting: a
+  ProtocolModifiers comment (l.745-770) showed 11 fault switches' descriptions (UNSEEN status unknown; unused).
+  **For the user:** Request 24 (report to the Accord authors; extend NP5 to this combination; or a test-side workaround).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
