@@ -4,6 +4,20 @@ Owner: Track B+C agent (worktree `../wt-BC`, branch `track-BC`). Companion: `C-c
 
 ## Status
 
+- **Checkpoint 2026-12-10 (upstream branch): both fixes committed** in `wt-UP`, branch `upstream-directed-fixes`
+  (on the user's fixes stack e7b0ec92c; no directed harness; our `directed-burntest` untouched).
+  `857406a3` bug 1 (privileged-with-deps x NoMediumPath, bench/BC-g6ctl): `Propose.mergeNewDeps` marks Accept-round
+  deps UNSTABLE (the paper's dep+) also for a privileged-coordinator commit at txnId; test
+  `accord.coordinate.RecoverPrivilegedAcceptDepsTest` (MockCluster, rf 7, electorate 6, scripted message loss):
+  fails without the fix (W committed at its txnId, R's deps {W} at 2-7), passes with it (W invalidated), and passes
+  unfixed with R TrackStable. `feed031c` bug 2 (StableFastPath empty-slice read, bench/BC-tdsord): `ReadData.readDefinition`
+  merges the command's partialTxn with the message's; test `accord.messages.StableFastPathReadSliceTest` (handler
+  level) reads only the newly-owned key without the fix, both keys with it. Suites coordinate/messages/local/
+  topology/primitives (one fork, 2g, WARN logging, JUnit 180 s timeout via `-I /tmp/up-init.gradle`): the same 8
+  failures with and without the fixes (pre-existing or JVM-sharing order effects). BurnTest -s 1-4 identical to
+  e7b0ec92c (-s 1: 932/0/62/3/3; e7b0ec92c's figures, not the harness branch's 956/0/41/2/1). Hazard: the default
+  test config (2 forks x 4g, DEBUG logging to stdout) OOM-killed the shared Gradle daemon once (heap dumps deleted).
+
 - **Checkpoint 2026-12-10: Request 31 (a) done, not reproduced** (`bench/BC-r30/NOTES.md`, section "Request 31 (a)";
   ~0.35 CPU-h, one core; (c) accepted by the coordinator, who reports the bug). The reproducer genome has no
   suitable B (its only joiner is W's coordinator). A fault-free search (Scenario, keys 1, ops 2, epoch changes
