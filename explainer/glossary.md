@@ -544,6 +544,20 @@ decisions and out of order with the store's other work (a replica's own read can
 are not delayed.
 **Randomised:** chance and maximum per genome, each delay per operation (a stream of its own).
 
+## bank | Bank workload
+- kind: concept
+- code: BankOracle#onResult
+- see: run, data-store
+
+Off by default: the workload is the list workload alone. With scenario option `-bank` (Track R Part F; a law
+`v|lo/hi|lo/mode/hi` of the genome's share) a transaction is instead a bank operation on the same keys (accounts):
+a transfer (2 to `-transfer-keys` accounts, deltas summing to zero; blind or read-modify-write, `-bank-blind`) or an
+audit (a read of every account, `-bank-audits`). The deltas exist only in the oracle (a list value's delta), so the
+protocol sees list operations; the oracle checks every read for atomic visibility of each transfer and every read of
+all accounts for a conserved total. `-bank-final-audit true` adds a last, uncontrolled audit, held back from the
+director until every other transaction's client has its outcome.
+**Randomised:** the shares per genome, then each transaction's kind and accounts (a stream of their own).
+
 ## per-shard | Per-shard genes
 - kind: gene
 - match: `levels per shard`

@@ -8,6 +8,19 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
 `qa-ops4-15-k{1,2}.txt` without `-ops` (4-15 operations, as A's screens)).
 
 ## Status
+- 2026-12-08, session 15: the merge of 58ea04bf was reverted (FeatureCoverageTest: UNACCOUNTED S.bank, S.bankAudits,
+  S.bankBlind, S.transferKeys; PLAN section 4: a new option needs a coverage claim and a glossary entry in the same
+  commit). track-R3 reset to directed-burntest 6d5de3e6, my three commits cherry-picked (31b00f9e, 2a0d1584,
+  dd8a055d), then **d3c334cd**: the claims (items `bank`, `bank-final-audit`: six claims COVERED), the glossary
+  entry `bank`, and **F.6 (1) the final audit** (`-bank-final-audit true`, off). Gates: the 13 classes of
+  `F-gates-main.sh` plus BankOracleTest pass; `BurnTest -s 1` unchanged; Fingerprints Scenario/schedule/known-schedule
+  identical, **features 7e25aaeb415875ef** (new items only; was 3012606ce0482dce). Smoke F.8; request R-bank2 below.
+- 2026-12-08, session 14: **checkpoint (Part F, the bank workload).** Branch track-R3 reset to directed-burntest
+  80bb83c3. Built test-side behind `-bank` (off by default) at **58ea04bf**: Fingerprints identical (Scenario
+  3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule 3cf0678e96851ea3, features df5d89b621b8416c), the three
+  tests pass, `BurnTest -s 1` 956/0/41/2/1. Control check (F.7): **clean** on both directors at keys 2-4 (0 failures in
+  588k runs, 0.5 CPU-h). A VM restart cut the session once; the schedule arm was rerun. Next: F.6 (1) final audit,
+  then a TUNED sense check (Requests).
 - 2026-12-03, session 9: **checkpoint.** Parts A and B written from the code and four short QuorumAudit runs plus one
   Inventory check (about 4 CPU-minutes in all). Next: the relationship census (B.4), as a measurement tool, then its
   run as a Request.
@@ -480,7 +493,131 @@ L accepted witnessing -15%).
   and E's Stable withheld from Q; its present anchor on E's Accept can reach B4a only by chance. A small change, for
   after the screen.
 
+## Part F. An invariant-preserving workload: the bank (2026-12-08, session 14; the user's 12-08 14:00 decision)
+
+Built test-side behind `-bank` (off by default). Code: `BankOracle`, `Genome.drawBank`, `Scenario.requests`,
+`BankCheck` (control tool), `BankOracleTest`.
+
+### F.1 Data model: an interpretation of the list store, alongside it
+- **Accounts are the genome's keys** (`0..keys-1`); with `-bank` a genome has at least 2 (keys 1 is raised to 2).
+- **Balance** of an account = 1000 + the deltas of the transfer values in its list. A list operation's value has
+  delta 0, so list operations and bank operations share the keys and the run. The deltas live only in the oracle's
+  side table (value -> delta, value -> transfer), drawn deterministically from the op index: the protocol, the
+  store and the message flow are those of a list run with the same kinds and keys.
+- Why not a new store: every existing check stays valid on every bank operation (the strict serializability
+  verifier on list values, `ReplicaAgreement`'s data prefixes, `ChosenValues`), the store's blind-append and timed
+  (`-data-latency`) paths carry over, and no main-code or `ListStore` change is needed.
+
+### F.2 Operation kinds and key counts
+| kind | keys | reads | writes | list form |
+|---|---|---|---|---|
+| transfer, blind delta | 2..min(`-transfer-keys` 3, keys), distinct, uniform | none | one value per account (appended at apply, `ListWrite.blind`) | `BW` |
+| transfer, read-modify-write | as above | its accounts (internally; returned to the client 3 in 4, `RW`, else `W`) | the read list plus one value per account (read-derived: a stale read loses earlier transfers) | `W`/`RW` |
+| audit | every account (2-4) | all | none | `R` |
+One account of a transfer pays the others 1-100 each, so deltas sum to zero. With the benchmarks' topology
+(shards drawn from `max(nodes+1, rf)..3*nodes` over the hash range) the keys land on different shards: in the
+smoke run **every** transfer (9,132 of 9,132) and every audit spanned 2+ shards. Gap: two accounts on one shard (one
+command store) never occur; see F.6 (3).
+
+### F.3 How the directors draw it
+- `-bank <law>` (`v|lo/hi|lo/mode/hi`, as `-blind-writes`): the genome's share of bank operations; each transaction
+  becomes one with that share. `-bank-audits <law>` (default `0.2/0.35/0.5`): the share of audits among them;
+  `-bank-blind <law>` (default `0/0.5/1`): the share of blind transfers. All three are drawn per genome from their
+  own stream (`seed ^ 0xBA4CBA4C`), after every other gene, so a genome without `-bank` is unchanged, and a bank
+  genome keeps its other genes (phase, recovery, votes, gates, coordinator, ...): only keys and kind are redrawn.
+  If no bank operation is a transfer, the first becomes one (audits do not conflict with one another);
+  `ensureConflicts` then runs again.
+- **Both directors** get it: the workload is the genome's, and `Scenario.requests` builds the requests for both
+  (`-director schedule` included). Mutations keep the role (`normalise`: a transfer stays a write, an audit a
+  read); a key mutation may narrow an audit (then only the atomic-visibility check applies to it) or leave a
+  transfer with one key (delta 0).
+- Text form: `PlanGenes`/`Plan` print `TRANSFER`/`AUDIT` after the kind, only for bank operations; `toArgs` prints the
+  four options (so reproducers replay).
+- Meta-randomisable: the share is already a per-genome law; for the next generation propose `-bank 0/0.3/1` on a
+  keys 2-4 bench set (e.g. `ParallelBench -workload bank`, beside `main` and `keys2`; note ParallelBench's own
+  `-workload` option is why the scenario option is `-bank`, not `-workload`).
+
+### F.4 The invariant oracle (`BankOracle`, an `Oracle` and network listener, only in runs with bank operations)
+On every client reply with reads (Applied or RecoveryApplied, any operation, bank or list):
+1. **atomic visibility:** for each transfer whose value the read shows on one account, the read shows it on every
+   account of the transfer that it read (else "fractured transfer");
+2. **conservation:** if the read covers every account (an audit, or a list read that happens to), the balances sum
+   to `1000 * accounts`.
+Violations are recorded on the reply and thrown (`BankOracle.Violation`) at the next oracle check or the run's end.
+`BankOracleTest` checks both directions on hand-made replies.
+
+### F.5 What it complements, plainly
+- On client-visible reads, (1) and (2) are **implied by strict serializability**, which the burn test's verifier
+  already checks on every reply. So the oracle is a cross-check and a self-explaining message, not new detection
+  power for reads that reach a client. The new power is in the **workload's shape**, which is what the external
+  reports point to: write-only multi-shard transactions (blind transfers: no read keys at all, so their
+  dependencies and execution differ from the list workload's 1-2-key writes), read-only transactions over every
+  key and shard (each audit depends on every earlier transfer; audits never conflict with one another, so many
+  reads sit between conflicting writes), and every bank pair of transfers sharing an account conflicts.
+- Read-modify-write transfers write read-derived lists, as list writes do; a stale read at a (recovery) coordinator
+  shows as a lost value to later reads and to `ReplicaAgreement`, and as a wrong audit total.
+- Not covered yet: transfers no client ever audits after they apply (F.6 (1)-(2)).
+
+### F.6 Next steps (proposals; none built)
+1. **A final audit** submitted after every other transaction completes (one extra read-only transaction of every
+   account): every run then checks conservation over every applied transfer. Cheap; changes the run, so an option.
+2. **End-state conservation at quiescence** over the replicas' stores (per account the longest agreed list): a
+   replica-side check with no client read; needs a safe "quiescent" signal (the run's end with all flows done).
+3. **Co-located accounts:** an option mapping several accounts to one shard (shared hash), so multi-key
+   single-shard and single-store transfers occur (today none).
+4. **Data-dependent amounts** (e.g. move half the source's balance; an overdraft guard): writes whose *content*
+   depends on the read. Needs `ListUpdate` to compute values at apply and the verifier to learn the values written
+   from the result (today it takes them from the request's update); larger, main-test-code change.
+5. **Partitioned audits** (branches: transfers inside a branch, audits of one branch), so audits can be narrow at
+   larger key counts.
+
+### F.8 The final audit (d3c334cd; F.6 (1) built)
+- `-bank-final-audit true` (with `-bank`): `drawBank` appends one more plan, an audit of every account, uncontrolled
+  (no stop, no phase, no votes or gates; `PlanGenes.finalAudit`, text ` final`; `normalise` keeps it only as the last
+  plan). Its client request is held back from the director (`DirectedSimulation.heldBack`, a predicate on in-flight
+  messages, null in every other run) until every other op's client has an outcome (any status but a heartbeat).
+  Director-independent: neither director's code changed.
+- Smoke (control, F.7 options plus `-bank-final-audit true`, `-liveness-detects true`; 20 s and 60 s per director):
+  **0 failures** (11.6k Scenario, 12.0k schedule runs). First outcomes of the final audit:
+  | director | runs | Applied | Invalidated | Lost | final audits checked | transfers they saw / transfers |
+  |---|---|---|---|---|---|---|
+  | Scenario (20 s) | 2,209 | 2,152 (97%) | 8 | 49 | 2,174 (98%) | 2,622 |
+  | schedule (20 s) | 2,442 | 829 (34%) | 1,107 (45%) | 506 (21%) | 1,148 (47%) | 984 |
+  (60 s smoke: Scenario 9,281 final audits in 9,386 runs, seeing 11,339 of 13,195 transfers; schedule 4,624 in 9,590,
+  seeing 3,706 of 13,502.)
+- **The schedule director invalidates or loses most final audits**: it schedules every op's flow with its own genes
+  (cuts, fates, crashes, node faults, recoveries), so the "uncontrolled" Scenario genes do not protect it. Proposal
+  for Track A (schedule package, not mine): a benign-flow flag in `ScheduleContext` for such an op (no cuts or
+  faults; delivered as unscheduled leftovers are), or treat the held op as unknown to the schedule. Until then the
+  final audit raises the schedule director's audited share from 21% of audits to about half the runs.
+
+### F.7 Control check (58ea04bf; `bench/R-bank/{control.sh,scenario.txt,schedule.txt}`)
+`BankCheck -config control -seconds 900 -liveness-detects true -keys 2-4 -ops 1-4 -blind-writes 0/0.2/0.5 -rf 5,5,5,7
+-electorates 0.7 -votes 0.5 -gates 0.3 -bank 0.5/0.8/1` (one JVM, nice 10; schedule arm `-director schedule`, gen-6
+defaults, `-Xmx1g`):
+| director | runs (with bank ops) | failures | inconclusive | transfers (multi-shard) | reads checked | audits (with entries) | transfers seen in reads |
+|---|---|---|---|---|---|---|---|
+| Scenario | 332,015 (304,850) | **0** | cpu 4 | 465,876 (all) | 485,066 | 275,486 (128,988, 47%) | 226,166 |
+| schedule | 256,141 (235,147) | **0** | none | 359,240 (all) | 215,271 | 122,334 (25,493, 21%) | 39,692 |
+- **Clean**: no violation, and no failure of any other oracle (verifier, ReplicaAgreement, ChosenValues, liveness)
+  with the bank workload on either director. (Runs are short at ops 1-4: about 3 ms of CPU each.)
+- **Weakness found:** under the schedule director 79% of audits read only empty accounts (no transfer applied before
+  them) and reads see 0.15 transfers each (Scenario 0.47): audits are mostly ordered before the transfers they
+  should audit. F.6 (1), a final audit after every other transaction, fixes this directly; it is the first next step.
+- Not done: a sense check on TUNED faults (does the oracle fire, before or beside the verifier?); see Requests.
+
 ## Requests
+- **R-bank2 (2026-12-08, ~0.5 CPU-h, one JVM at a time, nice 10, -Xmx1g; replaces R-bank below):** from a clean
+  worktree of track-R3 **d3c334cd**, built: `WT=<worktree> CP=<its classpath file> bash bench/R-bank/request.sh`.
+  (1) controls with the final audit, both directors, 300 s each (expect 0 failures; reports final-audit outcomes);
+  (2) TUNED sense check, Scenario director, 400 s each on `committed-no-wait`, `discard-preaccept-deps`,
+  `replica-execution-detects`, with the bank workload and final audit. Output `bench/R-bank/req-*.txt` (the BANK
+  lines only). Read: per config, how many failures are `BankOracle.Violation` (the oracle fires) vs other oracles.
+- **R-bank (2026-12-08, for the coordinator, optional):** a TUNED sense check of the bank oracle, ~0.5 CPU-h, one JVM:
+  from a clean worktree of track-R3 **58ea04bf**, for each of `committed-no-wait`, `discard-preaccept-deps`,
+  `replica-execution-detects`: `BankCheck -config <c> -seconds 600 <F.7 options>` (Scenario director); record per
+  config the failure classes (`BankOracle.Violation` vs others). Tells whether the workload changes detection rates;
+  the proper screen is ParallelBench at `-bank 0/0.3/1` on a keys 2-4 set (proposed for the next generation, F.3).
 - **R-relcheck (2026-12-04, A's R55 request b; ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3
   **4f0878dc**, built: `WT=<worktree> CP=<its classpath> bench/R-relcheck/request.sh`. `RelationCensus -configs
   @control -seconds 1200 -ops 1-4` (benchmark settings otherwise, keys 1), matched arms `off` = TJ + M

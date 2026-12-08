@@ -254,6 +254,9 @@ public class FeatureCoverage
         feature2("relation-gene", " -schedule-params relLateBlindDecided=0.3,relLateBlindAccepted=0.25,relEarlyAboveDep=0.25,relFocusChance=0.3,relContrast=0.5", 100,
                  "relLateBlindDecided", "relLateBlindAccepted", "relEarlyAboveDep", "relFocusChance", "relContrast", "relVersion", "relQuiesceHolds=OWN_FIRST", "relPartnerNoCrash=false"),
         feature("blind-writes", " -blind-writes 0.2/0.6", 40, "S.blindWrites"),
+        // the bank workload (Track R Part F): at 4 accounts, so that -transfer-keys 3 vs 2 differs; the final audit on its own item
+        feature("bank", " -keys 4 -bank 0.5/1", 40, "S.bank", "S.bankAudits", "S.bankBlind", "S.transferKeys", "S.bankFinalAudit=false"),
+        feature("bank-final-audit", " -keys 3 -bank 0.5/1 -bank-final-audit true", 40, "S.bankFinalAudit=true"),
         feature("data-latency", " -data-latency 0.3/0.9 -data-latency-ms 5/200", 40, "S.dataLatency", "S.dataLatencyMillis"),
         feature("home-genes", " -schedule-params homeRuns=GENES,homeRunSpread=200,homeProtocolShare=0.5", 100, "homeRuns=GENES", "homeRunChance", "homeRunSpread", "homeProtocolShare"),
         feature("home-genes-max", " -schedule-params homeRuns=GENES,homeRunChance=1,homeRunMax=2,homeRunSpread=2", 100, "homeRunMax"),

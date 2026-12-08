@@ -226,6 +226,15 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
     long logicalClock;
 
     long startCpuNanos = -1;
+    /** the bank workload's oracle (-bank, Track R Part F): null without bank operations */
+    @Nullable BankOracle bank;
+
+    private @Nullable BankOracle bankOracle()
+    {
+        if (bank == null && plans.stream().anyMatch(p -> p.bank != Genome.Bank.NONE))
+            bank = new BankOracle(genome.keyCount);
+        return bank;
+    }
 
     /**
      * @param random the director's source of randomness
@@ -252,6 +261,8 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
         List<Packet> packets = new ArrayList<>();
         int[] updateCounters = new int[allKeys.length];
         Id client = clients.get(0);
+        // the bank workload's oracle (-bank, Track R Part F), if any transaction is a bank operation
+        bankOracle();
         this.client = client;
         for (Plan plan : plans)
         {
@@ -260,13 +271,17 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
             Txn.Kind kind = plan.isWrite ? Txn.Kind.Write : Txn.Kind.Read;
             TreeSet<Key> keys = new TreeSet<>();
             ListUpdate update = plan.isWrite ? new ListUpdate(executor, plan.blindWrite) : null;
-            for (int k : plan.keys)
+            int[] values = new int[plan.keys.length];
+            for (int i = 0 ; i < plan.keys.length ; ++i)
             {
+                int k = plan.keys[i];
                 PrefixedIntHashKey.Key key = PrefixedIntHashKey.key(0, k, BurnTestBase.hash(k));
                 keys.add(key);
                 if (update != null)
-                    update.put(key, ++updateCounters[k]);
+                    update.put(key, values[i] = ++updateCounters[k]);
             }
+            if (plan.bank == Genome.Bank.TRANSFER && bank != null)
+                bank.registerTransfer(op, plan.keys, values);
             Keys readKeys = plan.isWrite && !plan.readsWrites ? Keys.EMPTY : new Keys(keys);
             // (a blind write reads nothing at all: Track A R52)
             Keys internalReadKeys = plan.blindWrite ? Keys.EMPTY : new Keys(keys);
@@ -336,6 +351,8 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
         plan.txnId = txnId;
         plan.txn = txn;
         plan.shards = shards(topologies.isEmpty() ? coordinator.topology().current() : topology(txnId.epoch()), (Keys) txn.keys());
+        if (bank != null && plan.bank == Genome.Bank.TRANSFER)
+            BankOracle.transferShards(plan.shards.size());
         byTxnId.put(txnId, plan);
         if (runFeatures != null)
             runFeatures.label(txnId, "T" + plan.op);
@@ -499,6 +516,17 @@ public class Scenario extends ScenarioState implements DirectedNetwork.Listener,
         if (trackStates)
             this.states = new AbstractStates(plans, model, simulation.nodes().values(), this::planFor);
         simulation.addOracle(chosen);
+        if (bankOracle() != null)
+        {
+            simulation.addOracle(bank);
+            simulation.network().addListener(bank);
+            Plan last = plans.get(plans.size() - 1);
+            if (last.finalAudit)
+            {
+                bank.finalOp = last.op;
+                simulation.heldBack = m -> m.isFromClient() && m.packet.requestId == last.op && !bank.othersReplied(plans.size());
+            }
+        }
         if (genome.options.conformance)
         {
             conformance = new RecoveryConformance(model, simulation.network(), simulation.nodes(), this::topology, topologies::size, stats);

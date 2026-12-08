@@ -81,6 +81,10 @@ public class Genome
         boolean isWrite, readsWrites;
         /** a write that reads none of its keys (-blind-writes; Track A R52): implies !readsWrites */
         boolean blind;
+        /** the transaction's role in the bank workload ({@code -bank}, Track R Part F): NONE for a list operation */
+        Bank bank = Bank.NONE;
+        /** an audit held back until every other transaction has its outcome ({@code -bank-final-audit}): the last plan only */
+        boolean finalAudit;
         @Nullable Phase phase;
         Target target;
         Shape shape;
@@ -133,6 +137,9 @@ public class Genome
             if (stop && recoverers == 0) recoverers = 1;
             if (stop) recoverers = competingRecoveries ? Math.min(2, recoverers) : 1;
             if (shape != Shape.MINIMAL) leak = 0;
+            if (finalAudit && (op != planCount - 1 || bank != Bank.AUDIT)) finalAudit = false;
+            if (bank == Bank.TRANSFER) isWrite = true;
+            if (bank == Bank.AUDIT) isWrite = false;
             if (!isWrite) readsWrites = false;
             if (!isWrite) blind = false;
             if (blind) readsWrites = false;
@@ -147,7 +154,7 @@ public class Genome
         @Override
         public String toString()
         {
-            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blind ? "BW" : "W") : "R")
+            return Arrays.toString(keys) + (isWrite ? (readsWrites ? "RW" : blind ? "BW" : "W") : "R") + (bank == Bank.NONE ? "" : " " + bank) + (finalAudit ? " final" : "")
                    + (phase == null ? " uncontrolled" : " " + phase + '/' + target + '/' + shape + (stop ? " stop leak " + leak + " recover after " + recoverAfter + " by " + recoverers + ' ' + raceTrigger + ' ' + coordinatorRole + (recoveryShape == RecoveryShape.NONE ? "" : " (" + recoveryShape + ")") : " continue"))
                    + " submit after " + submitAfter + (txnIdOrder == TxnIdOrder.INVERTED ? " (txnId inverted)" : "")
                    + (quorumOverlap == QuorumOverlap.ANY ? "" : " quorum " + quorumOverlap)
@@ -335,6 +342,8 @@ public class Genome
         genome.directorSeed = mixSeed(random.nextLong());
         // (a range of key counts is drawn from a stream of its own, so that the genome's other draws are as at a fixed count)
         genome.keyCount = options.keys > 0 ? options.drawKeys(new DefaultRandom(mixSeed(seed ^ 0x4E15C0DEL))) : 2 + random.nextInt(4);
+        // (the bank workload needs 2 accounts or more)
+        if (options.bank != null) genome.keyCount = Math.max(2, genome.keyCount);
         int operations = options.drawOperations(random);
 
         float stopChance = 0.2f + random.nextFloat() * 0.4f;
@@ -403,7 +412,92 @@ public class Genome
         }
         if (options.blindWrites != null)
             drawBlindWrites(seed, options, genome.plans);
+        if (options.bank != null)
+            drawBank(seed, options, genome);
         return genome;
+    }
+
+    /** a transaction's role in the bank workload (Track R Part F; see {@link BankOracle}) */
+    public enum Bank
+    {
+        /** a list operation (the list workload's own) */
+        NONE,
+        /** a write of 2 or more accounts whose deltas sum to zero: blind (appended at apply) or read-modify-write */
+        TRANSFER,
+        /** a read-only transaction of every account, whose balances must sum to the initial total */
+        AUDIT
+    }
+
+    /**
+     * -bank (Track R Part F): the genome's shares of bank operations, of audits among them and of blind transfers among
+     * the transfers, from the options' laws; then each transaction a bank operation with the first share. A transfer
+     * writes 2..min(transferKeys, keys) distinct accounts; an audit reads every account. Drawn last, from a stream of
+     * their own (seeded by the genome's seed), so that without the option every genome is as it was; the existing
+     * genes of a bank operation (phase, recovery, votes, ...) are kept, only its keys and kind are redrawn.
+     */
+    static void drawBank(long seed, ScenarioOptions options, Genome genome)
+    {
+        RandomSource random = new DefaultRandom(mixSeed(seed ^ 0xBA4CBA4CL));
+        float share = fromLaw(options.bank, random.nextFloat());
+        float audits = fromLaw(options.bankAudits, random.nextFloat());
+        float blindShare = fromLaw(options.bankBlind, random.nextFloat());
+        int accounts = genome.keyCount;
+        if (accounts < 2) return; // (one account: no transfer is possible; the caller ensures 2 or more)
+        PlanGenes firstBank = null;
+        boolean anyTransfer = false;
+        for (PlanGenes plan : genome.plans)
+        {
+            if (!random.decide(share)) continue;
+            if (firstBank == null) firstBank = plan;
+            if (random.decide(audits)) toAudit(plan, accounts);
+            else { toTransfer(plan, random, options, accounts, blindShare); anyTransfer = true; }
+        }
+        // audits alone (or with list reads alone) do not conflict with one another: make the first bank operation a transfer
+        if (firstBank != null && !anyTransfer)
+            toTransfer(firstBank, random, options, accounts, blindShare);
+        genome.ensureConflicts(random);
+        if (options.bankFinalAudit)
+        {
+            // uncontrolled (no stop, no phase), no votes or gates: a plain read of every account once the others are done
+            int op = genome.plans.size();
+            PlanGenes last = randomPlan(random, options, op, accounts, op == 0 ? null : genome.plans.get(op - 1).keys, 0f, 0f, 0f);
+            toAudit(last, accounts);
+            last.finalAudit = true;
+            last.votes = null;
+            last.submitAfter = SubmitAfter.PREVIOUS_SUBMITTED;
+            genome.plans.add(last);
+        }
+        for (int op = 0 ; op < genome.plans.size() ; ++op)
+            genome.plans.get(op).normalise(op, genome.plans, genome.options, genome.competingRecoveries);
+        if (genome.epochChange != null)
+            genome.epochChange.normalise(genome.plans);
+    }
+
+    private static void toAudit(PlanGenes plan, int accounts)
+    {
+        plan.bank = Bank.AUDIT;
+        plan.keys = new int[accounts];
+        for (int k = 0 ; k < accounts ; ++k) plan.keys[k] = k;
+        plan.isWrite = plan.readsWrites = plan.blind = false;
+    }
+
+    private static void toTransfer(PlanGenes plan, RandomSource random, ScenarioOptions options, int accounts, float blindShare)
+    {
+        plan.bank = Bank.TRANSFER;
+        int count = 2 + random.nextInt(Math.max(1, Math.min(options.transferKeys, accounts) - 1));
+        int[] all = new int[accounts];
+        for (int k = 0 ; k < accounts ; ++k) all[k] = k;
+        for (int i = 0 ; i < count ; ++i)
+        {
+            int j = i + random.nextInt(accounts - i);
+            int t = all[i]; all[i] = all[j]; all[j] = t;
+        }
+        plan.keys = Arrays.copyOf(all, count);
+        Arrays.sort(plan.keys);
+        plan.isWrite = true;
+        plan.blind = random.decide(blindShare);
+        // a read-modify-write transfer reads both accounts; it returns them to the client as the list workload's writes do (3 in 4)
+        plan.readsWrites = !plan.blind && random.decide(0.75f);
     }
 
     /**

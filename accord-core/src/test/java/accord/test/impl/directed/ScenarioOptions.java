@@ -99,6 +99,25 @@ public class ScenarioOptions
      */
     public @Nullable float[] blindWrites;
     /**
+     * if non-null, the law of a genome's share of bank operations (Track R Part F, the invariant-preserving workload;
+     * text {@code -bank v|lo/hi|lo/mode/hi}): each transaction is, with that share, a transfer (a write of 2 or more
+     * accounts whose deltas sum to zero) or an audit (a read of every account), alongside the list workload's
+     * transactions on the same keys (see {@link BankOracle}); null: none (the list workload alone, as before)
+     */
+    public @Nullable float[] bank;
+    /** with {@link #bank}, the law of a genome's share of audits among its bank operations ({@code -bank-audits}) */
+    public float[] bankAudits = { 0.2f, 0.35f, 0.5f };
+    /** with {@link #bank}, the law of a genome's share of blind transfers (deltas appended at apply) among its transfers; the others read-modify-write ({@code -bank-blind}) */
+    public float[] bankBlind = { 0f, 0.5f, 1f };
+    /** with {@link #bank}, the most accounts one transfer writes ({@code -transfer-keys n}, n >= 2; drawn uniformly from 2..min(n, keys)) */
+    public int transferKeys = 3;
+    /**
+     * with {@link #bank}, whether a genome ends with a final audit ({@code -bank-final-audit true}, Track R F.6 (1)): one
+     * more transaction, an uncontrolled audit of every account, held back until every other transaction's client has
+     * its outcome (see {@link DirectedSimulation#heldBack}), so that it audits every applied transfer; off by default
+     */
+    public boolean bankFinalAudit;
+    /**
      * if non-null, the law of a genome's chance that each data-store operation of its transactions is delayed outside
      * the command store's queue ({@link TimedDataStore}, Track BC proposal 20; text {@code -data-latency v|lo/hi|lo/mode/hi});
      * null: none (every operation a task on the store's queue, as before)
@@ -360,6 +379,22 @@ public class ScenarioOptions
                 if (split.length > 3) throw new IllegalArgumentException("-blind-writes v|lo/hi|lo/mode/hi: " + value);
                 break;
             }
+            case "-bank":
+                bank = parseLaw("-bank", value);
+                break;
+            case "-bank-audits":
+                bankAudits = parseLaw("-bank-audits", value);
+                break;
+            case "-bank-blind":
+                bankBlind = parseLaw("-bank-blind", value);
+                break;
+            case "-transfer-keys":
+                transferKeys = Integer.parseInt(value);
+                if (transferKeys < 2) throw new IllegalArgumentException("-transfer-keys n (n >= 2): " + value);
+                break;
+            case "-bank-final-audit":
+                bankFinalAudit = Boolean.parseBoolean(value);
+                break;
             case "-data-latency":
                 dataLatency = parseLaw("-data-latency", value);
                 break;
@@ -598,6 +633,8 @@ public class ScenarioOptions
         if (maxOps > 0) sb.append(" -ops ").append(minOps).append('-').append(maxOps);
         if (opsWeights != null) sb.append(" -ops-weights ").append(slashed(opsWeights));
         if (blindWrites != null) sb.append(" -blind-writes ").append(slashed(blindWrites));
+        if (bank != null) sb.append(" -bank ").append(slashed(bank)).append(" -bank-audits ").append(slashed(bankAudits)).append(" -bank-blind ").append(slashed(bankBlind)).append(" -transfer-keys ").append(transferKeys);
+        if (bank != null && bankFinalAudit) sb.append(" -bank-final-audit true");
         if (dataLatency != null) sb.append(" -data-latency ").append(slashed(dataLatency));
         if (dataLatencyMillis != null) sb.append(" -data-latency-ms ").append(slashed(dataLatencyMillis));
         if (rfs != null) sb.append(" -rf ").append(Arrays.stream(rfs).mapToObj(Integer::toString).collect(Collectors.joining(",")));
@@ -655,7 +692,7 @@ public class ScenarioOptions
     public String toString()
     {
         return (keys > 0 ? "keys=" + (minKeys > 0 ? minKeys + "-" : "") + keys + (keysWeights != null ? ",keysWeights=" + slashed(keysWeights) : "") : "keys=random") + (txnKeys != 2 ? ",txnKeys=" + txnKeys : "") + ',' + (maxOps > 0 ? "ops=" + minOps + '-' + maxOps : "ops=random")
-               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (dataLatency != null ? ",dataLatency=" + slashed(dataLatency) : "") + (dataLatencyMillis != null ? ",dataLatencyMillis=" + slashed(dataLatencyMillis) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
+               + (opsWeights != null ? ",opsWeights=" + slashed(opsWeights) : "") + (blindWrites != null ? ",blindWrites=" + slashed(blindWrites) : "") + (bank != null ? ",bank=" + slashed(bank) + ",bankAudits=" + slashed(bankAudits) + ",bankBlind=" + slashed(bankBlind) + ",transferKeys=" + transferKeys + (bankFinalAudit ? ",bankFinalAudit" : "") : "") + (dataLatency != null ? ",dataLatency=" + slashed(dataLatency) : "") + (dataLatencyMillis != null ? ",dataLatencyMillis=" + slashed(dataLatencyMillis) : "") + (electorateChance > 0 ? ",electorateChance=" + electorateChance : "") + (rfs == null ? "" : ",rf=" + Arrays.toString(rfs))
                + ", voteChance=" + voteChance + ", gateChance=" + gateChance + (recoveryGateChance > 0 ? ", recoveryGateChance=" + recoveryGateChance : "") + (epochChangeChance > 0 ? ", epochChangeChance=" + epochChangeChance : "") + (epochOrderChance > 0 ? ", epochOrderChance=" + epochOrderChance : "") + (epochQuorumChance > 0 ? ", epochQuorumChance=" + epochQuorumChance : "") + (epochLearnChance > 0 ? ", epochLearnChance=" + epochLearnChance : "") + (secondEpochChance > 0 ? ", secondEpochChance=" + secondEpochChance : "") + (recoveryCoordinatorChance > 0 ? ", recoveryCoordinatorChance=" + recoveryCoordinatorChance : "") + (maxConflictShapeChance > 0 ? ", maxConflictShapeChance=" + maxConflictShapeChance : "") + (singleRecovery ? "" : ", competing recoveries");
     }
 }

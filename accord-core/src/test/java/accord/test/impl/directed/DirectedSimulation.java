@@ -417,6 +417,13 @@ public class DirectedSimulation
         oracles.add(oracle);
     }
 
+    /**
+     * if non-null, in-flight messages it holds back are not offered to the director (e.g. a final audit's client
+     * request until every other transaction's client has its outcome: {@code -bank-final-audit}); null for every run
+     * without such an option
+     */
+    public @Nullable java.util.function.Predicate<DirectedNetwork.InFlight> heldBack;
+
     public void checkOracles()
     {
         for (Oracle oracle : oracles)
@@ -665,7 +672,8 @@ public class DirectedSimulation
     private Choices collect()
     {
         Choices choices = new Choices();
-        network.inFlight().forEach(choices.messages::add);
+        if (heldBack == null) network.inFlight().forEach(choices.messages::add);
+        else network.inFlight().forEach(m -> { if (!heldBack.test(m)) choices.messages.add(m); });
         network.awaitingReplies().forEach(choices.awaitingReplies::add);
         for (DirectedTimeouts.LocalTimeout timeout : timeouts)
         {
