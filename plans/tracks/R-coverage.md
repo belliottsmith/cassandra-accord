@@ -8,6 +8,12 @@ runs warm-up 100, `-rf 5,5,5,7 -electorates 0.7 -votes 0.5 -gates 0.3`; `qa-k{1,
 `qa-ops4-15-k{1,2}.txt` without `-ops` (4-15 operations, as A's screens)).
 
 ## Status
+- 2026-12-08, session 14: **checkpoint (Part F, the bank workload).** Branch track-R3 reset to directed-burntest
+  80bb83c3. Built test-side behind `-bank` (off by default) at **58ea04bf**: Fingerprints identical (Scenario
+  3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule 3cf0678e96851ea3, features df5d89b621b8416c), the three
+  tests pass, `BurnTest -s 1` 956/0/41/2/1. Control check (F.7): **clean** on both directors at keys 2-4 (0 failures in
+  588k runs, 0.5 CPU-h). A VM restart cut the session once; the schedule arm was rerun. Next: F.6 (1) final audit,
+  then a TUNED sense check (Requests).
 - 2026-12-03, session 9: **checkpoint.** Parts A and B written from the code and four short QuorumAudit runs plus one
   Inventory check (about 4 CPU-minutes in all). Next: the relationship census (B.4), as a measurement tool, then its
   run as a Request.
@@ -558,10 +564,27 @@ Violations are recorded on the reply and thrown (`BankOracle.Violation`) at the 
 5. **Partitioned audits** (branches: transfers inside a branch, audits of one branch), so audits can be narrow at
    larger key counts.
 
-### F.7 Control check
-See Results below (`bench/R-bank/`).
+### F.7 Control check (58ea04bf; `bench/R-bank/{control.sh,scenario.txt,schedule.txt}`)
+`BankCheck -config control -seconds 900 -liveness-detects true -keys 2-4 -ops 1-4 -blind-writes 0/0.2/0.5 -rf 5,5,5,7
+-electorates 0.7 -votes 0.5 -gates 0.3 -bank 0.5/0.8/1` (one JVM, nice 10; schedule arm `-director schedule`, gen-6
+defaults, `-Xmx1g`):
+| director | runs (with bank ops) | failures | inconclusive | transfers (multi-shard) | reads checked | audits (with entries) | transfers seen in reads |
+|---|---|---|---|---|---|---|---|
+| Scenario | 332,015 (304,850) | **0** | cpu 4 | 465,876 (all) | 485,066 | 275,486 (128,988, 47%) | 226,166 |
+| schedule | 256,141 (235,147) | **0** | none | 359,240 (all) | 215,271 | 122,334 (25,493, 21%) | 39,692 |
+- **Clean**: no violation, and no failure of any other oracle (verifier, ReplicaAgreement, ChosenValues, liveness)
+  with the bank workload on either director. (Runs are short at ops 1-4: about 3 ms of CPU each.)
+- **Weakness found:** under the schedule director 79% of audits read only empty accounts (no transfer applied before
+  them) and reads see 0.15 transfers each (Scenario 0.47): audits are mostly ordered before the transfers they
+  should audit. F.6 (1), a final audit after every other transaction, fixes this directly; it is the first next step.
+- Not done: a sense check on TUNED faults (does the oracle fire, before or beside the verifier?); see Requests.
 
 ## Requests
+- **R-bank (2026-12-08, for the coordinator, optional):** a TUNED sense check of the bank oracle, ~0.5 CPU-h, one JVM:
+  from a clean worktree of track-R3 **58ea04bf**, for each of `committed-no-wait`, `discard-preaccept-deps`,
+  `replica-execution-detects`: `BankCheck -config <c> -seconds 600 <F.7 options>` (Scenario director); record per
+  config the failure classes (`BankOracle.Violation` vs others). Tells whether the workload changes detection rates;
+  the proper screen is ParallelBench at `-bank 0/0.3/1` on a keys 2-4 set (proposed for the next generation, F.3).
 - **R-relcheck (2026-12-04, A's R55 request b; ~1 CPU-hour, one JVM, nice 10):** from a clean worktree of track-R3
   **4f0878dc**, built: `WT=<worktree> CP=<its classpath> bench/R-relcheck/request.sh`. `RelationCensus -configs
   @control -seconds 1200 -ops 1-4` (benchmark settings otherwise, keys 1), matched arms `off` = TJ + M
