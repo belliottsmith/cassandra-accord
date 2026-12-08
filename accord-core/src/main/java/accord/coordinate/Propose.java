@@ -200,7 +200,12 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         if (Faults.discardPreAcceptDeps(txnId))
             return deps;
 
-        if (txnId.is(TrackStable))
+        // A commit at txnId after an Accept round is the paper's medium path, Commit(b, id, t0, dep, D+): the Accept replies'
+        // deps (D+) are needed to execute but were not witnessed when the txnId was decided, so recovery of an earlier
+        // transaction must not count them as witnessing it (BeginRecovery ignores UNSTABLE deps). TrackStable always tracks
+        // them; without it, merging them into the stable deps is safe only for the unoptimised fast quorum: a privileged
+        // coordinator's smaller fast quorum relies on this split (osdi26 alg_normal_exec medium-path-commit, alg_recovery S)
+        if (txnId.is(TrackStable) || (txnId.hasPrivilegedCoordinator() && txnId.equals(executeAt)))
         {
             // we must not propose as stable any dep < txnId that we did not propose as part of this phase
             if (!filterDeps(acceptFlags))
