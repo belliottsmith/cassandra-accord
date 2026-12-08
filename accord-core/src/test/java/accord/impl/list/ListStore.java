@@ -20,6 +20,7 @@ package accord.impl.list;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
@@ -312,14 +313,56 @@ public class ListStore extends Snapshotter<ListStore.Snapshot> implements DataSt
         return value instanceof BlindValue;
     }
 
-    /** the elements {@code value}'s blind appends added at or before {@code upTo}, in executeAt order (none if a plain value) */
-    public static int[] blindAppendsUpTo(Timestamped<int[]> value, Timestamp upTo)
+    /** the full value {@code value}'s blind appends follow (itself if a plain value) */
+    public static Timestamped<int[]> blindBase(Timestamped<int[]> value)
     {
-        if (!(value instanceof BlindValue)) return new int[0];
-        BlindValue v = (BlindValue) value;
-        int n = 0;
-        while (n < v.at.length && v.at[n].compareTo(upTo) <= 0) ++n;
-        return Arrays.copyOf(v.values, n);
+        return BlindValue.base(value);
+    }
+
+    /** the executeAts of {@code value}'s blind appends, ascending (none if a plain value) */
+    public static Timestamp[] blindAppendAts(Timestamped<int[]> value)
+    {
+        return value instanceof BlindValue ? ((BlindValue) value).at.clone() : new Timestamp[0];
+    }
+
+    /** the elements of {@code value}'s blind appends, in executeAt order (none if a plain value) */
+    public static int[] blindAppendValues(Timestamped<int[]> value)
+    {
+        return value instanceof BlindValue ? ((BlindValue) value).values.clone() : new int[0];
+    }
+
+    /**
+     * A write this store applied (Track A R70, for {@link accord.test.impl.directed.ReplicaAgreement}'s check of
+     * blind-appended values at replicas not yet bootstrapped): its transaction, whether blind, and its data (the
+     * appended element of a blind write, else the whole list)
+     */
+    public static final class Applied
+    {
+        public final TxnId txnId;
+        public final boolean blind;
+        public final int[] data;
+
+        Applied(TxnId txnId, boolean blind, int[] data)
+        {
+            this.txnId = txnId;
+            this.blind = blind;
+            this.data = data;
+        }
+    }
+
+    /** the writes applied here, by key and executeAt (a record, not data: kept across restarts and clears) */
+    private final Map<RoutableKey, TreeMap<Timestamp, Applied>> applied = new HashMap<>();
+
+    synchronized void recordApplied(Key key, TxnId txnId, Timestamp executeAt, boolean blind, int[] data)
+    {
+        applied.computeIfAbsent(key, ignore -> new TreeMap<>()).put(executeAt, new Applied(txnId, blind, data));
+    }
+
+    /** the writes applied here to {@code key}, by executeAt (a copy) */
+    public synchronized NavigableMap<Timestamp, Applied> applied(RoutableKey key)
+    {
+        TreeMap<Timestamp, Applied> log = applied.get(key);
+        return log == null ? new TreeMap<>() : new TreeMap<>(log);
     }
 
     /** a blind write's apply (Track A R52; R69: a timestamped append merged by union, see {@link BlindValue}) */

@@ -85,8 +85,9 @@ public class ListStoreBlindTest
         assertValue(v, w4, 1, 2, 3, 4);
         // a fetched value holding the same history merges to the same value
         assertValue(merge(v, full(w3, 1, 2, 3)), w4, 1, 2, 3, 4);
-        Assertions.assertArrayEquals(new int[] { 4 }, ListStore.blindAppendsUpTo(v, w4));
-        Assertions.assertArrayEquals(new int[0], ListStore.blindAppendsUpTo(v, w3));
+        Assertions.assertArrayEquals(new int[] { 4 }, ListStore.blindAppendValues(v));
+        Assertions.assertArrayEquals(new Timestamp[] { w4 }, ListStore.blindAppendAts(v));
+        assertValue(ListStore.blindBase(v), w3, 1, 2, 3);
     }
 
     @Test

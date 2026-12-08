@@ -28,6 +28,13 @@ class OracleStats
     long fastChosen, acceptChosen, invalidateChosen;
     /** the number of missing dependencies found to be implied transitively, or that could not be ruled out (see {@link ReplicaAgreement}) */
     long transitive, inconclusive;
+    /**
+     * (Track A R70) the number of data comparisons {@link ReplicaAgreement#checkData} deferred (a blind-appended value
+     * at a replica not yet bootstrapped for its key: checked against the other replicas' applied writes, not as a
+     * prefix), and of those, the ones without a bootstrap point (only checked for extra appends): a measure of the
+     * weakening (a stuck bootstrap shows as deferrals in every check of a run)
+     */
+    long deferredData, deferredUnanchored;
     /** the number of rule checks {@link RecoveryConformance} made, and skipped as out of scope (if enabled) */
     long conformanceChecked, conformanceSkipped;
     /**
@@ -45,6 +52,8 @@ class OracleStats
         invalidateChosen += that.invalidateChosen;
         transitive += that.transitive;
         inconclusive += that.inconclusive;
+        deferredData += that.deferredData;
+        deferredUnanchored += that.deferredUnanchored;
         conformanceChecked += that.conformanceChecked;
         conformanceSkipped += that.conformanceSkipped;
     }
@@ -53,6 +62,7 @@ class OracleStats
     public String toString()
     {
         return "transitive=" + transitive + " inconclusive=" + inconclusive
+               + (deferredData == 0 ? "" : " deferredData=" + deferredData + (deferredUnanchored == 0 ? "" : "(unanchored=" + deferredUnanchored + ')'))
                + " chosen(fast=" + fastChosen + ",accept=" + acceptChosen + ",invalidate=" + invalidateChosen + ')'
                + (conformanceChecked + conformanceSkipped == 0 ? "" : " conformance(checked=" + conformanceChecked + ",skipped=" + conformanceSkipped + ')');
     }

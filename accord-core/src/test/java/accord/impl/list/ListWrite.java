@@ -91,10 +91,12 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
             // (ListStore.BlindValue): not an append to the local latest value, which a joining replica may not yet
             // hold (BC's Request 27); reapplying at the same executeAt is a no-op
             dataStore.appendBlind((Key)key, executeAt, data[0]);
+            dataStore.recordApplied((Key)key, txnId, executeAt, true, data);
             logger.trace("WRITE on {} at {} key:{} -> {} (blind {})", dataStore.node, executeAt, key, dataStore.latest((Key)key), data[0]);
             return AsyncChains.success(null);
         }
         dataStore.write((Key)key, executeAt, data);
+        dataStore.recordApplied((Key)key, txnId, executeAt, false, data);
         logger.trace("WRITE on {} at {} key:{} -> {}", dataStore.node, executeAt, key, data);
         return AsyncChains.success(null);
     }

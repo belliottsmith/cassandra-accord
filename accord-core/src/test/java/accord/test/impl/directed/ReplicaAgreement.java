@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Set;
+import java.util.TreeMap;
+import javax.annotation.Nullable;
 
 import accord.api.RoutingKey;
 import accord.impl.list.ListStore;
@@ -106,12 +108,16 @@ public class ReplicaAgreement implements Oracle
     public void check()
     {
         checkCommands();
-        checkData(nodes);
+        checkData(nodes, stats, executes);
     }
+
+    /** the transactions decided to execute, by the last {@link #checkCommands} (for {@link #checkData}) */
+    @Nullable Map<TxnId, Decision> executes;
 
     public void checkCommands()
     {
         Map<TxnId, Decision> executes = new HashMap<>();
+        this.executes = executes;
         Map<TxnId, Decision> invalidated = new HashMap<>();
         Map<TxnId, List<Decision>> stable = new HashMap<>();
         // commands whose (committed or stable) dependencies are known, for following dependencies transitively
@@ -354,10 +360,6 @@ public class ReplicaAgreement implements Oracle
         return sawUnknown;
     }
 
-    /**
-     * Each replica's values for a key must be a prefix of any other replica's (values are only ever appended); a value
-     * with blind appends is compared only where the replica can read the key (see {@link ListStore#hasBlindAppends})
-     */
     /** whether some command store of {@code node} owns {@code key} now and has it safe to read (bootstrapped) */
     static boolean readable(Node node, RoutableKey key)
     {
@@ -370,32 +372,91 @@ public class ReplicaAgreement implements Oracle
         return false;
     }
 
+    /**
+     * the bootstrap point of {@code key} at {@code node}: the TxnId at which the latest bootstrap including the key
+     * began, at a command store owning it now (the start of the latest run of {@code bootstrapBeganAt} entries holding
+     * the key: they are rolled over); null if none
+     */
+    static @Nullable TxnId bootstrapPoint(Node node, RoutableKey key)
+    {
+        TxnId point = null;
+        for (accord.local.CommandStore store : node.commandStores().all())
+        {
+            if (!store.unsafeGetRangesForEpoch().currentRanges().contains(key)) continue;
+            TxnId start = null;
+            for (Map.Entry<TxnId, accord.primitives.Ranges> e : store.unsafeGetBootstrapBeganAt().entrySet())
+            {
+                if (!e.getValue().contains(key)) start = null;
+                else if (start == null) start = e.getKey();
+            }
+            if (start != null && (point == null || start.compareTo(point) > 0)) point = start;
+        }
+        return point;
+    }
+
+    /**
+     * the epoch since which a command store of {@code node} has owned {@code key} without a break, up to now; -1 if
+     * none owns it now
+     */
+    static long ownedSince(Node node, RoutableKey key)
+    {
+        long since = -1;
+        for (accord.local.CommandStore store : node.commandStores().all())
+        {
+            accord.local.CommandStores.RangesForEpoch ranges = store.unsafeGetRangesForEpoch();
+            int i = ranges.floorIndex(Long.MAX_VALUE);
+            if (i < 0 || !ranges.rangesAtIndex(i).contains(key)) continue;
+            while (i > 0 && ranges.rangesAtIndex(i - 1).contains(key)) --i;
+            long epoch = ranges.epochAtIndex(i);
+            if (since < 0 || epoch < since) since = epoch;
+        }
+        return since;
+    }
+
+    /** see {@link #checkData(Iterable, OracleStats, Map)} */
     public static void checkData(Iterable<Node> nodes)
+    {
+        checkData(nodes, new OracleStats(), null);
+    }
+
+    /**
+     * Each replica's values for a key must be a prefix of any other replica's (values are only ever appended).
+     * (Track A R69-R70) A value with blind appends ({@link ListStore#hasBlindAppends}) at a replica that cannot yet
+     * read the key (not bootstrapped) may lack the writes ordered before its bootstrap until its fetch completes, so
+     * it is deferred: its base (a full value: self-contained) is compared as a prefix as above, and its appends are
+     * checked against the writes the replicas applied to the key ({@link ListStore#applied}): every append is a
+     * write some replica applied (here, or at a fetch's source), by a transaction decided to execute at its executeAt ({@code executes}, if given) and
+     * appending the same element wherever else it was applied (no extra or altered append; other replicas may not
+     * have applied it yet), and, from the replica's bootstrap point B for the key (or its base, if later) to its
+     * latest append, every write to the key applied anywhere and begun in an epoch since which the replica owns the key
+     * and, if its bootstrap has begun, at or after its bootstrap point (a TxnId coordinated with it as a replica and
+     * ordered after the bootstrap, so applied here in executeAt order) is among its appends, and none is a full write
+     * (which would be its base). Writes begun earlier may have reached it only by the fetch (the bootstrap's smear),
+     * so may be absent. At a replica that no longer owns the key only the first check applies
+     * ({@link OracleStats#deferredUnanchored}).
+     */
+    public static void checkData(Iterable<Node> nodes, OracleStats stats, @Nullable Map<TxnId, Decision> executes)
     {
         Map<RoutableKey, int[]> longest = new HashMap<>();
         Map<RoutableKey, Node.Id> longestAt = new HashMap<>();
-        Map<RoutableKey, accord.primitives.Timestamp> longestTs = new HashMap<>();
-        List<Map.Entry<Node.Id, Map.Entry<RoutableKey, Timestamped<int[]>>>> deferred = new ArrayList<>();
+        List<Map.Entry<Node, Map.Entry<RoutableKey, Timestamped<int[]>>>> deferred = new ArrayList<>();
         for (Node node : nodes)
         {
             NavigableMap<RoutableKey, Timestamped<int[]>> data = ((ListStore) node.commandStores().dataStore()).copyOfCurrentData();
             for (Map.Entry<RoutableKey, Timestamped<int[]>> e : data.entrySet())
             {
                 int[] values = e.getValue().data;
-                // (Track A R69) a value with blind appends at a replica that cannot yet read the key (not bootstrapped)
-                // may lack the writes before its bootstrap, which it holds once its fetch completes (merged by union:
-                // ListStore.BlindValue); not comparable until then. Full values are self-contained and always compared
                 if (ListStore.hasBlindAppends(e.getValue()) && !readable(node, e.getKey()))
                 {
-                    deferred.add(Map.entry(node.id(), e));
-                    continue;
+                    deferred.add(Map.entry(node, e));
+                    values = ListStore.blindBase(e.getValue()).data;
+                    if (values.length == 0) continue;
                 }
                 int[] prev = longest.get(e.getKey());
                 if (prev == null)
                 {
                     longest.put(e.getKey(), values);
                     longestAt.put(e.getKey(), node.id());
-                    longestTs.put(e.getKey(), e.getValue().timestamp);
                     continue;
                 }
 
@@ -408,25 +469,55 @@ public class ReplicaAgreement implements Oracle
                 {
                     longest.put(e.getKey(), values);
                     longestAt.put(e.getKey(), node.id());
-                    longestTs.put(e.getKey(), e.getValue().timestamp);
                 }
             }
         }
-        // (Track A R69) the deferred values: their blind appends up to the longest value's timestamp (which it holds,
-        // as values are complete through their timestamp) must be a contiguous run of it (writes after a replica's
-        // bootstrap apply in order, so its appends after its last full value are consecutive writes)
-        for (Map.Entry<Node.Id, Map.Entry<RoutableKey, Timestamped<int[]>>> d : deferred)
+        for (Map.Entry<Node, Map.Entry<RoutableKey, Timestamped<int[]>>> d : deferred)
         {
+            Node node = d.getKey();
             RoutableKey key = d.getValue().getKey();
-            int[] ref = longest.get(key);
-            if (ref == null) continue;
-            int[] appended = ListStore.blindAppendsUpTo(d.getValue().getValue(), longestTs.get(key));
-            if (appended.length == 0) continue;
-            boolean found = false;
-            for (int p = 0 ; !found && p + appended.length <= ref.length ; ++p)
-                found = Arrays.equals(ref, p, p + appended.length, appended, 0, appended.length);
-            if (!found)
-                throw new Disagreement(key + " has blind appends " + Arrays.toString(appended) + " at " + d.getKey() + " (not bootstrapped) not in " + Arrays.toString(ref) + " at " + longestAt.get(key));
+            Timestamped<int[]> value = d.getValue().getValue();
+            ++stats.deferredData;
+            // the writes the replicas applied to the key, by executeAt
+            TreeMap<Timestamp, ListStore.Applied> writes = new TreeMap<>();
+            for (Node other : nodes)
+            {
+                for (Map.Entry<Timestamp, ListStore.Applied> w : ((ListStore) other.commandStores().dataStore()).applied(key).entrySet())
+                {
+                    ListStore.Applied prev = writes.putIfAbsent(w.getKey(), w.getValue());
+                    if (prev != null && (prev.blind != w.getValue().blind || !Arrays.equals(prev.data, w.getValue().data) || !prev.txnId.equals(w.getValue().txnId)))
+                        throw new Disagreement(key + " written at " + w.getKey() + " by " + prev.txnId + " " + Arrays.toString(prev.data) + " and by " + w.getValue().txnId + " " + Arrays.toString(w.getValue().data));
+                }
+            }
+            Timestamp[] at = ListStore.blindAppendAts(value);
+            int[] appended = ListStore.blindAppendValues(value);
+            Set<Timestamp> mine = new HashSet<>();
+            for (int i = 0 ; i < at.length ; ++i)
+            {
+                mine.add(at[i]);
+                ListStore.Applied w = writes.get(at[i]);
+                Decision decided = w == null || executes == null ? null : executes.get(w.txnId);
+                String problem = w == null ? "applied by no replica" : !w.blind || w.data[0] != appended[i] ? "but written " + Arrays.toString(w.data)
+                                 : executes != null && (decided == null || !at[i].equals(decided.command.executeAtIfKnown())) ? "but " + w.txnId + " is decided at " + decided : null;
+                if (problem != null)
+                    throw new Disagreement(key + " has blind append " + appended[i] + "@" + at[i] + " at " + node.id() + " (not bootstrapped), " + problem);
+            }
+            long since = ownedSince(node, key);
+            if (since < 0)
+            {
+                ++stats.deferredUnanchored;
+                continue;
+            }
+            TxnId bootstrap = bootstrapPoint(node, key);
+            Timestamp base = ListStore.blindBase(value).timestamp;
+            for (Map.Entry<Timestamp, ListStore.Applied> w : writes.subMap(base, false, value.timestamp, true).entrySet())
+            {
+                TxnId txnId = w.getValue().txnId;
+                if (txnId.epoch() < since || (bootstrap != null && txnId.compareTo(bootstrap) < 0) || mine.contains(w.getKey()))
+                    continue;
+                throw new Disagreement(key + " at " + node.id() + " (owner since epoch " + since + ", not bootstrapped" + (bootstrap == null ? "" : " since " + bootstrap) + ") lacks " + (w.getValue().blind ? "blind append " + w.getValue().data[0] : "full write " + Arrays.toString(w.getValue().data))
+                                       + "@" + w.getKey() + " (" + w.getValue().txnId + ") before its append at " + value.timestamp);
+            }
         }
     }
 }

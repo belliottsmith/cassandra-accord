@@ -95,6 +95,8 @@ public class Inventory
                 Map<String, Integer> seen = new TreeMap<>(genes);
                 if (!outcome.equals("passed")) seen.merge("outcome: " + outcome, 1, Integer::sum);
                 seen.merge("run: decisions", r.decisions, Integer::sum);
+                if (r.stats.deferredData > 0) seen.merge("run: deferred data checks", (int) r.stats.deferredData, Integer::sum);
+                if (r.stats.deferredUnanchored > 0) seen.merge("run: deferred data checks unanchored", (int) r.stats.deferredUnanchored, Integer::sum);
                 if (r.parts != null) seen.merge("run: rounds", r.parts.rounds.size(), Integer::sum);
                 if (r.director != null)
                 {
