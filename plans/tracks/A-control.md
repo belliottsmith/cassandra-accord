@@ -4,6 +4,33 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-08 (after queue 75's 2x2: which generation-6 mechanism costs; checkpoint R68).** `track-A` fast-forwarded
+  to directed-burntest 158c8f02 (contains 0619f498). No code change.
+  - **Generation 6 over TJ, as fields** (a reflection diff of `Schedule.Options`, `/tmp/a-diag/OptDiff`, G6 vs gen 5 +
+    `A-r52/tj.params`): crashModel RUN; laws = M's crash laws (coordinatorCrashChance, firstRecoveryCrashChance,
+    handoffCrashChance, recCrashSuccessorOnly, crossCrash) + recSameNodeChance + fateSharedShare (SHARED) + the relation
+    laws; gapShares 0.5/0.5/0.5/1 + timeoutDelayWeights 0/1 (G6 in every run); electorateExcessWeights 1/1/2;
+    electorateEdit READ (a mutation-only change: no effect on ActivationRates' fresh genomes). Nothing else differs.
+  - **Request (written, NOT run): `bench/A-r68/request-loo.sh`** (`C=158c8f02`, JOBS 4, nice 10, ~34 CPU-h; `CHUNKS4=2`
+    saves ~9.5). Leave-one-out arms over the G6 defaults, each checked by the diff to change only its own fields: G6,
+    TJ, noCrash (crashModel LEGACY, laws minus the crash laws and recSameNodeChance: TJ's crash model; SHARED and the
+    relation gene kept), noG6 (gapShares/timeoutDelayWeights at gen 5's), noElect (excess 1/1/1), noRel, noShared.
+    keys 1, ops 1-4, blind writes; recover-accept-skip-wait, privileged-skip-earlier-wait, privileged-coord-wp,
+    medium-path-quorum 1.5M runs per arm, discard 1M (check); fresh seeds +8M. Part C: noCrash (LEGACY with
+    SHARED/relations: never controlled) on the 8 @control configs, 100k each. Smoke `bench/A-loo-smoke/`: all 8 arms
+    run (1k runs x 2 faults, ~470 runs/s per arm warm), noCrash on 4 controls x 1.5k clean. `A-r68/summarise.py`
+    (tested on queue 75's files relabelled): TJ/G6, noX/G6, noX/TJ per fault and pooled (stratified exact p, also
+    without discard), the share of the TJ/G6 gap each removal recovers, unattributed failures (not counted).
+    **Reading fixed before running** (in the script's header): R1 gap reproduces (TJ/G6 > 1, p < 0.05) else no
+    verdict; R2 X costs if noX/G6 >= 1.33 with p < 0.05, carries the loss if also noX/TJ p >= 0.05 and recovered
+    share >= 0.5; R3 X helps if noX/G6 <= 0.75 with p < 0.05; R4 otherwise no verdict; per-fault and discard
+    counter-indications; Part C clean for noCrash. Next step by outcome: one carrier -> propose G6 minus (or
+    re-tuned) X as 6.1 for a hard-set confirmation; none -> pairwise follow-up on the top two.
+  - **Smoke note:** medium-path-quorum's activated share at keys 1 ops 1-4 is 0.43-0.49 here vs 0.25-0.27 in R66/R67's
+    smokes (other seeds; the merge brought BC's NP6 and Track F commits). Within-request comparisons are matched, so
+    this does not affect the request; noted in case NP6 changed a switch's reach.
+  - **Requests:** the one above. **Checkpoint R68.**
+
 - **2026-12-07 (the coordinator's decisions after queue 74; checkpoint R67).** `track-A` fast-forwarded to
   directed-burntest e6fe0345.
   - **(1) Built, `9ffc1ac9`:** `BENCH_KEYS` back to `-keys 1` (BENCH_OPTIONS = `-keys 1 -ops 1-4 -blind-writes
