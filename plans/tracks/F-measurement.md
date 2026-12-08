@@ -2384,6 +2384,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   search without -data-latency (Scenario epoch configs, ~443k runs): 0 failures, bound < 2.1e-5 per run (with the timed
   store ~1e-5): inconclusive. Request 29 approved: a report-only precondition counter, with and without -data-latency.
 
+- **06:53, BC Request 29 merged (`97f979c6` ReadSliceObserver, report-only under -conformance; notes `201a5a7a`):** on the
+  reproducer the harm count fires as diagnosed; on the Scenario epoch configs (142k runs) 0 preconditions and 0 harms with
+  or without the timed store (bounds 4.8e-5 / 3.8e-5): the rare step is a StableFastPath read carrying a slice at all
+  (txnId's epoch older than the coordinator's, the replica having gained ranges). Request 30 (b) approved: read the
+  coordinator's StableFastPath-across-ownership-change path and build the case directly (a hand-built schedule or an
+  in-JVM test), to show the bug without the timed store.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
