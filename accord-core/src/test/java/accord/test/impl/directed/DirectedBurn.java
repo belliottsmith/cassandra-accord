@@ -223,7 +223,7 @@ public class DirectedBurn
             accord.test.impl.directed.schedule.ScheduleConfig attachConfig = config;
             accord.test.impl.directed.schedule.Sources.Holder sorterHolder = new accord.test.impl.directed.schedule.Sources.Holder();
             Workload workload = (rnd, listener, executor, clientIds, nodeIds, keys, ops) ->
-                                scenario.requests(listener, TimedDataStore.wrap(genome, executor), clientIds, nodeIds, keys, randomTxnIdGenerator(rnd));
+                                scenario.requests(listener, TimedDataStore.wrap(genome, executor), clientIds, nodeIds, keys, randomTxnIdGenerator(rnd, genome.options.fullRandomSetup));
 
             try
             {

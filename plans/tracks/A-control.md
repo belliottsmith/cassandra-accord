@@ -4,6 +4,39 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-09 (the user's decisions 2026-12-08 14:00, items (2)-(3) for Track A; checkpoints R72, R73).**
+  `track-A` fast-forwarded to directed-burntest 68fbfd8a.
+  - **R72 (`3143c600`): TUNED replica-execution redefined.** @tuned has `replica-execution-detects` instead of
+    `replica-execution`; `replica-execution` and `replica-execution-fixed` are ungrouped (OTHER; ReplicaExecution.ALL
+    without dataStoreDetectsFutureReads is what Configure.validate forbids), kept for old reproducers and FaultFunnels.
+    ParallelBench's default selector drops the two now-redundant exclusions (`@control,@tuned,@unseen,
+    -privileged-multi-key,-track-stable-fixed`), so default benches now run replica-execution-detects. KnownDetections
+    has no group lines (its only replica-execution line is replica-execution-detects' pinned `-data-latency` one);
+    @tuned still has 16 configs. **Decision:** the TUNED config carries no `-data-latency`: its fault is reached in our
+    runs only under the timed data store (B-rules: 0/40k without it), so it scores ~0 until generation 7 meta-randomises
+    the store (item (4)), as the old replica-execution did in effect; the coordinator may instead add
+    `-data-latency 0.5/1` to its config options (one line; changes its baseline). Gates: Fingerprints identical;
+    KnownDetections, DirectedHarness, DirectedBurnTest, ParallelBenchHeldOut, FeatureCoverage pass.
+  - **R73 (`4604a4ff`): privileged fast paths in controls.** (a) R's two random-setup gaps fixed behind a flag, off by
+    default: `BurnTestBase.FULL_RANDOM_SETUP` (system property `accord.burn.fullRandomSetup`), directed option
+    `-full-random-setup true` (ScenarioOptions.fullRandomSetup, printed in reproducers): fast-path case "both privileged
+    variants" (`nextInt(0, 3)`) and the full medium-path set (`nextInt(1, values.length + 1)`). The draws are factored
+    into `randomFastPaths`/`randomMediumPaths` (same draw order); `RandomSetupTest` (legacy: never both, never every
+    medium path; full: both and every medium path occur). (b) New @control config **`control-privileged`**: control's
+    ProtocolConfig with fastPaths and mediumPaths unpinned (drawn per run by the full setup: {U}, one privileged variant,
+    both, each 1/3), options `-full-random-setup true`. Existing configs unchanged. Gates: BurnTest -s 1 956/0/41/2/1
+    (flag on: 833/0/132/30/5, passes); Fingerprints identical; the 6 directed suites + RandomSetupTest + ExplainerSync
+    pass. Smoke: AR G6 keys 1 1.5k runs clean (183 runs/s vs control 265); ParallelBench 1 x 60 s directed/guided,
+    both directors, clean (~106k runs; `bench/A-r73-smoke-*`). FeatureCoverage: `S.fullRandomSetup` both values
+    UNCOVERED (a protocol-setup draw, not a director feature).
+  - **Request R73 (written, NOT run): `bench/A-r73/request-controls.sh`** (C=4604a4ff, JOBS 3, nice 10, ~10.5 CPU-h,
+    cap 12): control-privileged, ParallelBench scenario|schedule x keys 1|2 (-workload keys2), 6 trials x 600 s x
+    directed/guided per cell; ActivationRates G6 keys 1 1M runs, keys 2 500k. Reading fixed: 0 failures; a failure
+    with the 0x5F4016C6 signature (PrivilegedCoordinatorWithDeps without the medium path; the upstream finding) is
+    counted separately, confirmed by NP6 (`-deps-plus-no-medium-path with-deps`), not blocking; any other blocks.
+  - **Sighting (minor):** reading FaultBench's `group(...)` helper I saw the `HELDOUT2_HARD` name list (config names
+    only, no definitions or sites).
+
 - **2026-12-09 (queue 76 read against R68's pre-set rules; pooled G6 vs TJ; checkpoint R71).** No code change (HEAD
   38a8c1c9). Pooling script and request: `bench/A-pool-g6tj/` (pool.py, summary.txt), `bench/A-r71/`.
   - **Queue 76 against R68's rules (pooled over the 4 slow faults):** coordinator's reading (F-measurement 12-08 13:21)
@@ -3171,6 +3204,32 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
   be merged before R14's controls are clean. Open for the user: the screen's Q6/order-diversity loss (Open questions).
 
 ## Design
+
+### The hold's fetch release and invalidation holders: semantics (2026-12-09 R74; written before coding)
+
+The user's decision 2026-12-08 (4): build BC's two general proposals for not-accept-precommitted (B-rules.md "(c) with
+Track A's hold and SPLIT") and judge them on the group; NOT BC's coupling of a SPLIT ballot fate with the release.
+Both extend R56's hold (below); both off by default (no keyed draw is consulted, no count changes: Fingerprints
+identical).
+- **Release mode per hold** (option `holdReleaseWeights` MET / AFTER_FETCH, default 1/0; text `holdRelease`): drawn
+  per hold of a planned recovery R, keyed by the levels seed and `hold:<R's label>:release` (no stream draw). MET is
+  R56's release (R's BeginRecovery/BeginInvalidation reached the recipient r). **AFTER_FETCH:** the held request to r
+  is released once **r's next fetch of the transaction is answered** after it was held: a reply delivered to r, at a
+  call after the hold, in an AUX round (CheckStatus, FetchData, ...) of a Waiting or Home progress-log flow of the
+  transaction run at r. R's rounds play no part: R's BeginRecovery may or may not have reached r (both the stale and
+  BC's X case; nothing couples r with R's fates). Live while X is not complete; X complete -> unmet (rejoins the
+  pending set). No fetch at r -> it stays held until true quiescence (R56's rule: the oldest held is released when
+  nothing else can happen; the liveness tail, whose progress-log runs fetch, comes before that rule). Counted `hold
+  drawn ... release AFTER_FETCH`, `hold released after fetch`.
+- **Invalidation holders** (option `holdInvalidationChance`, default 0): drawn per hold, keyed `hold:<R's label>:inv`;
+  if under it, the holder is **any flow of X other than R, planned or not, that has sent a BeginInvalidation** (its
+  NotAccept and CommitInvalidate rounds: kinds AC and CM; a PA kind never matches), instead of X's coordinator or R's
+  previous recovery. Matched at the round's event: the round's transaction is X, its flow is not R's, and the flow
+  has a BEGIN_INVALIDATE round before it. Scope (rest / all) and release mode as for any hold. Counted `hold drawn
+  invalidation <K> ...`, `hold held by invalidation <K>`.
+- **Measured by failing-run rates** (Request R74): G6 + R56's hold (MH: holdChance 0.5, holdKindWeights 0.1/0.8/0.1),
+  with the fetch release, with invalidation holders, with both, against G6, on the main keys-1 faults and the keys-2
+  set (not-accept-precommitted's own rate is 0 in 14.6M so far; the group decides).
 
 ### The hold across a recovery: semantics (2026-12-04 R56; written before coding)
 

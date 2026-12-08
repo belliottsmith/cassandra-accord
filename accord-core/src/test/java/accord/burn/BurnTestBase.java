@@ -297,37 +297,27 @@ public class BurnTestBase
      * Randomise which transaction kinds may be marked stale, and which fast and medium paths transactions may use,
      * returning a TxnId generator that picks randomly from the permitted paths
      */
-    public static BiFunction<Node, Txn, TxnId> randomTxnIdGenerator(RandomSource random)
+    /** the fast paths a run's transactions may pick from (see {@link #FULL_RANDOM_SETUP}) */
+    static FastPath[] randomFastPaths(RandomSource random, boolean fullSetup)
     {
-        {
-            Kind[] kinds = Kind.values();
-            kinds[Write.ordinal()] = kinds[0];
-            kinds[0] = Write;
-            int count = 1 + random.nextInt(kinds.length - 1);
-            for (int i = 1 ; i < count ; ++i)
-            {
-                int j = random.nextInt(i, kinds.length);
-                Kind tmp = kinds[i];
-                kinds[i] = kinds[j];
-                kinds[j] = tmp;
-            }
-            kinds = Arrays.copyOf(kinds, count);
-            setUnsafe(ProtocolModifiers.class, "markStaleIfCannotExecute", TinyEnumSet.encode(kinds));
-        }
-
         FastPath[] fastPaths;
-        switch (random.nextInt(0, 2))
+        switch (random.nextInt(0, fullSetup ? 3 : 2))
         {
             default: throw new IllegalStateException();
             case 0: fastPaths = new FastPath[] { FastPath.Unoptimised }; break;
             case 1: fastPaths = new FastPath[] { FastPath.Unoptimised, random.nextBoolean() ? FastPath.PrivilegedCoordinatorWithDeps : FastPath.PrivilegedCoordinatorWithoutDeps }; break;
             case 2: fastPaths = new FastPath[] { FastPath.Unoptimised, FastPath.PrivilegedCoordinatorWithoutDeps, FastPath.PrivilegedCoordinatorWithDeps };
         }
+        return fastPaths;
+    }
 
+    /** the medium paths a run's transactions may pick from (see {@link #FULL_RANDOM_SETUP}) */
+    static MediumPath[] randomMediumPaths(RandomSource random, boolean fullSetup)
+    {
         MediumPath[] mediumPaths;
         {
             MediumPath[] values = MediumPath.values();
-            int size = random.nextInt(1, values.length);
+            int size = random.nextInt(1, fullSetup ? values.length + 1 : values.length);
             if (size == values.length)
             {
                 mediumPaths = values;
@@ -345,6 +335,44 @@ public class BurnTestBase
                 Arrays.sort(mediumPaths);
             }
         }
+        return mediumPaths;
+    }
+
+    /**
+     * (Track A R73; the user's decision 2026-12-08 (3), Track R's R-coverage.md A.1) whether the random protocol setup
+     * may enable both privileged fast path variants together, and may permit every medium path: without it,
+     * {@code nextInt(0, 2)} never picks the fast path case with both, nor {@code nextInt(1, values.length)} the full
+     * medium path set. Off by default (BurnTest -s 1 unchanged); system property {@code accord.burn.fullRandomSetup}
+     * for plain burn tests, {@code -full-random-setup true} for directed runs
+     */
+    public static final boolean FULL_RANDOM_SETUP = Boolean.getBoolean("accord.burn.fullRandomSetup");
+
+    public static BiFunction<Node, Txn, TxnId> randomTxnIdGenerator(RandomSource random)
+    {
+        return randomTxnIdGenerator(random, FULL_RANDOM_SETUP);
+    }
+
+    /** @param fullSetup see {@link #FULL_RANDOM_SETUP} */
+    public static BiFunction<Node, Txn, TxnId> randomTxnIdGenerator(RandomSource random, boolean fullSetup)
+    {
+        {
+            Kind[] kinds = Kind.values();
+            kinds[Write.ordinal()] = kinds[0];
+            kinds[0] = Write;
+            int count = 1 + random.nextInt(kinds.length - 1);
+            for (int i = 1 ; i < count ; ++i)
+            {
+                int j = random.nextInt(i, kinds.length);
+                Kind tmp = kinds[i];
+                kinds[i] = kinds[j];
+                kinds[j] = tmp;
+            }
+            kinds = Arrays.copyOf(kinds, count);
+            setUnsafe(ProtocolModifiers.class, "markStaleIfCannotExecute", TinyEnumSet.encode(kinds));
+        }
+
+        FastPath[] fastPaths = randomFastPaths(random, fullSetup);
+        MediumPath[] mediumPaths = randomMediumPaths(random, fullSetup);
 
         ProtocolConfig config = protocolConfig;
         if (config.fastPaths != null) fastPaths = config.fastPaths;

@@ -359,6 +359,8 @@ public class FeatureCoverage
         UNCOVERED.put("S.depsPlusNoMediumPath=OFF", "the default (NP6 off until measured): the value of every line");
         for (String scope : new String[] { "WITH_DEPS", "WITHOUT_DEPS", "PRIVILEGED" })
             UNCOVERED.put("S.depsPlusNoMediumPath=" + scope, "adds only an oracle rule (NP6, conformance runs), so changes only detections, which fingerprint corpora do not exercise");
+        UNCOVERED.put("S.fullRandomSetup=false", "the default (the random protocol setup's legacy range, Track A R73): the value of every line");
+        UNCOVERED.put("S.fullRandomSetup=true", "a protocol-setup draw (fast and medium path sets per run), not a director feature; control-privileged's option, measured by its controls");
         UNCOVERED.put("S.caseFeatures=false", "the off value of an observer (proof-case features): nothing to exercise; its on value is claimed");
         UNCOVERED.put("awaitSourceWeights", "the sorter's AWAIT sources (SynchronousRecoverAwait with a choice of sources): insensitive in 100 keys-2 sorter runs, also with progress-log runs and with every recovery and crash chance 1 (150 runs)");
         UNCOVERED.put("electorateExcessWeights", "an electorate gene's excess (ScheduleConfig.electorate) is clamped to rf - 1: insensitive at the defaults (200 runs at 1 key, 100 at 2) and at -rf 7 -electorates 1 (100 runs)");
