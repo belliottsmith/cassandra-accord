@@ -38,6 +38,18 @@ strategies that also find faults we do not know about.
 
 ### Current state (2026-11-20 17:30 UTC). Read this first after any interruption
 
+**Update 2026-12-08 14:00: the user's decisions.** The user (Accord's primary author) takes both findings
+(privileged-with-deps fast path without the medium path; the StableFastPath empty-slice read): **an upstream branch
+`upstream-directed-fixes`** (from `e7b0ec92c`, the fixes stack below the harness; worktree `wt-UP`) with dedicated tests
+and proposed fixes, independent of the directed harness (Track BC). (2) **TUNED replica-execution is redefined** on the
+valid pair `replica-execution-detects`. (3) **Privileged fast paths in controls: yes** (a privileged `control` variant;
+the two random-protocol-setup gaps fixed behind a flag). (4) **not-accept-precommitted: build the general proposals**
+(a hold released after a replica's fetch is answered; invalidation holders) and judge on the group. (5) **Keep the timed
+data store** if it finds real faults (it is what exposed the empty-slice read and replica-execution's second site):
+meta-randomise it in the next generation after controls. **New: workload expansion** (two external bug reports came
+from such workloads): invariant-preserving workloads, e.g. write-only transfers among accounts that conserve the total
+and read-only audits that verify it, alongside the list workload (Track R designs and builds).
+
 **Update 2026-12-05 02:00: generation 6 is the default** (merge `f18ad29e`; controls clean at keys 1 and 2, directed and
 guided, liveness on): TJ (SEQUENCE + TOTAL + JUMP, placement LOW + S4bO options) + RUN crashes with M's per-parameter laws
 + G6 in every run + electorates 1/1/2 + **the relation gene** (R's oracle-defined relationships between conflicting
