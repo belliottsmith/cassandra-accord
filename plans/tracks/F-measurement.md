@@ -2440,6 +2440,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   timed store law proposed for generation 7 (`-data-latency -0.6/0.3/1 -data-latency-ms 5/200`, off in ~25% of genomes).
   **Queue 78** (JOBS 3): R71 (SHARED dose), R73 (privileged controls), R74 (screen), R75 (timed-store controls), ~76 CPU-h.
 
+- **15:33, BC: upstream branch `upstream-directed-fixes` (wt-UP; from e7b0ec92c):** `857406a33` bug 1 (Propose.mergeNewDeps:
+  a privileged-coordinator commit at txnId keeps Accept-round-only deps UNSTABLE, the paper's dep^+; test
+  `accord.coordinate.RecoverPrivilegedAcceptDepsTest`, a scripted 8-node run), `feed031c0` bug 2 (ReadData reads the
+  command's own definition merged with the message's slice; test `accord.messages.StableFastPathReadSliceTest`). **Verified
+  by me: both tests fail without their fixes and pass with them.** BurnTest -s 1 at that base 932/0/62/3/3 before and
+  after (seeds 2-4 identical). On the user's latest `local/fixes-121126` (e85a201a): bug 1's fix cherry-picks cleanly;
+  **bug 2 is already fixed there** (aff658a3f, `definition(command)` prefers the command's own definition); both tests
+  hit an NPE in topology setup on that branch. BC now adapting on `upstream-directed-fixes-121126` (wt-UP2).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
