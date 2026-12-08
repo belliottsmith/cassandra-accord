@@ -2435,6 +2435,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   `-full-random-setup` (off), `control-privileged` in @control, RandomSetupTest. R's bank workload (`58ea04bf`) merged
   and reverted: FeatureCoverageTest fails (S.bank, bankAudits, bankBlind, transferKeys unaccounted); R to add claims.
 
+- **14:50, A R74 merged (`a2f291e9`/`1aeb2345`, merge `1ff68862`; features `3012606ce0482dce`, others identical; tests
+  pass):** the hold's AFTER_FETCH release (`holdReleaseWeights`) and invalidation holders (`holdInvalidationChance`), off;
+  timed store law proposed for generation 7 (`-data-latency -0.6/0.3/1 -data-latency-ms 5/200`, off in ~25% of genomes).
+  **Queue 78** (JOBS 3): R71 (SHARED dose), R73 (privileged controls), R74 (screen), R75 (timed-store controls), ~76 CPU-h.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.

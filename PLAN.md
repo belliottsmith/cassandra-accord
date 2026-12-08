@@ -370,7 +370,7 @@ and `BranchEventListener`. [P "Architecture"] describes the older layers in more
 - Plain `BurnTest -s 1` must be unchanged: 956 acks, 0 recovered, 41 nacks, 2 lost, 1 truncated.
 - **Since 2026-11-26:** the after-change tests also include `FeatureCoverageTest`, `ExplainerSyncTest`, (since R26) `OperatorEffectTest` and (since 2026-11-30) `ParallelBenchHeldOutTest` and (since R51) `LawsTest`, (since R55) `RelationsTest` and `WritesTest`, and
   Fingerprint prints four lines; **generation 6 (2026-12-05, `f18ad29e`): Scenario `3b97ed3b913d544d`, schedule
-  `0e94702cd5b4de5b`, known-schedule `3cf06791e5f60584` (since BC R25 12-08 `3cf0678e96851ea3`: activation tally only), features `abd6af3a4f6268c0`, since R67 `df5d89b621b8416c`** (before: schedule `083921c2eb400c45`,
+  `0e94702cd5b4de5b`, known-schedule `3cf06791e5f60584` (since BC R25 12-08 `3cf0678e96851ea3`: activation tally only), features `abd6af3a4f6268c0`, since R67 `df5d89b621b8416c`, since R74 `3012606ce0482dce`** (before: schedule `083921c2eb400c45`,
   known-schedule `89c18d243ec7d15d`, **features `f1f395c758d0d96a`** (since BC timed data store, 2026-12-04) (every live feature in an active setting;
   `FeatureCoverage`). Merges are also gated on the two held-out lines (section 2). A new option needs a glossary entry and a
   coverage claim in the same commit.
