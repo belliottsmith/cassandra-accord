@@ -35,7 +35,6 @@ import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.primitives.TxnId.FastPath;
 import accord.primitives.TxnId.FastPaths;
-import accord.primitives.TxnId.MediumPath;
 import accord.utils.Invariants;
 import accord.utils.TinyEnumSet;
 import accord.utils.UnhandledEnum;
@@ -109,6 +108,8 @@ public class ProtocolModifiers
     public enum ReplicaExecution { NONE, BLIND_WRITE, ALL }
     public enum UniqueTimestampOnConflict { STALE, NOW }
 
+    public enum MediumPath { T0, FAST_QUORUM }
+
     public static class Configure
     {
         private static boolean isConfigured;
@@ -124,11 +125,8 @@ public class ProtocolModifiers
         private static FastPaths permittedFastPaths = new FastPaths(FastPath.values());
         public static synchronized void setPermittedFastPaths(FastPaths newPermittedFastPaths) { pre(); permittedFastPaths = newPermittedFastPaths; }
 
-        private static MediumPath defaultMediumPath = MediumPath.TrackStable;
-        public static synchronized void setDefaultMediumPath(MediumPath newDefaultMediumPath) { pre(); defaultMediumPath = newDefaultMediumPath; }
-
-        private static boolean permitFastQuorumMediumPath = true;
-        public static synchronized void setPermitFastQuorumMediumPath(boolean newPermitFastQuorumMediumPath) { pre(); permitFastQuorumMediumPath = newPermitFastQuorumMediumPath; }
+        private static TinyEnumSet<MediumPath> permittedMediumPaths = new TinyEnumSet<>(MediumPath.values());
+        public static synchronized void setPermittedMediumPaths(TinyEnumSet<MediumPath> newPermitMediumPaths) { pre(); permittedMediumPaths = newPermitMediumPaths; }
 
         private static AbandonFastPath abandonFastPath = AbandonFastPath.IF_ANY_DELAYED_OR_REJECTED;
         public static synchronized void setAbandonFastPath(AbandonFastPath newAbandonFastPath) { pre(); abandonFastPath = newAbandonFastPath; }
@@ -259,14 +257,14 @@ public class ProtocolModifiers
 
     public static final RateLimitedLogStatement.Factory rateLimitedLogStatementFactory = Configure.rateLimitedLogStatementFactory;
 
-    private static final FastPaths permittedFastPaths = Configure.permittedFastPaths;
-    public static boolean usePrivilegedCoordinator() { return permittedFastPaths.hasPrivilegedCoordinator(); }
+    private static final int permittedFastPaths = Configure.permittedFastPaths.bitset();
+    public static boolean usePrivilegedCoordinator() { return FastPaths.hasPrivilegedCoordinator(permittedFastPaths); }
     public static FastPath ensurePermitted(FastPath path) { return path.toPermitted(permittedFastPaths); }
 
-    private static final MediumPath defaultMediumPath = Configure.defaultMediumPath;
-    public static MediumPath defaultMediumPath() { return defaultMediumPath; }
+    private static final boolean permitT0MediumPath = Configure.permittedMediumPaths.contains(MediumPath.T0);
+    public static boolean permitT0MediumPath() { return permitT0MediumPath; }
 
-    private static final boolean permitFastQuorumMediumPath = Configure.permitFastQuorumMediumPath;
+    private static final boolean permitFastQuorumMediumPath = Configure.permittedMediumPaths.contains(MediumPath.FAST_QUORUM);
     public static boolean permitFastQuorumMediumPath() { return permitFastQuorumMediumPath; }
 
     private static final AbandonFastPath abandonFastPath = Configure.abandonFastPath;

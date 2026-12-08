@@ -43,7 +43,6 @@ import static accord.impl.IntKey.range;
 import static accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithDeps;
 import static accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithoutDeps;
 import static accord.primitives.TxnId.FastPath.Unoptimised;
-import static accord.primitives.TxnId.MediumPath.TrackStable;
 
 /**
  * Neither Node.nextTxnId(Txn) nor Node.nextTxnId(Txn, FastPath, MediumPath) may grant a privileged coordinator fast path
@@ -64,7 +63,7 @@ public class PrivilegedFastPathMultiShardTest
             Assertions.assertEquals(expectPrivileged, node.nextTxnId(txn).hasPrivilegedCoordinator(), "nextTxnId(Txn)");
             for (FastPath requested : new FastPath[] { PrivilegedCoordinatorWithDeps, PrivilegedCoordinatorWithoutDeps })
             {
-                TxnId txnId = node.nextTxnId(txn, requested, TrackStable);
+                TxnId txnId = node.nextTxnId(txn, requested);
                 Assertions.assertEquals(expectPrivileged ? requested : Unoptimised, txnId.fastPath(), "nextTxnId(Txn, " + requested + ")");
             }
         }

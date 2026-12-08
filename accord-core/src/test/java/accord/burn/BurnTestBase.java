@@ -105,7 +105,6 @@ import accord.primitives.Txn;
 import accord.primitives.Txn.Kind;
 import accord.primitives.TxnId;
 import accord.primitives.TxnId.FastPath;
-import accord.primitives.TxnId.MediumPath;
 import accord.topology.Shard;
 import accord.topology.Topology;
 import accord.topology.TopologyRandomizer;
@@ -191,30 +190,8 @@ public class BurnTestBase
             case 2: fastPaths = new FastPath[] { FastPath.Unoptimised, FastPath.PrivilegedCoordinatorWithoutDeps, FastPath.PrivilegedCoordinatorWithDeps };
         }
 
-        MediumPath[] mediumPaths;
-        {
-            MediumPath[] values = MediumPath.values();
-            int size = random.nextInt(1, values.length);
-            if (size == values.length)
-            {
-                mediumPaths = values;
-            }
-            else
-            {
-                mediumPaths = new MediumPath[size];
-                int sourceSize = values.length;
-                while (--size >= 0)
-                {
-                    int index = random.nextInt(0, sourceSize);
-                    mediumPaths[size] = values[index];
-                    values[index] = values[--sourceSize];
-                }
-                Arrays.sort(mediumPaths);
-            }
-        }
-
         RandomSource txnIdRandom = random.fork();
-        BiFunction<Node, Txn, TxnId> txnIdGenerator = (node, txn) -> node.nextTxnId(txn, txnIdRandom.pick(fastPaths), txnIdRandom.pick(mediumPaths));
+        BiFunction<Node, Txn, TxnId> txnIdGenerator = (node, txn) -> node.nextTxnId(txn, txnIdRandom.pick(fastPaths));
 
         float rangeRatio = 0.05f + (random.nextFloat() * 0.25f);
         for (int count = 0 ; count < operations ; ++count)

@@ -52,7 +52,6 @@ import static accord.messages.Await.Until.CommittedOrNotFastPathCommit;
 import static accord.primitives.Routable.Domain.Key;
 import static accord.primitives.Txn.Kind.Write;
 import static accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithDeps;
-import static accord.primitives.TxnId.MediumPath.TrackStable;
 
 /**
  * RecoverAwait must decide whether an awaited later transaction witnessed the recovering transaction as BeginRecovery
@@ -72,7 +71,7 @@ public class RecoverAwaitUnstableDepTest
 
     private static TxnId privileged(TxnId txnId)
     {
-        return new TxnId(txnId.epoch(), txnId.hlc(), PrivilegedCoordinatorWithDeps.bits | TrackStable.bit(), Write, Key, txnId.node);
+        return new TxnId(txnId.epoch(), txnId.hlc(), PrivilegedCoordinatorWithDeps.bits, Write, Key, txnId.node);
     }
 
     private static Object lastReply(RecordingMessageSink sink)

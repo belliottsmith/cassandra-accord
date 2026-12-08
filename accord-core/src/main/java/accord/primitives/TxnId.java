@@ -37,7 +37,6 @@ import static accord.primitives.Txn.Kind.EphemeralRead;
 import static accord.primitives.Txn.Kind.Read;
 import static accord.primitives.Txn.Kind.Write;
 import static accord.primitives.TxnId.Cardinality.Any;
-import static accord.primitives.TxnId.MediumPath.NoMediumPath;
 import static accord.utils.Invariants.illegalArgument;
 
 public class TxnId extends Timestamp
@@ -98,14 +97,14 @@ public class TxnId extends Timestamp
             return 0 != ordinalFromFlags(flagsUnmasked);
         }
 
-        public FastPath toPermitted(FastPaths permitted)
+        public FastPath toPermitted(int permitted)
         {
-            if (permitted.contains(this))
+            if (FastPaths.contains(permitted, this))
                 return this;
             if (this == Unoptimised)
                 return this;
             FastPath alt = this == PrivilegedCoordinatorWithDeps ? PrivilegedCoordinatorWithoutDeps : PrivilegedCoordinatorWithDeps;
-            if (permitted.contains(alt))
+            if (FastPaths.contains(permitted, alt))
                 return alt;
             return Unoptimised;
         }
@@ -116,35 +115,7 @@ public class TxnId extends Timestamp
         public FastPaths(FastPath... values) { super(values); }
 
         public boolean hasPrivilegedCoordinator() { return bitset > 1; }
-    }
-
-    public enum MediumPath
-    {
-        NoMediumPath,
-        TrackStable;
-
-        private static final int SHIFT = 7;
-        public final int bit() { return ordinal() << SHIFT; }
-
-        final boolean is(int flagsUnmasked)
-        {
-            return is(flagsUnmasked, this);
-        }
-
-        private static boolean is(int flagsUnmasked, MediumPath test)
-        {
-            return ((flagsUnmasked >>> SHIFT) & 1) == test.ordinal();
-        }
-
-        public static MediumPath forFlags(int flagsUnmasked)
-        {
-            return (flagsUnmasked & (1 << SHIFT)) == 0 ? NoMediumPath : TrackStable;
-        }
-
-        public static MediumPath forOrdinal(int ordinal)
-        {
-            return ordinal == 0 ? NoMediumPath : TrackStable;
-        }
+        public static boolean hasPrivilegedCoordinator(int bitset) { return bitset > 1; }
     }
 
     public enum Cardinality
@@ -306,11 +277,6 @@ public class TxnId extends Timestamp
         return fastPath.is(flagsUnmasked());
     }
 
-    public final boolean is(MediumPath mediumPath)
-    {
-        return mediumPath.is(flagsUnmasked());
-    }
-
     public final boolean is(Cardinality cardinality)
     {
         return cardinality.is(flagsUnmasked());
@@ -330,11 +296,6 @@ public class TxnId extends Timestamp
     public final boolean hasPrivilegedCoordinator()
     {
         return FastPath.hasPrivilegedCoordinator(flagsUnmasked());
-    }
-
-    public final boolean hasMediumPath()
-    {
-        return !MediumPath.is(flagsUnmasked(), NoMediumPath);
     }
 
     public final boolean isVisible()
@@ -496,11 +457,6 @@ public class TxnId extends Timestamp
     public FastPath fastPath()
     {
         return FastPath.forFlags(flagsUnmasked());
-    }
-
-    public MediumPath mediumPath()
-    {
-        return MediumPath.forFlags(flagsUnmasked());
     }
 
     public Cardinality cardinality()

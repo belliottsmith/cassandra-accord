@@ -30,7 +30,6 @@ import accord.primitives.Txn.Kind;
 import accord.primitives.TxnId;
 import accord.primitives.TxnId.Cardinality;
 import accord.primitives.TxnId.FastPath;
-import accord.primitives.TxnId.MediumPath;
 import accord.utils.RandomSource;
 import accord.utils.RandomTestRunner;
 
@@ -60,7 +59,6 @@ public class SerializeTest
             Supplier<Kind> kinds = rnd.randomWeightedPicker(randomSubset(Kind.values(), rnd));
             Supplier<Domain> domains = rnd.randomWeightedPicker(randomSubset(Domain.values(), rnd));
             Supplier<FastPath> fastPaths = rnd.randomWeightedPicker(randomSubset(FastPath.values(), rnd));
-            Supplier<MediumPath> mediumPaths = rnd.randomWeightedPicker(randomSubset(MediumPath.values(), rnd));
             Supplier<Cardinality> cardinalities = rnd.randomWeightedPicker(randomSubset(Cardinality.values(), rnd));
             float randomBitsChance = rnd.nextFloat() * 0.2f;
 
@@ -74,7 +72,7 @@ public class SerializeTest
                 {
                     Domain domain = domains.get();
                     Cardinality cardinality = domain == Range ? Any : cardinalities.get();
-                    TxnId txnId = new TxnId(0, 0, fastPaths.get().bits | mediumPaths.get().bit(), kinds.get(), domain, cardinality, Node.Id.NONE);
+                    TxnId txnId = new TxnId(0, 0, fastPaths.get().bits, kinds.get(), domain, cardinality, Node.Id.NONE);
                     inputs[i] = txnId.flags();
                 }
             }

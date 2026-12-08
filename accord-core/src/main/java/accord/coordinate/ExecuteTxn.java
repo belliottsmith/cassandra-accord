@@ -24,6 +24,7 @@ import java.util.function.BiConsumer;
 
 import javax.annotation.Nullable;
 
+import accord.api.ProtocolModifiers;
 import org.agrona.collections.IntHashSet;
 
 import accord.api.Data;
@@ -259,7 +260,7 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
         {
             // we can't safely take the fast path via PRIVILEGED_COORDINATOR optimisation if we aren't permitted to execute locally,
             // so we take the MEDIUM or SLOW path
-            adapter().propose(node, executor, null, route, txnId.hasMediumPath() ? Accept.Kind.MEDIUM : Accept.Kind.SLOW,
+            adapter().propose(node, executor, null, route, ProtocolModifiers.permitT0MediumPath() ? Accept.Kind.MEDIUM : Accept.Kind.SLOW,
                               Ballot.ZERO, txnId, txn, executeAt, stableDeps, takeCallback());
         }
         else

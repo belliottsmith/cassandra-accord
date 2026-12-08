@@ -20,7 +20,6 @@ package accord.local.cfk;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-
 import javax.annotation.Nonnull;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -29,8 +28,8 @@ import com.google.common.primitives.Ints;
 import accord.api.RoutingKey;
 import accord.local.Node.Id;
 import accord.local.RedundantBefore.QuickBounds;
-import accord.local.cfk.CommandsForKey.TxnInfo;
 import accord.local.cfk.CommandsForKey.InternalStatus;
+import accord.local.cfk.CommandsForKey.TxnInfo;
 import accord.local.cfk.CommandsForKey.TxnInfoExtra;
 import accord.local.cfk.CommandsForKey.Unmanaged;
 import accord.primitives.Ballot;
@@ -49,7 +48,6 @@ import static accord.primitives.Txn.Kind.Read;
 import static accord.primitives.Txn.Kind.Write;
 import static accord.primitives.TxnId.Cardinality.SingleKey;
 import static accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithoutDeps;
-import static accord.primitives.TxnId.MediumPath.TrackStable;
 import static accord.primitives.TxnId.NO_TXNIDS;
 import static accord.utils.ArrayBuffers.cachedAny;
 import static accord.utils.ArrayBuffers.cachedInts;
@@ -59,9 +57,9 @@ import static accord.utils.BitUtils.numberOfBitsToRepresent;
 import static accord.utils.BitUtils.readLeastSignificantBytes;
 import static accord.utils.BitUtils.writeLeastSignificantBytes;
 import static accord.utils.BitUtils.writeMostSignificantBytes;
-import static accord.utils.VIntCoding.sizeOfUnsignedVInt;
 import static accord.utils.VIntCoding.decodeZigZag64;
 import static accord.utils.VIntCoding.encodeZigZag64;
+import static accord.utils.VIntCoding.sizeOfUnsignedVInt;
 import static accord.utils.VIntCoding.sizeOfVInt;
 
 public class Serialize
@@ -1176,7 +1174,7 @@ public class Serialize
         return (readyAt != null && readyAt.flags() != RX_FLAGS) || (redundantBefore.flags() != RX_FLAGS);
     }
 
-    private static final int RX_FLAGS = new TxnId(0, 0, TrackStable.bit(), ExclusiveSyncPoint, Range, Id.NONE).flags();
+    private static final int RX_FLAGS = new TxnId(0, 0, 0, ExclusiveSyncPoint, Range, Id.NONE).flags();
 
     private static int hlcBytesLookupToHlcFlagLookup(int bytesLookup)
     {
@@ -1211,12 +1209,12 @@ public class Serialize
     static
     {
         long empty = 0L;
-        empty |=        new TxnId(0, 0, TrackStable.bit() | PrivilegedCoordinatorWithoutDeps.bits, Read, Key, SingleKey, Id.NONE).flags();
-        empty |= (long) new TxnId(0, 0, TrackStable.bit(), Read, Key, Id.NONE).flags() << 9;
-        empty |= (long) new TxnId(0, 0, TrackStable.bit() | PrivilegedCoordinatorWithoutDeps.bits, Write, Key, SingleKey, Id.NONE).flags() << 18;
-        empty |= (long) new TxnId(0, 0, TrackStable.bit(), Write, Key, SingleKey, Id.NONE).flags() << 27;
-        empty |= (long) new TxnId(0, 0, TrackStable.bit(), Write, Key, Id.NONE).flags() << 36;
-        empty |= (long) new TxnId(0, 0, TrackStable.bit(), ExclusiveSyncPoint, Range, Id.NONE).flags() << 45;
+        empty |=        new TxnId(0, 0, PrivilegedCoordinatorWithoutDeps.bits, Read, Key, SingleKey, Id.NONE).flags();
+        empty |= (long) new TxnId(0, 0, 0, Read, Key, Id.NONE).flags() << 9;
+        empty |= (long) new TxnId(0, 0, PrivilegedCoordinatorWithoutDeps.bits, Write, Key, SingleKey, Id.NONE).flags() << 18;
+        empty |= (long) new TxnId(0, 0, 0, Write, Key, SingleKey, Id.NONE).flags() << 27;
+        empty |= (long) new TxnId(0, 0, 0, Write, Key, Id.NONE).flags() << 36;
+        empty |= (long) new TxnId(0, 0, 0, ExclusiveSyncPoint, Range, Id.NONE).flags() << 45;
         EMPTY_FLAG_HISTORY = empty;
     }
 

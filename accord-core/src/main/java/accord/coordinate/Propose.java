@@ -19,9 +19,9 @@
 package accord.coordinate;
 
 import java.util.function.BiConsumer;
-
 import javax.annotation.Nullable;
 
+import accord.api.ExclusiveAsyncExecutor;
 import accord.api.ProtocolModifiers;
 import accord.api.ProtocolModifiers.Faults;
 import accord.api.RoutingKey;
@@ -35,7 +35,6 @@ import accord.coordinate.tracking.SimpleTracker;
 import accord.local.Commands.AcceptOutcome;
 import accord.local.Node;
 import accord.local.Node.Id;
-import accord.api.ExclusiveAsyncExecutor;
 import accord.messages.Accept;
 import accord.messages.Accept.AcceptFlags;
 import accord.messages.Accept.AcceptReply;
@@ -51,8 +50,8 @@ import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.topology.Topologies;
 import accord.utils.Invariants;
-import accord.utils.SortedListMap;
 import accord.utils.Rethrowable;
+import accord.utils.SortedListMap;
 
 import static accord.coordinate.tracking.RequestStatus.Failed;
 import static accord.coordinate.tracking.RequestStatus.Success;
@@ -63,7 +62,6 @@ import static accord.messages.Commit.Invalidate.commitInvalidate;
 import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.Status.AcceptedInvalidate;
 import static accord.primitives.TxnId.FastPath.Unoptimised;
-import static accord.primitives.TxnId.MediumPath.TrackStable;
 import static accord.topology.SelectShards.ALL;
 
 abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptReply, AcceptReply>
@@ -200,18 +198,16 @@ abstract class Propose<R> extends AbstractCoordination<FullRoute<?>, R, AcceptRe
         if (Faults.discardPreAcceptDeps(txnId))
             return deps;
 
-        if (txnId.is(TrackStable))
+        // Both the t0 medium path and the privileged coordinator optimisation require that we mark earlier dependencies
+        // not witnessed by preaccept as unstable, so we simply do it unconditionally for all transactions
+        if (!filterDeps(acceptFlags))
         {
-            // we must not propose as stable any dep < txnId that we did not propose as part of this phase
-            if (!filterDeps(acceptFlags))
-            {
-                // if the replicas haven't filtered their responses, we need to remove
-                // anything we sent to ensure we don't mark them as unstable
-                deps = deps.without(this.deps);
-            }
-
-            deps = deps.markUnstableBefore(txnId);
+            // if the replicas haven't filtered their responses, we need to remove
+            // anything we sent to ensure we don't mark them as unstable
+            deps = deps.without(this.deps);
         }
+
+        deps = deps.markUnstableBefore(txnId);
 
         return deps;
     }

@@ -109,7 +109,6 @@ import accord.utils.async.AsyncResults;
 import accord.utils.async.Cancellable;
 import net.nicoulaj.compilecommand.annotations.Inline;
 
-import static accord.api.ProtocolModifiers.defaultMediumPath;
 import static accord.api.ProtocolModifiers.ensurePermitted;
 import static accord.api.ProtocolModifiers.permitLocalDelivery;
 import static accord.api.ProtocolModifiers.usePrivilegedCoordinator;
@@ -648,17 +647,17 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
 
     public TxnId nextTxnIdWithDefaultFlags(Seekables<?, ?> keys, Txn.Kind kind, Domain domain)
     {
-        return nextTxnIdWithFlags(keys, kind, domain, Any, defaultMediumPath().bit());
+        return nextTxnIdWithFlags(keys, kind, domain, Any, 0);
     }
 
     public TxnId nextStaleReservedTxnIdWithDefaultFlags(long minEpoch, long minHlc, Seekables<?, ?> keys, Txn.Kind kind, Domain domain)
     {
-        return nextStaleReservedTxnIdWithFlags(minEpoch, minHlc, keys, kind, domain, Any, defaultMediumPath().bit());
+        return nextStaleReservedTxnIdWithFlags(minEpoch, minHlc, keys, kind, domain, Any, 0);
     }
 
     public TxnId nextTxnIdWithDefaultFlags(Seekables<?, ?> keys, Txn.Kind kind, Domain domain, Cardinality cardinality)
     {
-        return nextTxnIdWithFlags(keys, kind, domain, cardinality, defaultMediumPath().bit());
+        return nextTxnIdWithFlags(keys, kind, domain, cardinality, 0);
     }
 
     private long epoch(long minEpoch, Seekables<?, ?> keys, Txn.Kind kind)
@@ -672,7 +671,7 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
     public TxnId nextTxnIdWithDefaultFlags(long minEpoch, long minHlc, Seekables<?, ?> keys, Txn.Kind kind, Domain domain, Cardinality cardinality)
     {
         long epoch = epoch(minEpoch, keys, kind);
-        return newTxnId(epoch, uniqueNow(minHlc), kind, domain, cardinality, defaultMediumPath().bit(), id);
+        return newTxnId(epoch, uniqueNow(minHlc), kind, domain, cardinality, 0, id);
     }
 
     /**
@@ -738,13 +737,13 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
     {
         ActiveEpochs epochs = topology().active();
         if (!epochs.hasEpoch(epoch) || !usePrivilegedCoordinator() || mayIntersectMultipleLocalStores(keys))
-            return defaultMediumPath().bit();
+            return 0;
 
         TxnId.FastPath fastPath = ensurePermitted(epochs.selectFastPath(keys, epoch));
-        return fastPath.bits | defaultMediumPath().bit();
+        return fastPath.bits;
     }
 
-    public TxnId nextTxnId(Txn txn, TxnId.FastPath fastPath, TxnId.MediumPath mediumPath)
+    public TxnId nextTxnId(Txn txn, TxnId.FastPath fastPath)
     {
         ActiveEpochs epochs = topology().active();
         Seekables<?, ?> keys = txn.keys();
@@ -758,7 +757,7 @@ public class Node implements NodeCommandStoreService, UncaughtExceptionListener.
             fastPath = Unoptimised;
 
         Cardinality cardinality = cardinality(domain, keys);
-        return newTxnId(epoch, now, kind, domain, cardinality, fastPath.bits | mediumPath.bit(), id);
+        return newTxnId(epoch, now, kind, domain, cardinality, fastPath.bits, id);
     }
 
     /**
