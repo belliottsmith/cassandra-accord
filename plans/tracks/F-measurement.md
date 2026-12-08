@@ -2379,6 +2379,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   clean of agreement failures; one more empty-read invariant (control-epochs 4539422836728735246, with -data-latency):
   BC's StableThenRead class.
 
+- **05:52, BC merged (`2da8878f`, notes `9b768272`):** the timed store's delayed ListRead now computes unavailable ranges
+  inside its task (the hazard); the 5467270987498213525 reproducer still fails identically: not the cause. Fault-free
+  search without -data-latency (Scenario epoch configs, ~443k runs): 0 failures, bound < 2.1e-5 per run (with the timed
+  store ~1e-5): inconclusive. Request 29 approved: a report-only precondition counter, with and without -data-latency.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
