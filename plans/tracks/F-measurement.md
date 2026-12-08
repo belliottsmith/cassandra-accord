@@ -2400,6 +2400,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   reproducer and the reading; report to the user. (a) the bootstrapping route (B newly owns the key and has not
   finished fetching) approved as a bounded probe.
 
+- **08:29, BC Request 31 (a) (notes `e5d202c2`, merged):** the bootstrapping route is not available on the reproducer
+  genome; a fault-free search found the remote StableFastPath read step without the timed store (~1 in 10-30k runs:
+  control-epochs genome 7915832320130336927) but not the cross-epoch combination. The -data-latency reproducer stands.
+  BC idle.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
