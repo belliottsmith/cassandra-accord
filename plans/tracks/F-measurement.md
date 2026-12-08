@@ -2449,6 +2449,13 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   **bug 2 is already fixed there** (aff658a3f, `definition(command)` prefers the command's own definition); both tests
   hit an NPE in topology setup on that branch. BC now adapting on `upstream-directed-fixes-121126` (wt-UP2).
 
+- **15:45, R's bank workload merged (track-R3 `31b00f9e`..`4406c725`, merge `a5a53fc7`; features `7e25aaeb415875ef`, others
+  identical; all gate tests pass, BankOracleTest and RandomSetupTest added to the gate list):** `-bank` (transfers among
+  2-3 accounts with deltas summing to zero, blind or read-modify-write; audits of every account) and a final audit;
+  controls clean (588k runs). Under the schedule director audits often run before any transfer applied (its genes hit
+  the audit too; a benign-flow flag would be A's). **Queue 79**: R-bank2 (controls with the final audit; a sense check
+  on three TUNED faults), one JVM.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
