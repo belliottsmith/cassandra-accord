@@ -4,6 +4,47 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-09 (queue 76 read against R68's pre-set rules; pooled G6 vs TJ; checkpoint R71).** No code change (HEAD
+  38a8c1c9). Pooling script and request: `bench/A-pool-g6tj/` (pool.py, summary.txt), `bench/A-r71/`.
+  - **Queue 76 against R68's rules (pooled over the 4 slow faults):** coordinator's reading (F-measurement 12-08 13:21)
+    **confirmed**, with two corrections of wording. (R1) fails: TJ/G6 1.12 (p 0.72), so the leave-one-out gives no
+    verdict on which mechanism carries a loss: there is no reproduced loss to carry. (R3) holds for SHARED only:
+    noShared/G6 0.53 (p 0.044; every slow fault in the same direction, 0.20-0.67; noShared/TJ 0.48, p 0.013): SHARED
+    helps the slow faults. (R4) for noCrash 0.95, noG6 0.83 (p 0.51), noElect 1.05, noRel 1.12: **no verdict**, not
+    "neutral": e.g. noG6/G6's 95% interval is ~0.49-1.40, which admits a 1.33 cost or a 0.75 help (R68 said so in
+    advance: power ~2x). Discard (per-fault rule): noRel/G6 0.35 (p 3e-5) and noCrash/G6 0.56 (p 0.01) are
+    counter-indications to removing the relation gene or the crash laws; either removal brings discard back to TJ's
+    level (noRel/TJ 0.61 p 0.10, noCrash/TJ 0.96), so G6's discard gain needs both. No per-fault slow signal at p<0.05
+    in queue 76 except noShared/TJ on medium-path-quorum (0.10) and privileged-coord-wp (0.16). Part C clean (8 x 100k).
+  - **Best current estimate of G6 vs TJ** (queues 75 G6n/TJn + 76 G6/TJ: same arms, workload, topology; independent
+    seeds; commits 9ffc1ac9/158c8f02 differ only in attribution and an off-by-default oracle rule; strata fault x queue,
+    Mantel-Haenszel, stratified exact p): **slow 4: TJ/G6 1.43 (p 0.033; 88|61 failures), 95% ~1.03-1.98**; queue 75
+    alone 1.78, queue 76 alone 1.12 (~0.70-1.80); between-queue heterogeneity z ~1.4 (p ~0.17). Queue 75 is what
+    prompted the test, so the pooled value is inflated by selection; queue 76 alone is the unbiased estimate. Per fault
+    pooled: privileged-coord-wp 2.54 (p 0.02; 23|9; TJ ahead in both queues, the one consistent per-fault loss),
+    recover-accept-skip-wait 1.63 (p 0.19; flipped between queues), medium-path-quorum 1.19, privileged-skip-earlier-wait
+    1.03. **Discard: TJ/G6 0.60 (p 0.003; 54|89).** All 5 pooled: 0.94 (p 0.6). Reading: G6 is at par with TJ
+    overall, clearly ahead on discard, at most modestly behind on the slow faults, with privileged-coord-wp the only
+    specific deficit (no removal explains it: noRel 1.80 (9|5) and noElect 1.26 are the only upward ones, p >= 0.4).
+  - **Side observation:** both arms' discard rates are ~1.6x higher in queue 76 than in queue 75 (G6 56 vs 33 per 1M,
+    p 0.015; TJ 33 vs 21, p 0.10) at equal activation (0.264/0.27 both). The commit diff 9ffc1ac9..158c8f02 has no
+    behaviour change at the defaults (NP6 off; Propose/FaultBench changes are attribution counting; checked), and the
+    ratio TJ/G6 is the same in both (0.64, 0.58): probably seed-range variation; stratifying by queue makes the
+    pooled contrasts robust to it. Not pursued.
+  - **Request R71 (written, NOT run): `bench/A-r71/request-shared.sh`** (`C=158c8f02`, JOBS 4, nice 10, ~20 CPU-h, cap
+    25; `CHUNKS4=4` saves ~3.5). SHARED dose-response by failing-run rates, the same harness as queue 76: arms G6
+    (fateSharedShare 0.1/0.35/0.6), Sp (0.35/0.6/0.85: +0.25 at the same u; coupled arms, laws in GEN6_LAWS order),
+    S1 (1: every planned flow SHARED); the 4 slow faults 2.5M runs per arm, discard 1M; fresh seeds +10M; Part C: Sp
+    and S1 on the 8 @control configs, 100k each (share > 0.6 never controlled). Reading fixed in the script header
+    (D1-D4): a dose helps if X/G6 >= 1.33 at p < 0.025 with no discard/per-fault counter-indication and clean controls;
+    prefer Sp over S1 unless S1/Sp >= 1.33 (p < 0.05); otherwise keep G6 as is. Power ~0.6 for 1.5x, ~0.9 for 1.9x.
+    Smoke `bench/A-r71-smoke/ar.txt` (1.5k runs x 4 arms x recover-accept-skip-wait + control): arms parse, clean.
+    If D1: generation 6.1 = the chosen law as default (old law as option, legacy replays pinned), confirmed on the hard
+    set and @heldout2/@unseen as group scores before merge. **Alternative if the coordinator prefers no tuning now:**
+    keep G6 as is (the evidence above does not show a loss that needs fixing); the privileged-coord-wp deficit would
+    need ~10 CPU-h per arm for power and is not proposed.
+  - **Checkpoint R71.**
+
 - **2026-12-09 (BC's review of R69's check, Request 28 (b); checkpoint R70).** `track-A` fast-forwarded to
   directed-burntest cf34464d. **Commit `6a7bde7a`.**
   - **The deferred check, strengthened** (`ReplicaAgreement.checkData(nodes, stats, executes)`; a deferred value = a
