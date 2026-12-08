@@ -228,11 +228,104 @@ public class ListStore extends Snapshotter<ListStore.Snapshot> implements DataSt
                 .collect(Collectors.toList());
     }
 
-    /** the key's current value (EMPTY if none), without read-access checks: for a blind write's append at apply (Track A R52) */
+    /** the key's current value (EMPTY if none), without read-access checks (Track A R52) */
     public synchronized Timestamped<int[]> latest(Key key)
     {
         Timestamped<int[]> v = data.get(key);
         return v == null ? EMPTY : v;
+    }
+
+    /**
+     * A key's value once blind writes have appended to it (Track A R69; BC's Request 27): the last full value written
+     * (its {@link #base}, a plain Timestamped: what a read-modify-write or a fetch of a plain value wrote) and the
+     * blind appends executed after it, as timestamped elements, so that the value is {@code base.data} followed by the
+     * appended elements in executeAt order, at the latest of their timestamps. Merging two values (a fetch, a local
+     * apply) takes the later base and the union of the appends after it: fetched and local appends commute, so a
+     * joining replica that applies a blind write before it holds an earlier write's fetched value converges. (A full
+     * write at t reads every earlier write to its key, so the appends at or before a base's timestamp are in its data.)
+     * Immutable; only blind writes create one, so stores without blind writes hold plain values only, as before.
+     */
+    static final class BlindValue extends Timestamped<int[]>
+    {
+        final Timestamped<int[]> base;
+        /** the appends after base, by executeAt (non-empty) */
+        final Timestamp[] at;
+        final int[] values;
+
+        private BlindValue(Timestamped<int[]> base, Timestamp[] at, int[] values)
+        {
+            super(at[at.length - 1], materialise(base.data, values), Arrays::toString);
+            this.base = base;
+            this.at = at;
+            this.values = values;
+        }
+
+        private static int[] materialise(int[] base, int[] values)
+        {
+            int[] data = Arrays.copyOf(base, base.length + values.length);
+            System.arraycopy(values, 0, data, base.length, values.length);
+            return data;
+        }
+
+        static BlindValue append(Timestamp executeAt, int value)
+        {
+            return new BlindValue(EMPTY, new Timestamp[] { executeAt }, new int[] { value });
+        }
+
+        static Timestamped<int[]> base(Timestamped<int[]> v)
+        {
+            return v instanceof BlindValue ? ((BlindValue) v).base : v;
+        }
+
+        /** the later base and the union of both values' appends after it (equal executeAts must append equal elements) */
+        static Timestamped<int[]> union(Timestamped<int[]> a, Timestamped<int[]> b)
+        {
+            Timestamped<int[]> baseA = base(a), baseB = base(b);
+            Timestamped<int[]> base = baseA == EMPTY ? baseB : baseB == EMPTY ? baseA : Timestamped.merge(baseA, baseB, ListStore::isStrictPrefix, Arrays::equals);
+            TreeMap<Timestamp, Integer> appends = new TreeMap<>();
+            for (Timestamped<int[]> v : List.of(a, b))
+            {
+                if (!(v instanceof BlindValue)) continue;
+                BlindValue bv = (BlindValue) v;
+                for (int i = 0 ; i < bv.at.length ; ++i)
+                {
+                    if (bv.at[i].compareTo(base.timestamp) <= 0) continue;
+                    Integer prev = appends.put(bv.at[i], bv.values[i]);
+                    Invariants.require(prev == null || prev == bv.values[i], "blind writes at %s append %s and %s", bv.at[i], prev, bv.values[i]);
+                }
+            }
+            if (appends.isEmpty()) return base;
+            Timestamp[] at = appends.keySet().toArray(new Timestamp[0]);
+            int[] values = new int[at.length];
+            int i = 0;
+            for (int value : appends.values()) values[i++] = value;
+            return new BlindValue(base, at, values);
+        }
+    }
+
+    /**
+     * whether {@code value} holds blind appends ({@link BlindValue}): at a replica not yet bootstrapped for its key it
+     * may lack the earlier writes its fetch will bring (a full value is the coordinator's whole list, so never does)
+     */
+    public static boolean hasBlindAppends(Timestamped<int[]> value)
+    {
+        return value instanceof BlindValue;
+    }
+
+    /** the elements {@code value}'s blind appends added at or before {@code upTo}, in executeAt order (none if a plain value) */
+    public static int[] blindAppendsUpTo(Timestamped<int[]> value, Timestamp upTo)
+    {
+        if (!(value instanceof BlindValue)) return new int[0];
+        BlindValue v = (BlindValue) value;
+        int n = 0;
+        while (n < v.at.length && v.at[n].compareTo(upTo) <= 0) ++n;
+        return Arrays.copyOf(v.values, n);
+    }
+
+    /** a blind write's apply (Track A R52; R69: a timestamped append merged by union, see {@link BlindValue}) */
+    public void appendBlind(Key key, Timestamp executeAt, int value)
+    {
+        write(key, BlindValue.append(executeAt, value));
     }
 
     public void write(Key key, Timestamp executeAt, int[] value)
@@ -427,6 +520,8 @@ public class ListStore extends Snapshotter<ListStore.Snapshot> implements DataSt
 
     static Timestamped<int[]> merge(Timestamped<int[]> a, Timestamped<int[]> b)
     {
+        if (a instanceof BlindValue || b instanceof BlindValue)
+            return BlindValue.union(a, b);
         return Timestamped.merge(a, b, ListStore::isStrictPrefix, Arrays::equals);
     }
 

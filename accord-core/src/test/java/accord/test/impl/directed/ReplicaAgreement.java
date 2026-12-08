@@ -355,23 +355,47 @@ public class ReplicaAgreement implements Oracle
     }
 
     /**
-     * Each replica's values for a key must be a prefix of any other replica's (values are only ever appended)
+     * Each replica's values for a key must be a prefix of any other replica's (values are only ever appended); a value
+     * with blind appends is compared only where the replica can read the key (see {@link ListStore#hasBlindAppends})
      */
+    /** whether some command store of {@code node} owns {@code key} now and has it safe to read (bootstrapped) */
+    static boolean readable(Node node, RoutableKey key)
+    {
+        for (accord.local.CommandStore store : node.commandStores().all())
+        {
+            if (!store.unsafeGetRangesForEpoch().currentRanges().contains(key)) continue;
+            Map.Entry<accord.primitives.Timestamp, accord.primitives.Ranges> last = store.unsafeGetSafeToRead().lastEntry();
+            if (last != null && last.getValue().contains(key)) return true;
+        }
+        return false;
+    }
+
     public static void checkData(Iterable<Node> nodes)
     {
         Map<RoutableKey, int[]> longest = new HashMap<>();
         Map<RoutableKey, Node.Id> longestAt = new HashMap<>();
+        Map<RoutableKey, accord.primitives.Timestamp> longestTs = new HashMap<>();
+        List<Map.Entry<Node.Id, Map.Entry<RoutableKey, Timestamped<int[]>>>> deferred = new ArrayList<>();
         for (Node node : nodes)
         {
             NavigableMap<RoutableKey, Timestamped<int[]>> data = ((ListStore) node.commandStores().dataStore()).copyOfCurrentData();
             for (Map.Entry<RoutableKey, Timestamped<int[]>> e : data.entrySet())
             {
                 int[] values = e.getValue().data;
+                // (Track A R69) a value with blind appends at a replica that cannot yet read the key (not bootstrapped)
+                // may lack the writes before its bootstrap, which it holds once its fetch completes (merged by union:
+                // ListStore.BlindValue); not comparable until then. Full values are self-contained and always compared
+                if (ListStore.hasBlindAppends(e.getValue()) && !readable(node, e.getKey()))
+                {
+                    deferred.add(Map.entry(node.id(), e));
+                    continue;
+                }
                 int[] prev = longest.get(e.getKey());
                 if (prev == null)
                 {
                     longest.put(e.getKey(), values);
                     longestAt.put(e.getKey(), node.id());
+                    longestTs.put(e.getKey(), e.getValue().timestamp);
                     continue;
                 }
 
@@ -384,8 +408,25 @@ public class ReplicaAgreement implements Oracle
                 {
                     longest.put(e.getKey(), values);
                     longestAt.put(e.getKey(), node.id());
+                    longestTs.put(e.getKey(), e.getValue().timestamp);
                 }
             }
+        }
+        // (Track A R69) the deferred values: their blind appends up to the longest value's timestamp (which it holds,
+        // as values are complete through their timestamp) must be a contiguous run of it (writes after a replica's
+        // bootstrap apply in order, so its appends after its last full value are consecutive writes)
+        for (Map.Entry<Node.Id, Map.Entry<RoutableKey, Timestamped<int[]>>> d : deferred)
+        {
+            RoutableKey key = d.getValue().getKey();
+            int[] ref = longest.get(key);
+            if (ref == null) continue;
+            int[] appended = ListStore.blindAppendsUpTo(d.getValue().getValue(), longestTs.get(key));
+            if (appended.length == 0) continue;
+            boolean found = false;
+            for (int p = 0 ; !found && p + appended.length <= ref.length ; ++p)
+                found = Arrays.equals(ref, p, p + appended.length, appended, 0, appended.length);
+            if (!found)
+                throw new Disagreement(key + " has blind appends " + Arrays.toString(appended) + " at " + d.getKey() + " (not bootstrapped) not in " + Arrays.toString(ref) + " at " + longestAt.get(key));
         }
     }
 }

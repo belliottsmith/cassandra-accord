@@ -46,8 +46,9 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
     private final Function<? super CommandStore, AsyncExecutor> executor;
     /**
      * a blind write's (Track A R52; {@link ListUpdate#blind}): each key's value is the one int to append to the key's
-     * list as the replica holds it when applying (Accord's per-key execution order makes that list the same at every
-     * replica); reapplying at the same executeAt is a no-op
+     * list, as an element at the write's executeAt merged by union with the replica's value and any fetched value
+     * (R69, {@link ListStore.BlindValue}; was an append to the replica's local latest value, wrong at a joining replica
+     * that applies the write before it holds an earlier write's fetched value); reapplying at the same executeAt is a no-op
      */
     public final boolean blind;
 
@@ -86,13 +87,12 @@ public class ListWrite extends TreeMap<Key, int[]> implements Write.InMemoryWrit
         int[] data = get(key);
         if (blind)
         {
-            Timestamped<int[]> prev = dataStore.latest((Key)key);
-            if (prev.timestamp.equals(executeAt))
-                return AsyncChains.success(null);
-            Invariants.require(prev.timestamp.compareTo(executeAt) < 0, "blind write at %s applied after a later write at %s", executeAt, prev.timestamp);
-            int[] appended = Arrays.copyOf(prev.data, prev.data.length + 1);
-            appended[prev.data.length] = data[0];
-            data = appended;
+            // (Track A R69) a timestamped element merged by union with what the replica holds or later fetches
+            // (ListStore.BlindValue): not an append to the local latest value, which a joining replica may not yet
+            // hold (BC's Request 27); reapplying at the same executeAt is a no-op
+            dataStore.appendBlind((Key)key, executeAt, data[0]);
+            logger.trace("WRITE on {} at {} key:{} -> {} (blind {})", dataStore.node, executeAt, key, dataStore.latest((Key)key), data[0]);
+            return AsyncChains.success(null);
         }
         dataStore.write((Key)key, executeAt, data);
         logger.trace("WRITE on {} at {} key:{} -> {}", dataStore.node, executeAt, key, data);
