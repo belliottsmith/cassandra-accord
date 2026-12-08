@@ -4,6 +4,41 @@ Owner: Track A agent (`../wt-A`, branch `track-A`). PLAN.md section 7, Track A; 
 
 ## Status
 
+- **2026-12-09 (BC's review of R69's check, Request 28 (b); checkpoint R70).** `track-A` fast-forwarded to
+  directed-burntest cf34464d. **Commit `6a7bde7a`.**
+  - **The deferred check, strengthened** (`ReplicaAgreement.checkData(nodes, stats, executes)`; a deferred value = a
+    BlindValue at a replica with no current store that owns and can read the key):
+    (a) its **base** is always compared as a prefix with every other value (bases are self-contained);
+    (b) **no extra or altered append:** each append must be a write some replica applied (new per-store record
+    `ListStore.applied(key)`: txnId, blind?, data, by executeAt; recorded in `ListWrite.applySync`, kept across
+    restarts/clears) with the same element, by a transaction `checkCommands` found decided at that executeAt (applies
+    at different replicas with the same executeAt must agree too). Not "applied here": appends also arrive by fetch
+    (found by the check itself: genome 7848156936113388031, node 2 held a fetched append);
+    (c) **no lost write:** every write to the key applied anywhere with executeAt in (base, latest append], whose TxnId
+    is in an epoch since which the replica owns the key without a break (`ownedSince`, from RangesForEpoch) and, if
+    its bootstrap has begun, at or after its bootstrap point (`bootstrapPoint`: the start of the latest run of
+    `bootstrapBeganAt` entries holding the key), must be among its appends and must not be a full write. Earlier
+    TxnIds (the bootstrap's smear) may be absent. BC's anchor "bootstrap point B" alone was not available: in all four
+    reproducers the bootstrap had not begun (`bootstrapBeganAt` had no entry for the key), so ownership epoch anchors
+    it (writes coordinated with the replica as a member);
+    (d) **counted:** `OracleStats.deferredData` / `deferredUnanchored` (in its toString, so FaultBench's report line),
+    Inventory `run: deferred data checks [unanchored]` (per run; checkData runs at every oracle check, so counts
+    accumulate per check). Unanchored = the replica no longer owns the key: only (a)+(b) apply.
+  - **Verification:** BC's four reproducers pass, with and without `-data-latency`. **Mutation:** clearing the
+    replica's appends from (c)'s comparison makes all four fail with "lacks blind append ..." (anchored at owner since
+    epoch 2), so (c) is live there. Inventory control-epochs (Scenario, keys 2, blind writes, 1000 runs): no failure;
+    4.1% of runs defer (mean 158 checks where present), 3.7% have unanchored ones (mean 163): most deferrals are
+    former owners. **Open (to BC/coordinator):** former owners could be anchored on their ownership interval
+    (writes coordinated while a member); not done (unsure that a leaving replica applies those). Control check
+    (`bench/A-bw-epochs-ctl4-{lat,nolat}`, control-epochs + privileged-epochs-fixed, 1 x 300 s each, ~0.33 CPU-h): no
+    agreement failure; one invariant with `-data-latency` (control-epochs genome 4539422836728735246:
+    `ListUpdate.apply` prev null, the class of BC's StableThenRead slice diagnosis, Request 28 (a)/(c)). Total ~0.45
+    CPU-h, 1 core.
+  - **Gates:** Fingerprints identical (Scenario 3b97ed3b913d544d, schedule 0e94702cd5b4de5b, known-schedule
+    3cf0678e96851ea3, features df5d89b621b8416c); KnownDetections, DirectedHarness, DirectedBurnTest, FeatureCoverage,
+    ExplainerSync, ParallelBenchHeldOut, WritesTest, ListStoreBlindTest pass; BurnTest -s 1 956/0/41/2/1.
+  - **Requests:** none new (R68's stands). **Checkpoint R70.**
+
 - **2026-12-08 (BC's Request 27: the blind-writes x epochs artefact; checkpoint R69).** `track-A` fast-forwarded to
   directed-burntest 7910c86f. **Commit `4d6ef1e2`.**
   - **Fix (1), the data model:** `ListStore.BlindValue` (a `Timestamped<int[]>`): the last full value written (its
