@@ -2323,6 +2323,12 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   path; search for harm on the without-deps path. Sighting: a FaultBench line (recover-rejects-for-non-elector's name and
   description; four epoch config names).
 
+- **01:56, A R68 (notes, merged):** leave-one-out Request from G6 (arms G6, TJ, noCrash, noG6, noElect, noRel,
+  noShared; four slow faults 1.5M per arm, discard 1M; noCrash's new combination on the 8 controls; thresholds fixed:
+  the gap must reproduce; a mechanism costs if its removal gives >= 1.33x G6 at p < 0.05, carries the loss if it also
+  recovers >= half the gap). **Queue 76** after 72, ~34 CPU-h (~9 h). Caveat: medium-path-quorum's activation shares
+  before/after BC's e7ee1b3b are not comparable (failure counts are).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
