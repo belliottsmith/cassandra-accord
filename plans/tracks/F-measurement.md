@@ -2336,6 +2336,11 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   run even forced; the finding's genome fails with with-deps forced and passes with without-deps (fast quorum 5 vs its
   4 local votes). Only with-deps is shown to cause harm.
 
+- **02:51, queue 72 done (BC Request 23, timed data store): false positives NOT clean, Scenario director only:** keys 2 +
+  blind writes: 4 agreement Disagreements on control-epochs and privileged-epochs-fixed (replicas hold different values
+  for a key); keys 1: privileged-epochs-fixed invariant IllegalStateException (and one over-budget). Schedule-director
+  lines clean. BC diagnosing (timed-store artefact with epochs/bootstrap, or a real bug). Queue 76 (LOO) started.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
