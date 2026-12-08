@@ -2314,6 +2314,15 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   ProtocolModifiers comment (l.745-770) showed 11 fault switches' descriptions (UNSEEN status unknown; unused).
   **For the user:** Request 24 (report to the Accord authors; extend NP5 to this combination; or a test-side workaround).
 
+- **01:43, BC merged (`e7ee1b3b`, `a7572526`, notes `793f888a`; merge `0619f498`; gates pass, BurnTest unchanged):**
+  Request 25 attribution fixes (medium-path-quorum's fault set gains FAST_QUORUM_MEDIUM_PATH; `Propose.mergeDeps` counts
+  a lost dep on any key: main code, counting only): known-schedule `3cf0678e96851ea3` (run lines identical; corpus
+  activation tally only). **NP6_DEPS_PLUS_NO_MEDIUM_PATH** (option `-deps-plus-no-medium-path`, off; tagged GENERAL): fires
+  at the finding's recovery commit; on controls 0 off vs 2.3-4.5e-3 per run on (the paper deviation is common, harm
+  rare; all 8 replayed hits NP6, with-deps and without-deps paths). Request 26 (approved): narrow NP6 to the with-deps
+  path; search for harm on the without-deps path. Sighting: a FaultBench line (recover-rejects-for-non-elector's name and
+  description; four epoch config names).
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
