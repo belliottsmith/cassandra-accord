@@ -2371,6 +2371,14 @@ constructed for them (deliberately, to keep the group held out). The old notes s
   hazard: the timed store's delayed ListRead uses the SafeCommandStore after its task. Approved: BC's fault-free search
   without -data-latency (~1 CPU-h) and the timed-store fix; A the stronger check.
 
+- **04:51, A R70 merged (`6a7bde7a`/`38a8c1c9`; Fingerprints identical; tests pass; BurnTest unchanged):** the deferred
+  data check strengthened per BC: base always a prefix; every append a write some replica applied by a transaction
+  decided at that executeAt (`ListStore.applied`); no lost writes since the replica's ownership epoch and bootstrap
+  point; deferred comparisons counted (OracleStats, Inventory: 4.1% of control-epochs runs, mostly replicas that left the
+  key, where only the first two rules apply). Mutation test: clearing appends makes BC's reproducers fail. Control check
+  clean of agreement failures; one more empty-read invariant (control-epochs 4539422836728735246, with -data-latency):
+  BC's StableThenRead class.
+
 ## Next
 - Tuning notes for the meta-randomisation work: topology (R48: rf mix 3 0.05 / 5 0.30 / 6 0.05 / 7 0.40 / 9 0.20
   or the cheaper 5 0.40 / 7 0.35 / 9 0.15; larger rf cost per CPU-hour at 1-2 transactions); workload distribution.
