@@ -79,6 +79,29 @@ public abstract class CheckShards<R, U extends Participants<?>> extends ReadCoor
         return node.topology().active().preciseEpochs(contact, txnId.epoch(), epoch, ALL);
     }
 
+    /**
+     * A sync point is durable only at a quorum of every epoch it executes in, including earlier epochs that are not
+     * retired (see {@code SyncPointAdapter.forExecution}), which we may not have queried.
+     */
+    @Override
+    protected Success quorumSuccess()
+    {
+        if (!txnId.isSyncPoint())
+            return Success.Quorum;
+
+        try
+        {
+            Topologies execution = node.topology().active().withUncompletedEpochs(query, txnId, txnId, ALL);
+            if (execution.oldestEpoch() >= topologies().oldestEpoch())
+                return Success.Quorum;
+        }
+        catch (TopologyException e)
+        {
+            // conservatively assume we have not queried every epoch the sync point executes in
+        }
+        return Success.QuorumOfQueriedEpochs;
+    }
+
     @Override
     protected void contact(Id id)
     {

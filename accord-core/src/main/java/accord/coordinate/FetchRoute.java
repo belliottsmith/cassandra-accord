@@ -42,7 +42,6 @@ import static accord.coordinate.Infer.InvalidIf.NotKnownToBeInvalid;
 import static accord.coordinate.Infer.InvalidateAndCallback.locallyInvalidateAndCallback;
 import static accord.local.CommandStores.*;
 import static accord.primitives.Known.Nothing;
-import static accord.primitives.WithQuorum.HasQuorum;
 
 /**
  * Find some Route for a txnId using some known participants
@@ -166,7 +165,7 @@ public class FetchRoute extends CheckShards<Route<?>, Participants<?>>
                 break;
 
             case Unknown:
-                if (withQuorum == HasQuorum && found.canProposeInvalidation())
+                if (withQuorum.hasQuorum() && found.canProposeInvalidation())
                 {
                     Invalidate.invalidate(node, txnId, participants, false, reportTo, (outcome, throwable) -> callback.accept(null, throwable));
                     break;

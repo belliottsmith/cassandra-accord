@@ -18,12 +18,14 @@
 
 package accord.local;
 
+import java.util.Arrays;
 import java.util.NavigableMap;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 import com.google.common.annotations.VisibleForTesting;
 
+import accord.api.ProtocolModifiers;
 import accord.api.RoutingKey;
 import accord.local.MaxDecidedRX.DecidedRX;
 import accord.local.RedundantBefore.Bounds;
@@ -32,6 +34,7 @@ import accord.primitives.PartialDeps;
 import accord.primitives.Participants;
 import accord.primitives.Range;
 import accord.primitives.Ranges;
+import accord.primitives.RoutingKeys;
 import accord.primitives.SaveStatus;
 import accord.primitives.Status;
 import accord.primitives.Status.Durability;
@@ -56,7 +59,6 @@ import static accord.local.CommandSummaries.SummaryStatus.NOTACCEPTED;
 import static accord.local.CommandSummaries.SummaryStatus.PREACCEPTED;
 import static accord.local.FindKeys.DECLARED;
 import static accord.local.MaxDecidedRX.forDeps;
-import static accord.local.RedundantStatus.Property.QUORUM_APPLIED;
 import static accord.primitives.Known.KnownDeps.NoDeps;
 import static accord.primitives.Routables.Slice.Minimal;
 import static accord.primitives.SaveStatus.PreAcceptedPrivCoord;
@@ -94,6 +96,20 @@ public interface CommandSummaries
         IS_NOT_PROPOSED_OR_STABLE_DEP;
 
         private static final IsDep[] IS_DEPS = values();
+
+        /**
+         * The verdict for a participant on which the transaction does have the queried transaction as a dependency,
+         * given this verdict for one on which it does not
+         */
+        IsDep witnessed()
+        {
+            switch (this)
+            {
+                default: throw UnhandledEnum.invalid(this);
+                case IS_NOT_COORD_DEP: return IS_COORD_DEP;
+                case IS_NOT_PROPOSED_OR_STABLE_DEP: return IS_PROPOSED_OR_STABLE_DEP;
+            }
+        }
     }
 
     enum Relevance
@@ -151,17 +167,42 @@ public interface CommandSummaries
         final @Nullable Timestamp executeAt;
         final int encoded;
         final Unseekables<?> participants;
+        /**
+         * If non-null, the participants on which this transaction has the queried transaction as a dependency, where
+         * it does not on the remaining participants; {@link #isDep()} then reports the verdict for the latter.
+         */
+        final @Nullable Unseekables<?> depOn;
 
         public Summary slice(Ranges ranges)
         {
-            return new Summary(this, this.executeAt, encoded, participants.slice(ranges, Minimal));
+            Unseekables<?> participants = this.participants.slice(ranges, Minimal);
+            if (depOn == null)
+                return new Summary(this, executeAt, encoded, participants, null);
+
+            Unseekables<?> depOn = this.depOn.slice(ranges, Minimal);
+            if (depOn.isEmpty())
+                return new Summary(this, executeAt, encoded, participants, null);
+            if (depOn.containsAll(participants))
+                return new Summary(this, executeAt, withIsDep(encoded, isDep().witnessed()), participants, null);
+            return new Summary(this, executeAt, encoded, participants, depOn);
         }
 
         @VisibleForTesting
         public Summary(@Nonnull TxnId txnId, @Nullable Timestamp executeAt, @Nonnull SummaryStatus status, @Nonnull Durability durability, IsDep dep, Relevance relevance, Unseekables<?> participants)
         {
+            this(txnId, executeAt, status, durability, dep, relevance, participants, null);
+        }
+
+        /**
+         * @param depOn if non-null, the participants on which {@code dep} does not hold, as we have the queried
+         *              transaction as a dependency there (see {@link IsDep#witnessed()})
+         */
+        public Summary(@Nonnull TxnId txnId, @Nullable Timestamp executeAt, @Nonnull SummaryStatus status, @Nonnull Durability durability, IsDep dep, Relevance relevance, Unseekables<?> participants, @Nullable Unseekables<?> depOn)
+        {
             super(txnId);
+            Invariants.require(depOn == null || (dep != null && !depOn.isEmpty() && participants.containsAll(depOn)));
             this.participants = participants;
+            this.depOn = depOn;
             this.executeAt = txnId.equals(executeAt) ? this : executeAt;
             this.encoded = Invariants.nonNull(status).ordinal()
                            | (dep == null ? Integer.MIN_VALUE : (dep.ordinal() << IS_DEP_SHIFT))
@@ -169,17 +210,18 @@ public interface CommandSummaries
                            | (relevance.encoded << RELEVANCE_SHIFT);
         }
 
-        private Summary(@Nonnull TxnId txnId, @Nullable Timestamp executeAt, int encoded, Unseekables<?> participants)
+        private Summary(@Nonnull TxnId txnId, @Nullable Timestamp executeAt, int encoded, Unseekables<?> participants, @Nullable Unseekables<?> depOn)
         {
             super(txnId);
             this.participants = participants;
+            this.depOn = depOn;
             this.executeAt = executeAt == txnId || txnId.equals(executeAt) ? this : executeAt;
             this.encoded = encoded;
         }
 
-        public boolean is(IsDep isDep)
+        private static int withIsDep(int encoded, IsDep dep)
         {
-            return (encoded >> IS_DEP_SHIFT) == isDep.ordinal();
+            return (encoded & ~(IS_DEP_MASK << IS_DEP_SHIFT)) | (dep.ordinal() << IS_DEP_SHIFT);
         }
 
         public boolean is(Relevance relevance)
@@ -192,6 +234,17 @@ public interface CommandSummaries
             if (encoded < 0)
                 return null;
             return IsDep.IS_DEPS[(encoded >>> IS_DEP_SHIFT) & IS_DEP_MASK];
+        }
+
+        /**
+         * @param participant one of {@link #participants}
+         */
+        public IsDep isDep(Unseekable participant)
+        {
+            IsDep isDep = isDep();
+            if (depOn == null || !depOn.containsAll(CommandSummaries.singleton(participant)))
+                return isDep;
+            return isDep.witnessed();
         }
 
         public Durability durability()
@@ -238,6 +291,7 @@ public interface CommandSummaries
                    ", executeAt=" + plainExecuteAt() +
                    ", saveStatus=" + status() +
                    ", isDep=" + isDep() +
+                   (depOn == null ? "" : ", except on " + depOn) +
                    ", relevance=" + relevance() +
                    '}';
         }
@@ -274,7 +328,11 @@ public interface CommandSummaries
             Invariants.require(primaryTxnId != null);
             TxnId minTxnId = redundantBefore.min(keysOrRanges, Bounds::gcBefore);
             Kinds kinds = primaryTxnId.witnesses().or(findKeys == FindKeys.SUPERSEDING ? primaryTxnId.witnessedBy() : Nothing);
-            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint)) // the main distinction between RX and RV is that RV doesn't filter out decided transactions
+            // RV does not filter decided transactions. Nor do we when finding superseding transactions: a key whose
+            // transactions are all decided by an earlier sync point may still hold one that
+            // executes after primaryTxnId without witnessing it. Today only a sync point may filter, and its recovery
+            // never infers a fast path from superseding transactions, but we should not rely on this.
+            if (!primaryTxnId.is(Txn.Kind.ExclusiveSyncPoint) || findKeys == FindKeys.SUPERSEDING || !ProtocolModifiers.syncPointsOmitDecidedDependencies())
                 maxDecidedRX = null;
             return factory.create(param, redundantBefore, maxDecidedRX, primaryTxnId, keysOrRanges, kinds, minTxnId, executeAt, findKeys);
         }
@@ -319,8 +377,8 @@ public interface CommandSummaries
         /**
          * Whether we must load a key whose latest transaction is {@code last}.
          * <p>
-         * Note that we do not need to consider any undecided transaction: we skip a key only if a quorum has applied
-         * {@code last}, and so every transaction of the key, which must then be decided at a quorum.
+         * As {@link DepsCalculator.MinDependencyCalculator#include}, we may skip a key whose transactions are all
+         * decided by an earlier sync point, whether or not they are themselves decided.
          */
         public boolean isRelevant(RoutingKey key, TxnId last)
         {
@@ -334,17 +392,11 @@ public interface CommandSummaries
                 return true;
 
             // TODO (expected): can we improve our inferences to avoid looping?
-            if (decidedRx == null || !decidedRx.excludeDecided(last))
-            {
-                DecidedRX decidedRx = maxDecidedRX.forDeps(key, primaryTxnId);
-                if (decidedRx == null || decidedRx.includeDecided(last))
-                    return true;
-            }
+            if (decidedRx != null && decidedRx.excludeDecided(last))
+                return false;
 
-            // Every transaction of the key is decided by an earlier sync point, but skipping the key omits them all
-            // from our dependencies, which may mislead their recovery (see DepsCalculator.MinDependencyCalculator.include).
-            // We cannot see their durability here, so skip only if a quorum has applied them all.
-            return !redundantBefore.status(last, null, key).all(QUORUM_APPLIED);
+            DecidedRX decidedForKey = maxDecidedRX.forDeps(key, primaryTxnId);
+            return decidedForKey == null || decidedForKey.includeDecided(last);
         }
 
         /**
@@ -361,11 +413,9 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return true;
 
+            // if non-null, this is the minimum over the range
             DecidedRX decidedRx = maxDecidedRX.forDeps(range, primaryTxnId);
-            if (decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0)
-                return true;
-
-            return !redundantBefore.status(maxLast, null, Ranges.of(range)).all(QUORUM_APPLIED);
+            return decidedRx == null || maxLast.compareTo(decidedRx.hlcBound) >= 0;
         }
 
         public boolean shouldRecordFutureRx(TxnId txnId, SummaryStatus status)
@@ -452,8 +502,8 @@ public interface CommandSummaries
             if (primaryExecuteAt.compareTo(txnId) < 0 || !primaryTxnId.witnesses(txnId))
                 return atLeast;
 
-            boolean mayFilterAsDecided = maxDecidedRX != null && (txnId.isSyncPoint() || (durability != null && durability.isDurablyCommitted()));
-            if (!mayFilterAsDecided)
+            // RV does not filter decided transactions
+            if (maxDecidedRX == null)
                 return atLeast.or(ACTIVE);
 
             if (decidedRx != null && decidedRx.excludeDecided(txnId))
@@ -463,7 +513,7 @@ public interface CommandSummaries
                 return atLeast.or(ACTIVE);
 
             DecidedRX decidedRx = forDeps(maxDecidedRX, participants, primaryTxnId);
-            return atLeast.or(decidedRx == null || decidedRx.includeDecided(txnId) ? ACTIVE : IRRELEVANT);
+            return decidedRx == null || decidedRx.includeDecided(txnId) ? atLeast.or(ACTIVE) : atLeast;
         }
 
         private Relevance supersedingRelevance(TxnId txnId, @Nullable SaveStatus saveStatus, @Nullable Timestamp executeAt, @Nullable Unseekables<?> participants)
@@ -569,6 +619,7 @@ public interface CommandSummaries
         {
             touches = touches.intersecting(searchFor, Minimal);
             IsDep isDep = findKeys == FindKeys.SUPERSEDING ? IsDep.NOT_ELIGIBLE : null;
+            Unseekables<?> depOn = null;
             switch (relevance)
             {
                 default: throw new UnhandledEnum(relevance);
@@ -586,25 +637,61 @@ public interface CommandSummaries
                     else if (deps != null)
                     {
                         boolean isCoordDeps = saveStatus.summary.compareTo(ACCEPTED) < 0;
-                        boolean isAnyDep = depTester.test(deps, primaryTxnId, touches);
-                        isDep = isAnyDep ? (isCoordDeps ? IsDep.IS_COORD_DEP : IsDep.IS_PROPOSED_OR_STABLE_DEP)
-                                         : (isCoordDeps ? IsDep.IS_NOT_COORD_DEP : IsDep.IS_NOT_PROPOSED_OR_STABLE_DEP);
+                        boolean isDepOnAll = depTester.test(deps, primaryTxnId, touches);
+                        isDep = isDepOnAll ? (isCoordDeps ? IsDep.IS_COORD_DEP : IsDep.IS_PROPOSED_OR_STABLE_DEP)
+                                           : (isCoordDeps ? IsDep.IS_NOT_COORD_DEP : IsDep.IS_NOT_PROPOSED_OR_STABLE_DEP);
+                        // we may have primaryTxnId as a dependency on only some participants, e.g. a sync point that
+                        // omits it where an earlier sync point decided it (see MaxDecidedRX)
+                        if (!isDepOnAll && touches.size() > 1)
+                            depOn = depOn(touches, deps, depTester);
                     }
                     else Invariants.require(txnId.isSyncPoint() && (saveStatus.summary == PREACCEPTED || saveStatus.summary == NOTACCEPTED));
                 case MAYBE_BOTH:
                 case MAYBE_SUPERSEDING:
                 case ACTIVE:
             }
-            return construct(txnId, executeAt, saveStatus.summary, durability, isDep, relevance, touches);
-
+            return construct(txnId, executeAt, saveStatus.summary, durability, isDep, relevance, touches, depOn);
         }
 
-        protected Summary construct(TxnId txnId, Timestamp executeAt, SummaryStatus summaryStatus, Durability durability, IsDep isDep, Relevance relevance, Unseekables<?> participants)
+        /**
+         * @return the participants on which primaryTxnId is a dependency, or null if none
+         */
+        private <P> Unseekables<?> depOn(Participants<?> touches, P deps, TriPredicate<P, TxnId, Unseekables<?>> depTester)
         {
-            return new Summary(txnId, executeAt, summaryStatus, durability, isDep, relevance, participants);
+            Unseekable[] depOn = new Unseekable[touches.size()];
+            int count = 0;
+            for (Unseekable participant : touches)
+            {
+                if (depTester.test(deps, primaryTxnId, CommandSummaries.singleton(participant)))
+                    depOn[count++] = participant;
+            }
+            if (count == 0)
+                return null;
+
+            switch (touches.domain())
+            {
+                default: throw UnhandledEnum.unknown(touches.domain());
+                case Range: return Ranges.ofSortedAndDeoverlapped(Arrays.copyOf(depOn, count, Range[].class));
+                case Key: return RoutingKeys.ofSortedUnique(Arrays.copyOf(depOn, count, RoutingKey[].class));
+            }
+        }
+
+        protected Summary construct(TxnId txnId, Timestamp executeAt, SummaryStatus summaryStatus, Durability durability, IsDep isDep, Relevance relevance, Unseekables<?> participants, @Nullable Unseekables<?> depOn)
+        {
+            return new Summary(txnId, executeAt, summaryStatus, durability, isDep, relevance, participants, depOn);
         }
     }
     
+    static Unseekables<?> singleton(Unseekable participant)
+    {
+        switch (participant.domain())
+        {
+            default: throw UnhandledEnum.unknown(participant.domain());
+            case Range: return Ranges.of((Range) participant);
+            case Key: return RoutingKeys.of((RoutingKey) participant);
+        }
+    }
+
     interface ActiveCommandVisitor<P1, P2>
     {
         void visit(P1 p1, P2 p2, SummaryStatus status, Durability durability, Unseekable keyOrRange, TxnId txnId);
@@ -656,10 +743,9 @@ public interface CommandSummaries
                     Timestamp executeAt = value.plainExecuteAt();
                     Invariants.require(executeAt != null);
                     SummaryStatus status = value.status();
-                    IsDep dep = value.isDep();
                     for (Unseekable participant : overlapping)
                     {
-                        if (!visit.visit(participant, value.plainTxnId(), executeAt, status, dep, NotDurable))
+                        if (!visit.visit(participant, value.plainTxnId(), executeAt, status, value.isDep(participant), NotDurable))
                             return false;
                     }
                 }

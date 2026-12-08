@@ -20,5 +20,22 @@ package accord.primitives;
 
 public enum WithQuorum
 {
-    HasQuorum, NoQuorum
+    /**
+     * A quorum of every epoch whose replicas may know the transaction's outcome, so its durability may be inferred.
+     */
+    HasQuorum,
+
+    /**
+     * A quorum of every epoch queried, which omits some earlier epoch a sync point also executes in (one not retired).
+     * Inferences that need a quorum of the coordination epoch hold, but not about the sync point's durability:
+     * it is durable only once it reaches a quorum of every such epoch (see Persist).
+     */
+    HasQuorumOfQueriedEpochs,
+
+    NoQuorum;
+
+    public boolean hasQuorum()
+    {
+        return this != NoQuorum;
+    }
 }

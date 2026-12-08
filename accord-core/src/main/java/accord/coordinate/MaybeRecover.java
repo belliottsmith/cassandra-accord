@@ -35,7 +35,6 @@ import accord.utils.UnhandledEnum;
 import static accord.coordinate.Infer.InvalidateAndCallback.locallyInvalidateAndCallback;
 import static accord.messages.Commit.Invalidate.commitInvalidate;
 import static accord.primitives.Known.Outcome.Unknown;
-import static accord.primitives.WithQuorum.HasQuorum;
 
 /**
  * A result of null indicates the transaction is globally persistent
@@ -117,7 +116,7 @@ public class MaybeRecover extends CheckShards<Outcome, Route<?>>
                     // may be disseminated globally. However, if all shards are erased then the outcome must be
                     // decided locally by the application of GC points.
                     // TODO (expected): replicas may be stale in this case, and should detect this and stop attempting to coordinate/invalidate.
-                    if (success.withQuorum == HasQuorum && known.canProposeInvalidation() && !Route.isFullRoute(full.route))
+                    if (success.withQuorum.hasQuorum() && known.canProposeInvalidation() && !Route.isFullRoute(full.route))
                     {
                         if (tracing != null)
                             tracing.trace(null, "found quorum permitting invalidation: " + known);

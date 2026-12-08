@@ -49,6 +49,7 @@ import accord.utils.Rethrowable;
 import org.agrona.collections.IntHashSet;
 
 import static accord.primitives.WithQuorum.HasQuorum;
+import static accord.primitives.WithQuorum.HasQuorumOfQueriedEpochs;
 import static accord.primitives.WithQuorum.NoQuorum;
 import static accord.utils.Invariants.debug;
 import static accord.utils.Invariants.illegalState;
@@ -100,7 +101,7 @@ public abstract class ReadCoordinator<Result, Reply extends accord.messages.Repl
 
     protected enum Success
     {
-        Quorum(HasQuorum), Success(NoQuorum);
+        Quorum(HasQuorum), QuorumOfQueriedEpochs(HasQuorumOfQueriedEpochs), Success(NoQuorum);
 
         public final WithQuorum withQuorum;
 
@@ -136,6 +137,12 @@ public abstract class ReadCoordinator<Result, Reply extends accord.messages.Repl
 
     protected abstract Action process(Id from, Reply reply);
     protected abstract void onDone(Success success, Throwable failure);
+
+    protected Success quorumSuccess()
+    {
+        return Success.Quorum;
+    }
+
     protected abstract void contact(Id to);
 
     // TODO (desired): this isn't very clean way of integrating these responses
@@ -363,7 +370,7 @@ public abstract class ReadCoordinator<Result, Reply extends accord.messages.Repl
                 break;
             case Success:
                 Invariants.require(!isDone);
-                Success success = waitingOnData == 0 ? Success.Success : Success.Quorum;
+                Success success = waitingOnData == 0 ? Success.Success : quorumSuccess();
                 invokeOnDone(success, null);
                 if (tracing != null)
                     tracing.trace(null, "finishing with %s", success);

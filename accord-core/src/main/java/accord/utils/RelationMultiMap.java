@@ -86,12 +86,11 @@ public class RelationMultiMap
         int compareValues(V a, V b);
         ObjectBuffers<K> cachedKeys();
         ObjectBuffers<V> cachedValues();
-    }
-
-    public interface MergeAdapter<K, V> extends Adapter<K, V>
-    {
+        // combine two equal keys (or values) that may differ in other respects, e.g. TxnId flags; null keeps the first
         default BiFunction<K, K, K> keyMerger() { return null; }
         default BiFunction<V, V, V> valueMerger() { return null; }
+        default boolean identicalKey(K k1, K k2) { return k1.equals(k2); }
+        default boolean identicalValue(V v1, V v2) { return v1.equals(v2); }
     }
 
     // TODO (desired): cache this object per thread
@@ -176,13 +175,15 @@ public class RelationMultiMap
             {
                 // TODO (low priority, efficiency): this allocates a significant amount of memory: would be preferable to be able to sort using a pre-defined scratch buffer
                 Arrays.sort(keysToValues, keyOffset, totalCount, adapter.valueComparator());
-                int removed = 0;
+                BiFunction<V, V, V> valueMerger = adapter.valueMerger();
+                int count = keyOffset + 1;
                 for (int i = keyOffset + 1 ; i < totalCount ; ++i)
                 {
-                    if (adapter.compareValues(keysToValues[i - 1], keysToValues[i]) == 0) ++removed;
-                    else if (removed > 0) keysToValues[i - removed] = keysToValues[i];
+                    V prev = keysToValues[count - 1], next = keysToValues[i];
+                    if (adapter.compareValues(prev, next) != 0) keysToValues[count++] = next;
+                    else if (valueMerger != null) keysToValues[count - 1] = valueMerger.apply(prev, next);
                 }
-                totalCount -= removed;
+                totalCount = count;
             }
 
             keyLimits[keyCount - 1] = totalCount;
@@ -209,6 +210,12 @@ public class RelationMultiMap
         protected void updateLast(V value)
         {
             keysToValues[totalCount - 1] = value;
+        }
+
+        protected void updateLastKey(K key)
+        {
+            Invariants.require(adapter.compareKeys(keys[keyCount - 1], key) == 0);
+            keys[keyCount - 1] = key;
         }
 
         protected V penultimateKeyValue()
@@ -256,11 +263,13 @@ public class RelationMultiMap
             V[] uniqueValues = cachedValues.get(totalCount);
             System.arraycopy(keysToValues, 0, uniqueValues, 0, totalCount);
             Arrays.sort(uniqueValues, 0, totalCount, adapter.valueComparator());
+            BiFunction<V, V, V> valueMerger = adapter.valueMerger();
             int valueCount = 1;
             for (int i = 1 ; i < totalCount ; ++i)
             {
-                if (0 != adapter.compareValues(uniqueValues[valueCount - 1], uniqueValues[i]))
-                    uniqueValues[valueCount++] = uniqueValues[i];
+                V prev = uniqueValues[valueCount - 1], next = uniqueValues[i];
+                if (0 != adapter.compareValues(prev, next)) uniqueValues[valueCount++] = next;
+                else if (valueMerger != null) uniqueValues[valueCount - 1] = valueMerger.apply(prev, next);
             }
 
             V[] values = cachedValues.complete(uniqueValues, valueCount);
@@ -346,7 +355,7 @@ public class RelationMultiMap
      */
     public static class LinearMerger<K, V, T> extends PassThroughObjectAndIntBuffers<V> implements Constructor<K, V, Object>, AutoCloseable
     {
-        final MergeAdapter<K, V> adapter;
+        final Adapter<K, V> adapter;
         final PassThroughObjectBuffers<K> keyBuffers;
         K[] prevKeys, nextKeys;
         V[] prevValues, nextValues;
@@ -354,7 +363,7 @@ public class RelationMultiMap
         int prevKeysLength, prevValuesLength, prevKeysToValuesLength;
         T prev, next;
 
-        public LinearMerger(MergeAdapter<K, V> adapter)
+        public LinearMerger(Adapter<K, V> adapter)
         {
             super(adapter.cachedValues(), cachedInts());
             this.keyBuffers = new PassThroughObjectBuffers<>(adapter.cachedKeys());
@@ -381,9 +390,10 @@ public class RelationMultiMap
                     realDiscard(prevValues, prevValuesLength);
                 prevValues = values;
                 prevValuesLength = values == nextValues ? -1 : valuesLength;
-                isNext &= valuesLength == nextValues.length;
                 isPrev = false;
             }
+            // values equal to nextValues may still differ from them in flags (see the adapter's valueMerger); identity means we're reusing them
+            isNext &= values == nextValues;
             if (out != prevKeysToValues)
             {
                 if (prevKeysToValuesLength >= 0)
@@ -633,6 +643,18 @@ public class RelationMultiMap
         return true;
     }
 
+    static <T> boolean arraysIdentical(T[] left, T[] right, int length, SymmetricComparator<T> comparator)
+    {
+        if (left.length < length || right.length < length)
+            return false;
+
+        for (int i=0; i<length; i++)
+            if (!comparator.identical(left[i], right[i]))
+                return false;
+
+        return true;
+    }
+
     // TODO (low priority, efficiency): this method supports merging keyToTxnId OR txnIdToKey; we can perhaps save time
     //  and effort when constructing Deps on remote hosts by only producing txnIdToKey with OrderedCollector and serializing
     //  only this, and merging on the recipient before inverting, so that we only have to invert the final assembled deps
@@ -645,7 +667,7 @@ public class RelationMultiMap
                   ObjectBuffers<K> keyBuffers, ObjectBuffers<V> valueBuffers, IntBuffers intBuffers, Constructor<K, V, T> constructor)
     {
         int[] remapLeft = null, remapRight = null, out = null;
-        int outLength = 0, outKeysLength = 0, outValuesLength = 0;
+        int outLength = 0, outKeysLength, outValuesLength;
 
         try
         {
@@ -663,7 +685,8 @@ public class RelationMultiMap
                     && arraysEqual(leftKeys, rightKeys, rightKeysLength)
                 )
             {
-                return constructor.construct(leftKeys, leftKeysLength, leftValues, leftValuesLength, left, leftLength);
+                // out == left ordinarily, only in cases where we merge keys (e.g. TxnId flags) does this not hold
+                return constructor.construct(outKeys, outKeysLength, outValues, outValuesLength, left, leftLength);
             }
 
             int lk = 0, rk = 0, ok = 0, l = leftKeysLength, r = rightKeysLength;
@@ -736,7 +759,12 @@ public class RelationMultiMap
                 }
 
                 if (out == null)
-                    return constructor.construct(leftKeys, leftKeysLength, leftValues, leftValuesLength, left, leftLength);
+                {
+                    if (leftValuesLength == leftValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(leftValues, outValues, leftValuesLength, valueComparator)))
+                        return constructor.construct(leftKeys, leftKeysLength, leftValues, leftValuesLength, left, leftLength);
+
+                    return constructor.construct(leftKeys, leftKeysLength, outValues, outValuesLength, left, leftLength);
+                }
             }
             else if (remapRight == null && outKeys == rightKeys)
             {
@@ -804,7 +832,11 @@ public class RelationMultiMap
                 }
 
                 if (out == null)
-                    return constructor.construct(rightKeys, rightKeysLength, rightValues, rightValuesLength, right, rightLength);
+                {
+                    if (rightValuesLength == rightValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(rightValues, outValues, rightValuesLength, valueComparator)))
+                        return constructor.construct(rightKeys, rightKeysLength, rightValues, rightValuesLength, right, rightLength);
+                    return constructor.construct(rightKeys, rightKeysLength, outValues, outValuesLength, right, rightLength);
+                }
             }
             else
             {

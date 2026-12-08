@@ -34,6 +34,10 @@ import accord.utils.ReducingRangeMap;
 
 import static accord.primitives.Timestamp.Flag.HLC_BOUND;
 
+/**
+ * The latest exclusive sync points that are decided locally and committed at a quorum, by which later sync points may
+ * filter their dependencies. Both conditions are required: see {@code SafeCommandStore#isDurablyDecided}.
+ */
 public class MaxDecidedRX extends ReducingRangeMap<MaxDecidedRX.DecidedRX>
 {
     // TODO (desired): do we care about tracking both any and hlcBound? Should often be the same.

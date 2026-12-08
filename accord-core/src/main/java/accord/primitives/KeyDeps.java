@@ -327,7 +327,7 @@ public class KeyDeps implements Iterable<Map.Entry<RoutingKey, TxnId>>, KeyOrRan
             return linearUnion(
                     this.keys.keys, this.keys.keys.length, this.txnIds, this.txnIds.length, this.keysToTxnIds(), this.keysToTxnIds.length,
                     that.keys.keys, that.keys.keys.length, that.txnIds, that.txnIds.length, that.keysToTxnIds(), that.keysToTxnIds.length,
-                    RoutingKey::compareTo, TxnId::compareTo, null, TxnId::addFlags,
+                    RoutingKey::compareTo, TxnId.COMPARATOR, null, TxnId::addFlags,
                     cachedRoutingKeys(), cachedTxnIds(), cachedInts(),
                     (keys, keysLength, txnIds, txnIdsLength, out, outLength) ->
                             constructKeysToTxnIds(RoutingKeys.ofSortedUnique(cachedRoutingKeys().complete(keys, keysLength)),
@@ -340,7 +340,7 @@ public class KeyDeps implements Iterable<Map.Entry<RoutingKey, TxnId>>, KeyOrRan
             return linearUnion(
                 this.txnIds, this.txnIds.length, this.keys.keys, this.keys.keys.length, this.txnIdsToKeys(), this.txnIdsToKeys.length,
                 that.txnIds, that.txnIds.length, that.keys.keys, that.keys.keys.length, that.txnIdsToKeys(), that.txnIdsToKeys.length,
-                TxnId::compareTo, RoutingKey::compareTo, TxnId::addFlags, null,
+                TxnId.COMPARATOR, RoutingKey::compareTo, TxnId::addFlags, null,
                 cachedTxnIds(), cachedRoutingKeys(), cachedInts(),
                 (txnIds, txnIdsLength, keys, keysLength, out, outLength) ->
                 constructTxnIdsToKeys(cachedTxnIds().complete(txnIds, txnIdsLength),
@@ -870,10 +870,10 @@ public class KeyDeps implements Iterable<Map.Entry<RoutingKey, TxnId>>, KeyOrRan
     }
 
     private static final KeyDepsAdapter ADAPTER = new KeyDepsAdapter();
-    static final class KeyDepsAdapter implements MergeAdapter<RoutingKey, TxnId>
+    static final class KeyDepsAdapter implements Adapter<RoutingKey, TxnId>
     {
         @Override public SymmetricComparator<? super RoutingKey> keyComparator() { return RoutingKey::compareTo; }
-        @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId::compareTo; }
+        @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId.COMPARATOR; }
         @Override public BiFunction<TxnId, TxnId, TxnId> valueMerger() { return TxnId::addFlags; }
         @Override public int compareKeys(RoutingKey a, RoutingKey b) { return a.compareTo(b); }
         @Override public int compareValues(TxnId a, TxnId b) { return a.compareTo(b); }
