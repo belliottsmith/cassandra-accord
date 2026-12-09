@@ -165,9 +165,16 @@ public class TinyEnumSet<E extends Enum<E>>
         return 0 != (bitset & (1 << ordinal));
     }
 
+    @Override
     public boolean equals(Object that)
     {
-        return that != null && that.getClass() == TinyEnumSet.class && ((TinyEnumSet<?>) that).bitset == bitset;
+        return that != null && that.getClass() == getClass() && ((TinyEnumSet<?>) that).bitset == bitset;
+    }
+
+    @Override
+    public int hashCode()
+    {
+        return bitset;
     }
 
     public int bitset()
