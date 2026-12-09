@@ -89,8 +89,6 @@ public class RelationMultiMap
         // combine two equal keys (or values) that may differ in other respects, e.g. TxnId flags; null keeps the first
         default BiFunction<K, K, K> keyMerger() { return null; }
         default BiFunction<V, V, V> valueMerger() { return null; }
-        default boolean identicalKey(K k1, K k2) { return k1.equals(k2); }
-        default boolean identicalValue(V v1, V v2) { return v1.equals(v2); }
     }
 
     // TODO (desired): cache this object per thread
@@ -643,13 +641,20 @@ public class RelationMultiMap
         return true;
     }
 
-    static <T> boolean arraysIdentical(T[] left, T[] right, int length, SymmetricComparator<T> comparator)
+    /**
+     * Whether {@code out} adds nothing to {@code in}, so that we may return {@code in} in its place. As assumed by
+     * {@link SortedArrays#linearUnion}, a merge returns its first input if the second adds nothing to it (e.g. no flags).
+     */
+    static <T> boolean addsNothing(T[] in, T[] out, int length, @Nullable BiFunction<? super T, ? super T, ? extends T> merger)
     {
-        if (left.length < length || right.length < length)
+        if (merger == null || in == out)
+            return true;
+
+        if (in.length < length || out.length < length)
             return false;
 
-        for (int i=0; i<length; i++)
-            if (!comparator.identical(left[i], right[i]))
+        for (int i = 0 ; i < length ; i++)
+            if (merger.apply(in[i], out[i]) != in[i])
                 return false;
 
         return true;
@@ -685,7 +690,7 @@ public class RelationMultiMap
                     && arraysEqual(leftKeys, rightKeys, rightKeysLength)
                 )
             {
-                // out == left ordinarily, only in cases where we merge keys (e.g. TxnId flags) does this not hold
+                // out == left ordinarily, only in cases where we merge keys or values (e.g. TxnId flags) does this not hold
                 return constructor.construct(outKeys, outKeysLength, outValues, outValuesLength, left, leftLength);
             }
 
@@ -760,7 +765,7 @@ public class RelationMultiMap
 
                 if (out == null)
                 {
-                    if (leftValuesLength == leftValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(leftValues, outValues, leftValuesLength, valueComparator)))
+                    if (leftValuesLength == leftValues.length && addsNothing(leftValues, outValues, leftValuesLength, valueMerger))
                         return constructor.construct(leftKeys, leftKeysLength, leftValues, leftValuesLength, left, leftLength);
 
                     return constructor.construct(leftKeys, leftKeysLength, outValues, outValuesLength, left, leftLength);
@@ -833,7 +838,7 @@ public class RelationMultiMap
 
                 if (out == null)
                 {
-                    if (rightValuesLength == rightValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(rightValues, outValues, rightValuesLength, valueComparator)))
+                    if (rightValuesLength == rightValues.length && addsNothing(rightValues, outValues, rightValuesLength, valueMerger))
                         return constructor.construct(rightKeys, rightKeysLength, rightValues, rightValuesLength, right, rightLength);
                     return constructor.construct(rightKeys, rightKeysLength, outValues, outValuesLength, right, rightLength);
                 }

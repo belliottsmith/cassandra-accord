@@ -261,10 +261,10 @@ public class ProtocolModifiers
     public static boolean usePrivilegedCoordinator() { return FastPaths.hasPrivilegedCoordinator(permittedFastPaths); }
     public static FastPath ensurePermitted(FastPath path) { return path.toPermitted(permittedFastPaths); }
 
-    private static final boolean permitT0MediumPath = Configure.permittedMediumPaths.contains(MediumPath.T0);
+    private static boolean permitT0MediumPath = Configure.permittedMediumPaths.contains(MediumPath.T0);
     public static boolean permitT0MediumPath() { return permitT0MediumPath; }
 
-    private static final boolean permitFastQuorumMediumPath = Configure.permittedMediumPaths.contains(MediumPath.FAST_QUORUM);
+    private static boolean permitFastQuorumMediumPath = Configure.permittedMediumPaths.contains(MediumPath.FAST_QUORUM);
     public static boolean permitFastQuorumMediumPath() { return permitFastQuorumMediumPath; }
 
     private static final AbandonFastPath abandonFastPath = Configure.abandonFastPath;
@@ -572,7 +572,7 @@ public class ProtocolModifiers
             boolean partialCleanupTruncates;
             // Propagate throws on InsufficientEpochs or Rejected commit outcomes, rather than retrying
             boolean propagateThrowsOnRetryableCommit;
-            // Node.nextTxnId(Txn, FastPath, MediumPath) grants a privileged coordinator fast path across multiple keys or local shards
+            // Node.nextTxnId(Txn, FastPath) grants a privileged coordinator fast path across multiple keys or local shards
             boolean privilegedMultiShard;
             // BeginRecovery does not wait on an earlier, proposed but not stable, dependency that may execute after us
             boolean recoverSkipsUnstableEarlierDep;
@@ -601,13 +601,13 @@ public class ProtocolModifiers
             txnDiscardPreAcceptDeps = spec.txnDiscardPreAcceptDeps;
             syncPointInstability = spec.syncPointInstability;
             syncPointDiscardPreAcceptDeps = spec.syncPointDiscardPreAcceptDeps;
-            reacceptKeepsMaxConflicts = spec.acceptMayNotAdvanceMaxConflicts;
+            acceptMayNotAdvanceMaxConflicts = spec.acceptMayNotAdvanceMaxConflicts;
             recoverRejectsForNonElector = spec.recoverRejectsForNonElector;
             recoverCoordVoteWaitUsesRf = spec.recoverCoordVoteWaitUsesRf;
-            latestDepsTieKeepsLeft = spec.latestDepsTie;
-            invalidateRequiresPromises = spec.invalidateRequiresImpossiblePromises;
-            maxConflictEpochMajorMerge = spec.maxConflictMergeNotMax;
-            maxConflictIgnoresNewerEpoch = spec.coordinateMaxConflictWithTopologyChange;
+            latestDepsTie = spec.latestDepsTie;
+            invalidateRequiresImpossiblePromises = spec.invalidateRequiresImpossiblePromises;
+            maxConflictMergeNotMax = spec.maxConflictMergeNotMax;
+            coordinateMaxConflictWithTopologyChange = spec.coordinateMaxConflictWithTopologyChange;
             persistInsufficientEpochsIsFinal = spec.persistInsufficientEpochsIsFinal;
             retiredDrainIgnoresEmpty = spec.retiredDrainIgnoresEmpty;
             readyToExecuteSkipsNewest = spec.readyToExecuteSkipsNewest;
@@ -620,9 +620,9 @@ public class ProtocolModifiers
 
         public static final boolean txnInstability, txnDiscardPreAcceptDeps;
         public static final boolean syncPointInstability, syncPointDiscardPreAcceptDeps;
-        public static final boolean reacceptKeepsMaxConflicts, recoverRejectsForNonElector, recoverCoordVoteWaitUsesRf;
-        public static final boolean latestDepsTieKeepsLeft, invalidateRequiresPromises;
-        public static final boolean maxConflictEpochMajorMerge, maxConflictIgnoresNewerEpoch;
+        public static final boolean acceptMayNotAdvanceMaxConflicts, recoverRejectsForNonElector, recoverCoordVoteWaitUsesRf;
+        public static final boolean latestDepsTie, invalidateRequiresImpossiblePromises;
+        public static final boolean maxConflictMergeNotMax, coordinateMaxConflictWithTopologyChange;
         public static final boolean persistInsufficientEpochsIsFinal, retiredDrainIgnoresEmpty;
         public static final boolean readyToExecuteSkipsNewest, visitSkipsTrailingLoadingPruned;
         public static final boolean partialCleanupTruncates, propagateThrowsOnRetryableCommit, privilegedMultiShard;

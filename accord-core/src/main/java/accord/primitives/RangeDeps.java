@@ -723,7 +723,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
             return linearUnion(
                     this.ranges, this.ranges.length, this.txnIds, this.txnIds.length, this.rangesToTxnIds(), this.rangesToTxnIds.length,
                     that.ranges, that.ranges.length, that.txnIds, that.txnIds.length, that.rangesToTxnIds(), that.rangesToTxnIds.length,
-                    rangeComparator(), TxnId.COMPARATOR, null, TxnId::addFlags,
+                    rangeComparator(), TxnId::compareTo, null, TxnId::addFlags,
                     cachedRanges(), cachedTxnIds(), cachedInts(),
                     (ranges, rangesLength, txnIds, txnIdsLength, out, outLength) ->
                             new RangeDeps(cachedRanges().complete(ranges, rangesLength),
@@ -737,7 +737,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
             return linearUnion(
                     this.txnIds, this.txnIds.length, this.ranges, this.ranges.length, this.txnIdsToRanges(), this.txnIdsToRanges.length,
                     that.txnIds, that.txnIds.length, that.ranges, that.ranges.length, that.txnIdsToRanges(), that.txnIdsToRanges.length,
-                    TxnId.COMPARATOR, rangeComparator(), TxnId::addFlags, null,
+                    TxnId::compareTo, rangeComparator(), TxnId::addFlags, null,
                     cachedTxnIds(), cachedRanges(), cachedInts(),
                     (txnIds, txnIdsLength, ranges, rangesLength, out, outLength) ->
                             new RangeDeps(cachedRanges().complete(ranges, rangesLength),
@@ -1290,7 +1290,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
     private static final class RangeDepsAdapter implements Adapter<Range, TxnId>
     {
         @Override public SymmetricComparator<? super Range> keyComparator() { return rangeComparator(); }
-        @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId.COMPARATOR; }
+        @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId::compareTo; }
         @Override public int compareKeys(Range a, Range b) { return a.compareTo(b); }
         @Override public BiFunction<TxnId, TxnId, TxnId> valueMerger() { return TxnId::addFlags; }
         @Override public int compareValues(TxnId a, TxnId b) { return a.compareTo(b); }
@@ -1301,7 +1301,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
     private static final ReverseRangeDepsAdapter REVERSE_ADAPTER = new ReverseRangeDepsAdapter();
     private static final class ReverseRangeDepsAdapter implements Adapter<TxnId, Range>
     {
-        @Override public SymmetricComparator<? super TxnId> keyComparator() { return TxnId.COMPARATOR; }
+        @Override public SymmetricComparator<? super TxnId> keyComparator() { return TxnId::compareTo; }
         @Override public SymmetricComparator<? super Range> valueComparator() { return rangeComparator(); }
         @Override public int compareKeys(TxnId a, TxnId b) { return a.compareTo(b); }
         @Override public int compareValues(Range a, Range b) { return a.compare(b); }

@@ -154,9 +154,9 @@ public class CleanupTest
         Assertions.assertThat(cleanup(FULL, null, redundantBefore, SaveStatus.Applied, Durability.Universal, durableBefore))
                   .isEqualTo(Cleanup.EXPUNGE);
 
-        // PARTIAL: we cannot establish the above
+        // PARTIAL: we cannot establish the above, but may truncate so long as we retain the outcome
         Assertions.assertThat(cleanup(PARTIAL, null, redundantBefore, SaveStatus.Applied, Durability.Universal, durableBefore))
-                  .isEqualTo(Cleanup.NO);
+                  .isEqualTo(Cleanup.TRUNCATE_WITH_OUTCOME);
     }
 
     private static SomeStatus with(SomeStatus a, SomeStatus b)

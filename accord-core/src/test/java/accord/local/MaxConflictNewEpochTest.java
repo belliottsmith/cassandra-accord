@@ -19,6 +19,7 @@
 package accord.local;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,7 @@ import static accord.impl.IntKey.range;
 public class MaxConflictNewEpochTest
 {
     private static final Range RANGE = range(100, 200);
+    private static final Range RANGE2 = range(200, 300);
 
     private static <V> V get(AsyncChain<V> chain)
     {
@@ -119,6 +121,51 @@ public class MaxConflictNewEpochTest
             Assertions.assertTrue(result.compareTo(conflict) >= 0,
                                   "CoordinateMaxConflict returned " + result + " which is below " + conflict
                                   + ", a conflict applied in epoch 2 at replicas the epoch 1 quorum does not cover");
+        }
+    }
+
+    /**
+     * Replicas may move between shards without changing the set of nodes: epoch 1 replicates RANGE on {1,2,3} and
+     * RANGE2 on {4,5,6}, and epoch 2 replicates RANGE on {1,2,4} and RANGE2 on {3,5,6}. A conflict applied on RANGE in
+     * epoch 2 at node 4 is missed by the epoch 1 quorums {1,3} and {5,6}, so the newer epoch must still be queried.
+     */
+    @Test
+    void queriesNewerEpochWhoseReplicasMoveBetweenShards()
+    {
+        Topology topology1 = topology(1, shard(RANGE, idList(1, 2, 3), idSet(1, 2, 3)), shard(RANGE2, idList(4, 5, 6), idSet(4, 5, 6)));
+        Topology topology2 = topology(2, shard(RANGE, idList(1, 2, 4), idSet(1, 2, 4)), shard(RANGE2, idList(3, 5, 6), idSet(3, 5, 6)));
+        try (MockCluster cluster = MockCluster.builder()
+                                              .nodes(6)
+                                              .topology(topology1)
+                                              .setFetchTopology(epoch -> epoch == 2 ? topology2 : null)
+                                              .build())
+        {
+            // node 1 lags behind: no peer manages to deliver it a request, so it never hears about epoch 2
+            cluster.networkFilter.addFilter(from -> !from.equals(id(1)), to -> to.equals(id(1)), m -> m instanceof Request);
+
+            cluster.nodes(2, 3, 4, 5, 6).forEach(node -> node.topology().reportTopology(topology2));
+            for (Node node : cluster.nodes(2, 3, 4, 5, 6))
+                get(node.topology().await(2, null));
+            for (Node node : cluster.nodes(2, 3, 4, 5, 6))
+                for (int ready : new int[]{ 1, 2, 3, 4, 5, 6 })
+                    node.topology().onReadyToCoordinate(id(ready), 2);
+
+            // a conflict has been applied on RANGE in epoch 2 at node 4, which replicates only RANGE2 in epoch 1
+            long now = System.currentTimeMillis();
+            Timestamp conflict = Timestamp.fromValues(2, now + TimeUnit.HOURS.toMillis(1), id(4));
+            seed(cluster.get(4), conflict);
+
+            // the first requests to nodes 2 and 4 are lost, so only {1,3} answer for RANGE and {5,6} for RANGE2
+            Node node1 = cluster.get(1);
+            Assertions.assertEquals(1, node1.epoch());
+            AtomicInteger dropped = new AtomicInteger();
+            cluster.networkFilter.addFilter(from -> from.equals(id(1)), to -> to.equals(id(2)) || to.equals(id(4)), m -> m instanceof GetMaxConflict && dropped.getAndIncrement() < 2);
+            Timestamp result = get(CoordinateMaxConflict.maxConflict(node1, Ranges.of(RANGE, RANGE2)));
+
+            Assertions.assertTrue(node1.epoch() >= 2, "node1 should have awaited epoch 2, epoch=" + node1.epoch());
+            Assertions.assertTrue(result.compareTo(conflict) >= 0,
+                                  "CoordinateMaxConflict returned " + result + " which is below " + conflict
+                                  + ", a conflict applied in epoch 2 at a replica that moved between shards");
         }
     }
 }

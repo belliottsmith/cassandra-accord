@@ -21,6 +21,7 @@ package accord.messages;
 import java.util.Collection;
 import javax.annotation.Nullable;
 
+import accord.api.ProtocolModifiers.Faults;
 import accord.api.Result;
 import accord.local.Command;
 import accord.local.CommandSummaries;
@@ -253,7 +254,7 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
         return new RecoverOk(
             txnId, ok1.status, ok1.accepted, timestamp,
             deps, earlierWait, earlierNoWait, laterNoVote,
-            ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath /* a node's fast path vote is node-wide, requiring all stores to agree */,
+            ok1.selfAcceptsFastPath & ok2.selfAcceptsFastPath /* a node's fast path vote is node-wide (counted for every shard we replicate), so all stores must agree */,
             Participants.merge(ok1.coordinatorAcceptsFastPath, (Participants)ok2.coordinatorAcceptsFastPath),
             ok1.supersedingRejects | ok2.supersedingRejects  /* any superseding vote is enough to reject the transaction */,
             ok1.writes, ok1.result
@@ -394,12 +395,14 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                         {
                             case INVALIDATED:
                             case STABLE:
+                            case APPLIED:
                                 ensureSimpleNoWait().add(keyOrRange, testTxnId);
                                 break;
 
                             case ACCEPTED:
                             case COMMITTED:
-                                if (testExecuteAt.compareTo(txnId) > 0)
+                                // not yet stable, and may execute after us: wait for it to decide its deps
+                                if (testExecuteAt.compareTo(txnId) > 0 && !Faults.recoverSkipsUnstableEarlierDep)
                                     ensureSimpleWait().add(keyOrRange, testTxnId);
                                 break;
                         }
@@ -483,8 +486,9 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 }
                 if (testTxnId.isSyncPoint())
                 {
-                    // Only the earlier directly superseding sync point that is decided should be used to reject a transaction's recovery
-                    // This allows us to more aggressively filter dependencies based on the existence of a *decided* RX that should already have reported it
+                    // Only the earliest directly superseding sync point that is decided should be used to reject a transaction's recovery,
+                    // as a later one may omit us as a dependency if it knew an intervening one was decided. This allows us to more
+                    // aggressively filter dependencies based on the existence of a *decided* RX that should already have reported it
                     // The coordinator uses a later sync point decided with us as a dependency here to discount the rejection
                     // of any still later sync point (see Recover). One only accepted with us may yet be decided without us,
                     // but only by a proposal accepted at a quorum, which some replica of any recovery quorum reports; so we

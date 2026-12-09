@@ -181,6 +181,14 @@ class PendingEpochs
             return epochs[start];
         }
 
+        long minEpoch = minEpoch();
+        if (epoch < minEpoch)
+        {
+            for (long addEpoch = minEpoch - 1; addEpoch >= epoch; --addEpoch)
+                prepend(new PendingEpoch(addEpoch, manager));
+            return epochs[start];
+        }
+
         long maxEpoch = maxEpoch();
         Invariants.require(epoch > maxEpoch);
         for (long addEpoch = maxEpoch + 1; addEpoch <= epoch; addEpoch++)
@@ -194,19 +202,8 @@ class PendingEpochs
         if (isEmpty())
             return null;
 
-        long minEpoch = atIndex(0).epoch;
-        if (epoch < minEpoch)
-        {
-            for (long addEpoch = minEpoch - 1; addEpoch >= epoch; --addEpoch)
-                prepend(new PendingEpoch(addEpoch, manager));
-            return epochs[start];
-        }
-
-        int i = (int) (epoch - minEpoch);
-        if (i < size())
-            return atIndex(i);
-
-        return null;
+        long i = epoch - minEpoch();
+        return i >= 0 && i < size() ? atIndex((int) i) : null;
     }
 
     PendingEpoch getOrCreateOrMin(long epoch)

@@ -182,7 +182,7 @@ public class BurnTestBase
         }
 
         FastPath[] fastPaths;
-        switch (random.nextInt(0, 2))
+        switch (random.nextInt(0, 3))
         {
             default: throw new IllegalStateException();
             case 0: fastPaths = new FastPath[] { FastPath.Unoptimised }; break;
@@ -433,6 +433,9 @@ public class BurnTestBase
         setUnsafe(ProtocolModifiers.class, "fastWriteExecution", random.pick(fastExecuteOptions));
         setUnsafe(ProtocolModifiers.class, "coordinatorBacklogExecution", random.pick(CoordinatorBacklogExecution.values()));
         setUnsafe(ProtocolModifiers.class, "replicaExecution", random.pick(ReplicaExecution.values()));
+        // the medium paths are permitted node-wide, so randomise them per run to also exercise the paths taken without them
+        setUnsafe(ProtocolModifiers.class, "permitT0MediumPath", random.nextInt(4) > 0);
+        setUnsafe(ProtocolModifiers.class, "permitFastQuorumMediumPath", random.nextInt(4) > 0);
         Configure.validate();
 
         Supplier<LongSupplier> nowSupplier = () -> {

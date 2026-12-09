@@ -287,17 +287,24 @@ class Bootstrap
     private void withMaxConflict(int attempt, boolean refusing)
     {
         CoordinateMaxConflict.maxConflict(node, all).begin((success, fail) -> {
-            if (fail != null) commandStore.agent().ownershipEvents().onFailedBootstrap(attempt, "MaxConflict", allValid, () -> withMaxConflict(attempt + 1, refusing), doNotRetry(fail), fail);
+            if (fail != null) onFailedMaxConflict(attempt, refusing, "MaxConflict", fail);
             else
             {
                 minEpoch = Math.max(minEpoch, success.epoch());
                 minHlc = Math.max(minHlc, success.hlc());
                 node.withEpochAtLeast(minEpoch, null, (success2, fail2) -> {
-                    if (fail2 != null) commandStore.agent().ownershipEvents().onFailedBootstrap(attempt, "MaxConflict", allValid, () -> withMaxConflict(attempt + 1, refusing), doNotRetry(fail), fail);
+                    if (fail2 != null) onFailedMaxConflict(attempt, refusing, "AwaitEpoch", fail2);
                     else withQuorumBound(attempt, refusing);
                 });
             }
         });
+    }
+
+    private void onFailedMaxConflict(int attempt, boolean refusing, String phase, Throwable fail)
+    {
+        // doNotRetry(null) would complete our results successfully
+        Invariants.requireArgument(fail != null);
+        commandStore.agent().ownershipEvents().onFailedBootstrap(attempt, phase, allValid, () -> withMaxConflict(attempt + 1, refusing), doNotRetry(fail), fail);
     }
 
     /**

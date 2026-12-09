@@ -171,7 +171,7 @@ abstract class CoordinatePreAccept<T> extends AbstractCoordinatePreAccept<T, Pre
 
     abstract void onPreAccepted(Topologies topologies, SortedListMap<Id, PreAcceptOk> oks);
 
-    // the tracker counts medium path votes regardless of whether txnId permits the medium path
+    // the tracker counts medium path votes regardless of whether the medium path is permitted
     boolean hasT0MediumPathAccepted()
     {
         return ProtocolModifiers.permitT0MediumPath() && tracker.hasT0MediumPathAccepted();

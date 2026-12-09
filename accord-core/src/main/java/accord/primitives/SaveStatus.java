@@ -91,7 +91,7 @@ public enum SaveStatus
     AcceptedInvalidateWithDefinition( 6, Status.AcceptedInvalidate,     FullRoute,  DefinitionKnown,    ExecuteAtUnknown,   DepsUnknown,        Unknown),
 
     // TODO (expected): enrich with whether the proposal is a re-proposal of the original coordinator's or a fast path recovery (this may help future optimisations)
-    // the txnId==executeAt medium path via TrackStable
+    // the txnId==executeAt (T0) medium path
     AcceptedMedium                  ( 7, Status.AcceptedMedium),
     AcceptedMediumWithDefinition    ( 8, Status.AcceptedMedium,         FullRoute,  DefinitionKnown,    ExecuteAtProposed,  DepsProposedFixed,  Unknown),
     AcceptedMediumWithDefAndVote    ( 9, Status.AcceptedMedium,         FullRoute,  DefinitionKnown,    ExecuteAtProposed,  DepsProposedFixed,  Unknown,        VotePreAccept),

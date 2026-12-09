@@ -27,6 +27,8 @@ import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.Test;
 
+import accord.api.ProtocolModifiers;
+import accord.api.ProtocolModifiers.MediumPath;
 import accord.api.Result;
 import accord.impl.IntKey;
 import accord.impl.mock.MockCluster;
@@ -45,6 +47,8 @@ import accord.primitives.Ranges;
 import accord.primitives.Timestamp;
 import accord.primitives.TxnId;
 import accord.topology.Shard;
+import accord.utils.IsolatedJvmTest;
+import accord.utils.TinyEnumSet;
 
 import static accord.Utils.id;
 import static accord.Utils.ranges;
@@ -64,17 +68,24 @@ import static org.junit.jupiter.api.Assertions.fail;
  * A coordinator may ignore a REJECTED PreAccept vote only if it then takes the fast or medium path.
  *
  * 4 nodes, rf=3 (shard replicas R, A, B; fast-path electorate = all 3, fast quorum 3, slow quorum 2); coordinator C is
- * not a replica. Transaction T uses NoMediumPath (TxnId flags 0). Replica R has already witnessed an ExclusiveSyncPoint
+ * not a replica. The T0 medium path is not permitted. Replica R has already witnessed an ExclusiveSyncPoint
  * RX &gt; T (rejectBefore=RX in its MaxConflicts), so it votes REJECTED on T's PreAccept; A and B vote fast. R's reply
  * arrives last. The tracker reaches medium-path criteria, so CoordinateTransaction.onPreAccepted skips the REJECTED
- * check (topologies.size()==1 &amp;&amp; hasMediumPathAccepted), but since T has no medium path it proposes SLOW at the
+ * check (topologies.size()==1 &amp;&amp; hasMediumPathAccepted), but without the medium path it proposes SLOW at the
  * merged executeAt, which still carries REJECTED.
  *
  * Intended: [1] a transaction never commits at an executeAt flagged REJECTED; [2] a later transaction U
  * (RX &lt; U &lt; T.executeAt) that A/B never rejected on their own is not rejected because of T.
  */
+@IsolatedJvmTest
 public class CoordinateTransactionRejectedSlowPathTest
 {
+    static
+    {
+        // the T0 medium path is not permitted
+        ProtocolModifiers.Configure.setPermittedMediumPaths(TinyEnumSet.of(MediumPath.FAST_QUORUM));
+    }
+
     private static TxnId txnIdOf(Message msg)
     {
         for (Class<?> c = msg.getClass(); c != null; c = c.getSuperclass())
@@ -169,7 +180,7 @@ public class CoordinateTransactionRejectedSlowPathTest
             rejecterRef.set(rId);
             Node C = cluster.get(cId), R = cluster.get(rId), A = cluster.get(aId), B = cluster.get(bId);
 
-            // T: NoMediumPath (flags 0), Unoptimised fast path, coordinated by C; its id is allocated first (T < RX)
+            // T: Unoptimised fast path, coordinated by C; its id is allocated first (T < RX)
             TxnId t0 = C.nextTxnIdWithDefaultFlags(keys, Write, Key);
             TxnId T = new TxnId(t0.epoch(), t0.hlc(), 0, Write, Key, t0.node);
             Thread.sleep(5);

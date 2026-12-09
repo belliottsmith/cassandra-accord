@@ -362,7 +362,8 @@ public class Propagate extends MapReduceConsumeCommandStores<Route<?>, Void>
                 if (!found.definition().isKnown())
                     break;
 
-                // if our ballot is non-zero we will fail to preaccept below, so must call recover
+                // precommit may have raised our promise, which would reject a Ballot.ZERO preaccept; executeAt is
+                // decided, so this is not a vote, and we may define the command at our promise
                 promised = safeCommand.current().promised();
 
             case PreAccepted:

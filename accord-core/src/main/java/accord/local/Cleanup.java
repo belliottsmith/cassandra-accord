@@ -410,6 +410,11 @@ public enum Cleanup
         return EXPUNGE;
     }
 
+    /**
+     * PARTIAL input cannot show there is nothing left to answer for, and must never be cleaned up more aggressively
+     * than FULL input; but we only reach here once the transaction is below the GC bound with a known executeAt, so it
+     * has been applied and we may truncate it, so long as we retain its outcome.
+     */
     private static Cleanup expungeIfFull(Input input, TxnId txnId)
     {
         return input.isPartial() ? (Faults.partialCleanupTruncates ? TRUNCATE : TRUNCATE_WITH_OUTCOME) : EXPUNGE;

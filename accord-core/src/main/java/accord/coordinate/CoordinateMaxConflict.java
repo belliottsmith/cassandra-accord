@@ -36,7 +36,9 @@ import accord.primitives.Timestamp;
 import accord.primitives.TxnId;
 import accord.topology.ActiveEpoch;
 import accord.topology.ActiveEpochs;
+import accord.topology.Shard;
 import accord.topology.Topologies;
+import accord.topology.Topology;
 import accord.topology.TopologyIncompatible;
 import accord.utils.async.AsyncChain;
 import accord.utils.async.AsyncChains;
@@ -107,7 +109,7 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
     @Override
     void onSuccessInternal(Node.Id from, int fromIndex, GetMaxConflictOk reply)
     {
-        maxConflict = Faults.maxConflictEpochMajorMerge ? Timestamp.max(reply.maxConflict, maxConflict) : Timestamp.mergeMax(reply.maxConflict, maxConflict);
+        maxConflict = Faults.maxConflictMergeNotMax ? Timestamp.max(reply.maxConflict, maxConflict) : Timestamp.mergeMax(reply.maxConflict, maxConflict);
         executeAtEpoch = Math.max(executeAtEpoch, reply.latestEpoch);
 
         if (tracker.recordSuccess(from) == Success)
@@ -148,7 +150,7 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
                 return;
             }
 
-            if (!topologies.nodes().equals(this.topologies.nodes()) && !Faults.maxConflictIgnoresNewerEpoch)
+            if (!sameReplicas(topologies, this.topologies.current()) && !Faults.coordinateMaxConflictWithTopologyChange)
             {
                 BiConsumer<? super Timestamp, Throwable> callback = finishAndTakeCallback();
                 CoordinateMaxConflict coordinate;
@@ -163,6 +165,32 @@ public class CoordinateMaxConflict extends AbstractCoordinatePreAccept<Timestamp
             }
         }
         finishWithSuccess(maxConflict);
+    }
+
+    /**
+     * A transaction agreed in a newer epoch was agreed by a quorum of that epoch's replicas of its shard, which the
+     * quorums we have of {@code current} are only guaranteed to intersect if every shard has the same replicas. It is
+     * not enough that the set of nodes is unchanged, as replicas may move between shards.
+     */
+    private static boolean sameReplicas(Topologies newer, Topology current)
+    {
+        for (int i = 0 ; i < newer.size() ; ++i)
+        {
+            Topology topology = newer.get(i);
+            if (topology.epoch() == current.epoch())
+                continue;
+
+            if (topology.size() != current.size())
+                return false;
+
+            for (int j = 0 ; j < topology.size() ; ++j)
+            {
+                Shard a = topology.get(j), b = current.get(j);
+                if (!a.range.equals(b.range) || !a.nodes.equals(b.nodes))
+                    return false;
+            }
+        }
+        return true;
     }
 
     @Nonnull

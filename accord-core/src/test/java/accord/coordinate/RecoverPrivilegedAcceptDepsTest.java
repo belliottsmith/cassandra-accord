@@ -26,6 +26,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import accord.api.ProtocolModifiers;
+import accord.api.ProtocolModifiers.MediumPath;
 import accord.api.RoutingKey;
 import accord.impl.mock.MockCluster;
 import accord.local.Command;
@@ -44,6 +46,8 @@ import accord.primitives.Status;
 import accord.primitives.Txn;
 import accord.primitives.TxnId;
 import accord.topology.Topology;
+import accord.utils.IsolatedJvmTest;
+import accord.utils.TinyEnumSet;
 
 import static accord.Utils.id;
 import static accord.Utils.idList;
@@ -72,7 +76,7 @@ import static accord.primitives.TxnId.FastPath.Unoptimised;
  *
  * 1. W (Unoptimised, coordinated by 8, not a replica) PreAccepts at 4 and 6 only (both vote txnId, deps {});
  *    8 then stops.
- * 2. R > W (PrivilegedCoordinatorWithDeps, NoMediumPath, coordinated by replica 1) PreAccepts at 3, 5, 7: all vote
+ * 2. R > W (PrivilegedCoordinatorWithDeps, coordinated by replica 1) PreAccepts at 3, 5, 7: all vote
  *    txnId with deps {}; with its own vote 1 has its fast quorum {1,3,5,7} and commits R Stable locally at txnId
  *    with deps {}, i.e. R executes at 1 without W. Its Commits are lost.
  * 3. 7 recovers R with quorum {2,3,5,7} (none knows W), cannot rule out the fast path and proposes txnId with deps {}.
@@ -82,12 +86,20 @@ import static accord.primitives.TxnId.FastPath.Unoptimised;
  *    reject for W (R did not witness W when it decided, as node 1's commit shows), so W must be invalidated, or at least
  *    not commit before R.
  *
- * If R's commit merges the AcceptOK deps into its stable deps (as a NoMediumPath transaction did), every replica but 1
+ * The T0 medium path is not permitted. If R's commit merges the AcceptOK deps into its stable deps (as a transaction
+ * without the medium path did), every replica but 1
  * records R as having witnessed W, recovery finds no reject and commits W at its txnId &lt; R's executeAt, while node 1
  * executed R without W: a strict serialisability violation in a run with only message loss and coordinator stalls.
  */
+@IsolatedJvmTest
 public class RecoverPrivilegedAcceptDepsTest
 {
+    static
+    {
+        // the T0 medium path is not permitted
+        ProtocolModifiers.Configure.setPermittedMediumPaths(TinyEnumSet.of(MediumPath.FAST_QUORUM));
+    }
+
     private static Command command(Node node, RoutingKey key, TxnId txnId)
     {
         CommandStore store = node.unsafeForKey(key);

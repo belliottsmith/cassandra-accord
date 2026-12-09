@@ -233,6 +233,7 @@ public abstract class ReadData extends AbstractRequest<Participants<?>, ReadData
         return this;
     }
 
+    // fast execution bypasses applyInternal, so must not be permitted for requests that update the command (e.g. StableThenRead)
     protected boolean mayFastExecute() { return false; }
 
     protected Cancellable submit()
