@@ -23,7 +23,10 @@ import accord.topology.Topology;
 import accord.utils.async.AsyncResult;
 
 /**
- * API for fetching topologies associated with a given epoch
+ * API for fetching topologies associated with a given epoch.
+ * <p>
+ * Each shard that gains replicas in an epoch must retain at least {@link accord.topology.Shard#minorityQuorumSize(int)}
+ * of its replicas from the previous epoch, else the new replicas cannot bootstrap; see {@code accord.local.Bootstrap}.
  */
 public interface TopologyService
 {

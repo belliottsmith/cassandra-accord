@@ -81,6 +81,20 @@ import static accord.primitives.Txn.Kind.ExclusiveSyncPoint;
  *       We no longer trying to fetch these ranges (perhaps because no longer own them)
  *   - Bootstrap.Attempt.maybeComplete
  *      - Invoked whenever we have finished fetching a range
+ *
+ * Membership changes:
+ *   We fetch data as of an {@link accord.primitives.Txn.Kind#ExclusiveSyncPoint} that must first be applied by a
+ *   minority quorum of each shard in every epoch it is coordinated in, including the epoch we are joining, without
+ *   counting ourselves (see {@link #withQuorumBound}). A replica that is itself bootstrapping cannot apply it, so a
+ *   shard that gains replicas must retain at least {@link accord.topology.Shard#minorityQuorumSize(int)} replicas from
+ *   the previous epoch, and these must be available. Otherwise the new replicas wait on each other indefinitely, the
+ *   new epoch never becomes quorum ready, and coordinators must contact the previous epoch (which therefore can never
+ *   be retired) forever. Note that this leaves a single replacement of three replicas no fault tolerance.
+ *
+ *   The minority quorum must be of the epoch we are joining: we treat transactions preceding the sync point as
+ *   UNREADY and cannot answer for them, so it must be applied by enough of the epoch's other replicas that every
+ *   quorum of the epoch contains one that can. Permitting larger changes would require some other argument, such as
+ *   treating a new replica as having applied the sync point once it has fetched data from the previous epoch.
  */
 class Bootstrap
 {
@@ -291,6 +305,8 @@ class Bootstrap
      * even if we could in principle install a bound based on the max conflicts we derived first.
      * This means the dependencies of the transaction do not extend into the fuzzy period over which we're initiating
      * the process and so doesn't rely on pruning them after the fact.
+     * <p>
+     * This is what constrains membership changes; see the class javadoc.
      */
     private void withQuorumBound(int attempt, boolean refusing)
     {
