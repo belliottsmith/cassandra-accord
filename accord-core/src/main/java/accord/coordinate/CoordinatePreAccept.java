@@ -23,6 +23,7 @@ import java.util.function.BiFunction;
 
 import javax.annotation.Nullable;
 
+import accord.api.ProtocolModifiers;
 import accord.coordinate.tracking.AbstractTracker;
 import accord.coordinate.tracking.FastPathTracker;
 import accord.coordinate.tracking.PreAcceptTracker;
@@ -171,9 +172,9 @@ abstract class CoordinatePreAccept<T> extends AbstractCoordinatePreAccept<T, Pre
     abstract void onPreAccepted(Topologies topologies, SortedListMap<Id, PreAcceptOk> oks);
 
     // the tracker counts medium path votes regardless of whether txnId permits the medium path
-    boolean hasMediumPathAccepted()
+    boolean hasT0MediumPathAccepted()
     {
-        return txnId.hasMediumPath() && tracker.hasMediumPathAccepted();
+        return ProtocolModifiers.permitT0MediumPath() && tracker.hasT0MediumPathAccepted();
     }
 
     @Override

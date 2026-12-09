@@ -91,10 +91,6 @@ public class RelationMultiMap
         default BiFunction<V, V, V> valueMerger() { return null; }
     }
 
-    public interface MergeAdapter<K, V> extends Adapter<K, V>
-    {
-    }
-
     // TODO (desired): cache this object per thread
     public static abstract class AbstractBuilder<K, V, T> implements AutoCloseable
     {
@@ -357,7 +353,7 @@ public class RelationMultiMap
      */
     public static class LinearMerger<K, V, T> extends PassThroughObjectAndIntBuffers<V> implements Constructor<K, V, Object>, AutoCloseable
     {
-        final MergeAdapter<K, V> adapter;
+        final Adapter<K, V> adapter;
         final PassThroughObjectBuffers<K> keyBuffers;
         K[] prevKeys, nextKeys;
         V[] prevValues, nextValues;
@@ -365,7 +361,7 @@ public class RelationMultiMap
         int prevKeysLength, prevValuesLength, prevKeysToValuesLength;
         T prev, next;
 
-        public LinearMerger(MergeAdapter<K, V> adapter)
+        public LinearMerger(Adapter<K, V> adapter)
         {
             super(adapter.cachedValues(), cachedInts());
             this.keyBuffers = new PassThroughObjectBuffers<>(adapter.cachedKeys());
@@ -394,7 +390,7 @@ public class RelationMultiMap
                 prevValuesLength = values == nextValues ? -1 : valuesLength;
                 isPrev = false;
             }
-            // values equal to nextValues may still differ from them in flags (see the adapter's valueMerger)
+            // values equal to nextValues may still differ from them in flags (see the adapter's valueMerger); identity means we're reusing them
             isNext &= values == nextValues;
             if (out != prevKeysToValues)
             {
@@ -657,7 +653,7 @@ public class RelationMultiMap
                   ObjectBuffers<K> keyBuffers, ObjectBuffers<V> valueBuffers, IntBuffers intBuffers, Constructor<K, V, T> constructor)
     {
         int[] remapLeft = null, remapRight = null, out = null;
-        int outLength = 0, outKeysLength = 0, outValuesLength = 0;
+        int outLength = 0, outKeysLength, outValuesLength;
 
         try
         {
@@ -675,6 +671,7 @@ public class RelationMultiMap
                     && arraysEqual(leftKeys, rightKeys, rightKeysLength)
                 )
             {
+                // out == left ordinarily, only in cases where we merge keys (e.g. TxnId flags) does this not hold
                 return constructor.construct(outKeys, outKeysLength, outValues, outValuesLength, left, leftLength);
             }
 
@@ -748,7 +745,10 @@ public class RelationMultiMap
                 }
 
                 if (out == null)
+                {
+                    if (leftValuesLength == leftValues.length && arraysEqual())
                     return constructor.construct(leftKeys, leftKeysLength, outValues, outValuesLength, left, leftLength);
+                }
             }
             else if (remapRight == null && outKeys == rightKeys)
             {
@@ -816,7 +816,10 @@ public class RelationMultiMap
                 }
 
                 if (out == null)
+                {
+                    if (rightValuesLength == )
                     return constructor.construct(rightKeys, rightKeysLength, outValues, outValuesLength, right, rightLength);
+                }
             }
             else
             {

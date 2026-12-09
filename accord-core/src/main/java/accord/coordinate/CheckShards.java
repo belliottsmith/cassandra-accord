@@ -84,7 +84,7 @@ public abstract class CheckShards<R, U extends Participants<?>> extends ReadCoor
      * retired (see {@code SyncPointAdapter.forExecution}), which we may not have queried.
      */
     @Override
-    protected Success quorum()
+    protected Success quorumSuccess()
     {
         if (!txnId.isSyncPoint())
             return Success.Quorum;

@@ -172,7 +172,6 @@ public class CoordinateTransactionRejectedSlowPathTest
             // T: NoMediumPath (flags 0), Unoptimised fast path, coordinated by C; its id is allocated first (T < RX)
             TxnId t0 = C.nextTxnIdWithDefaultFlags(keys, Write, Key);
             TxnId T = new TxnId(t0.epoch(), t0.hlc(), 0, Write, Key, t0.node);
-            assertFalse(T.hasMediumPath());
             Thread.sleep(5);
 
             // RX (ExclusiveSyncPoint) coordinated by R; its messages to other nodes are lost, so only R witnesses it

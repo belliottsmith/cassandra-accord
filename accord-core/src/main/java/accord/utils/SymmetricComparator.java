@@ -22,4 +22,5 @@ import java.util.Comparator;
 
 public interface SymmetricComparator<T> extends AsymmetricComparator<T, T>, Comparator<T>
 {
+    default boolean identical(T a, T b) { return a.equals(b); }
 }

@@ -701,11 +701,10 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
     }
 
     /**
-     * A peer reports a SHARD_BOUND in place of the transactions before it, which it may have truncated, and we will
-     * register only the dependencies after it. So that we report a complete history once ready to coordinate, we
-     * must report it (or a higher bound) in our own dependencies, as we may have no history of our own before it.
-     * The deps are Stable, so this bound will not be retracted; the flag is per TxnId, so we may over-report it on
-     * ranges where the peer did not, which only adds a dependency on a decided sync point.
+     * Peers report a SHARD_BOUND in place of the transactions history for the associated range.
+     * To ensure we report a complete history, we register these as lower bounds to our dependency history
+     * (taking the highest such bound we have), to ensure a coordinator does not otherwise receive (effectively)
+     * an incomplete quorum of responses for its dependency calculation.
      */
     private static void upsertWitnessedShardBounds(SafeCommandStore safeStore, RangeDeps rangeDeps, Ranges waitingOn)
     {
@@ -716,6 +715,9 @@ public abstract class SafeCommandStore implements RangesForEpochSupplier, Redund
             if (!txnIdWithFlags.is(SHARD_BOUND))
                 continue;
 
+            // the flag is per txnId, which means we can over-report the range for which the shard bound applies,
+            // but this is at worst introduces a false-dependency relation for transaction execution (so that we await
+            // a sync point that has not applied for the range on all healthy replicas)
             Ranges ranges = rangeDeps.ranges(i).slice(waitingOn, Minimal);
             if (!ranges.isEmpty())
                 add = RedundantBefore.merge(add, RedundantBefore.create(ranges, txnIdWithFlags, WITNESSED_SHARD_BOUND_ONLY));

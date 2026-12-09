@@ -43,7 +43,6 @@ import accord.utils.IndexedQuadConsumer;
 import accord.utils.IndexedRangeQuadConsumer;
 import accord.utils.Invariants;
 import accord.utils.RelationMultiMap;
-import accord.utils.RelationMultiMap.MergeAdapter;
 import accord.utils.SearchableRangeList;
 import accord.utils.LargeBitSet;
 import accord.utils.SortedArrays;
@@ -1288,7 +1287,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
     }
 
     private static final RangeDepsAdapter ADAPTER = new RangeDepsAdapter();
-    private static final class RangeDepsAdapter implements MergeAdapter<Range, TxnId>
+    private static final class RangeDepsAdapter implements Adapter<Range, TxnId>
     {
         @Override public SymmetricComparator<? super Range> keyComparator() { return rangeComparator(); }
         @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId::compareTo; }
@@ -1300,7 +1299,7 @@ public class RangeDeps implements Iterable<Map.Entry<Range, TxnId>>, KeyOrRangeD
     }
 
     private static final ReverseRangeDepsAdapter REVERSE_ADAPTER = new ReverseRangeDepsAdapter();
-    private static final class ReverseRangeDepsAdapter implements MergeAdapter<TxnId, Range>
+    private static final class ReverseRangeDepsAdapter implements Adapter<TxnId, Range>
     {
         @Override public SymmetricComparator<? super TxnId> keyComparator() { return TxnId::compareTo; }
         @Override public SymmetricComparator<? super Range> valueComparator() { return rangeComparator(); }

@@ -138,13 +138,11 @@ public abstract class ReadCoordinator<Result, Reply extends accord.messages.Repl
     protected abstract Action process(Id from, Reply reply);
     protected abstract void onDone(Success success, Throwable failure);
 
-    /**
-     * The success to report on reaching a quorum of each epoch queried.
-     */
-    protected Success quorum()
+    protected Success quorumSuccess()
     {
         return Success.Quorum;
     }
+
     protected abstract void contact(Id to);
 
     // TODO (desired): this isn't very clean way of integrating these responses
@@ -372,7 +370,7 @@ public abstract class ReadCoordinator<Result, Reply extends accord.messages.Repl
                 break;
             case Success:
                 Invariants.require(!isDone);
-                Success success = waitingOnData == 0 ? Success.Success : quorum();
+                Success success = waitingOnData == 0 ? Success.Success : quorumSuccess();
                 invokeOnDone(success, null);
                 if (tracing != null)
                     tracing.trace(null, "finishing with %s", success);

@@ -59,7 +59,6 @@ import static accord.primitives.Routable.Domain.Key;
 import static accord.primitives.Txn.Kind.Write;
 import static accord.primitives.TxnId.FastPath.PrivilegedCoordinatorWithDeps;
 import static accord.primitives.TxnId.FastPath.Unoptimised;
-import static accord.primitives.TxnId.MediumPath.NoMediumPath;
 
 /**
  * A commit at txnId after an Accept round must not let the Accept replies' dependencies count as witnessed (the
@@ -135,10 +134,9 @@ public class RecoverPrivilegedAcceptDepsTest
             Txn txnW = writeTxn(keys), txnR = writeTxn(keys);
             TxnId w = coordW.nextTxnIdWithDefaultFlags(keys, Write, Key);
             Thread.sleep(5);
-            TxnId r = coordR.nextTxnId(txnR, PrivilegedCoordinatorWithDeps, NoMediumPath);
+            TxnId r = coordR.nextTxnId(txnR, PrivilegedCoordinatorWithDeps);
             Assertions.assertEquals(Unoptimised, w.fastPath());
             Assertions.assertEquals(PrivilegedCoordinatorWithDeps, r.fastPath());
-            Assertions.assertFalse(r.hasMediumPath());
             Assertions.assertTrue(w.compareTo(r) < 0);
             Assertions.assertEquals(4, topology.forKey(key).fastQuorumSize(PrivilegedCoordinatorWithDeps));
 

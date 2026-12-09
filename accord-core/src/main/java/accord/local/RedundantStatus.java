@@ -18,6 +18,7 @@
 
 package accord.local;
 
+import accord.primitives.Timestamp.Flag;
 import accord.utils.Invariants;
 import accord.utils.TinyEnumSet;
 
@@ -146,10 +147,8 @@ public class RedundantStatus
         LOG_INCOMPLETE                     ( true, false,  LT, UNREADY),
 
         /**
-         * A dependency bound ({@link accord.primitives.Timestamp.Flag#SHARD_BOUND}) that a peer reported in place of
-         * the transactions before it, in the deps of a VisibilitySyncPoint that made us ready to coordinate. We may
-         * have no history of our own before it, so we report it (or a higher bound) as our own dependency bound.
-         * Persisted, so must precede WAS_OWNED.
+         * A dependency bound ({@link Flag#SHARD_BOUND}) that was reported as a dependency lower bound by peers via a
+         * VisibilitySyncPoint. This serves as a lower bound for the dependency bounds we report to others.
          */
         WITNESSED_SHARD_BOUND              (false,  true,  LE),
 

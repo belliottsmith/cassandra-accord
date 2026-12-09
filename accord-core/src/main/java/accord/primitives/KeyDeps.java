@@ -870,7 +870,7 @@ public class KeyDeps implements Iterable<Map.Entry<RoutingKey, TxnId>>, KeyOrRan
     }
 
     private static final KeyDepsAdapter ADAPTER = new KeyDepsAdapter();
-    static final class KeyDepsAdapter implements MergeAdapter<RoutingKey, TxnId>
+    static final class KeyDepsAdapter implements Adapter<RoutingKey, TxnId>
     {
         @Override public SymmetricComparator<? super RoutingKey> keyComparator() { return RoutingKey::compareTo; }
         @Override public SymmetricComparator<? super TxnId> valueComparator() { return TxnId::compareTo; }

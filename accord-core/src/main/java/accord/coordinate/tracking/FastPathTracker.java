@@ -252,7 +252,7 @@ public class FastPathTracker extends PreAcceptTracker<FastPathTracker.FastPathSh
         return waitingOnFastPathSuccess == 0;
     }
 
-    public boolean hasMediumPathAccepted()
+    public boolean hasT0MediumPathAccepted()
     {
         return waitingOnMediumPathSuccess == 0;
     }

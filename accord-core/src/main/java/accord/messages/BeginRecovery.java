@@ -57,6 +57,7 @@ import accord.utils.UnhandledEnum;
 import accord.utils.async.Cancellable;
 
 import static accord.local.CommandSummaries.SummaryStatus.ACCEPTED;
+import static accord.local.CommandSummaries.SummaryStatus.COMMITTED;
 import static accord.local.CommandSummaries.SummaryStatus.NOT_DIRECTLY_WITNESSED;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Ok;
 import static accord.messages.BeginRecovery.RecoverReply.Kind.Reject;
@@ -482,6 +483,8 @@ public class BeginRecovery extends RouteRequest.WithUnsynced<BeginRecovery.Recov
                 }
                 if (testTxnId.isSyncPoint())
                 {
+                    // Only the earlier directly superseding sync point that is decided should be used to reject a transaction's recovery
+                    // This allows us to more aggressively filter dependencies based on the existence of a *decided* RX that should already have reported it
                     // The coordinator uses a later sync point decided with us as a dependency here to discount the rejection
                     // of any still later sync point (see Recover). One only accepted with us may yet be decided without us,
                     // but only by a proposal accepted at a quorum, which some replica of any recovery quorum reports; so we

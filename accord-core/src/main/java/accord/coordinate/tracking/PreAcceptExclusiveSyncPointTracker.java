@@ -29,7 +29,7 @@ public class PreAcceptExclusiveSyncPointTracker extends QuorumTracker
     }
 
     @Override
-    public boolean hasMediumPathAccepted()
+    public boolean hasT0MediumPathAccepted()
     {
         return hasReachedQuorum();
     }

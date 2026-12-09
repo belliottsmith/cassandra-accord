@@ -506,9 +506,6 @@ public interface CommandSummaries
             if (maxDecidedRX == null)
                 return atLeast.or(ACTIVE);
 
-            // We may omit a transaction decided by an earlier sync point, as DepsCalculator.MinDependencyCalculator.include
-            // does, which this must not exceed. We may use the minimum over searchFor for any participants, as summaries
-            // are sliced to searchFor.
             if (decidedRx != null && decidedRx.excludeDecided(txnId))
                 return atLeast;
 
