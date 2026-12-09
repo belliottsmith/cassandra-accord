@@ -29,6 +29,7 @@ import accord.primitives.Txn.Kind;
 import accord.primitives.Txn.Kind.Kinds;
 import accord.topology.SelectShards;
 import accord.utils.Invariants;
+import accord.utils.SymmetricComparator;
 import accord.utils.TinyEnumSet;
 
 import static accord.primitives.Timestamp.Flag.UNSTABLE;
@@ -40,6 +41,16 @@ import static accord.utils.Invariants.illegalArgument;
 
 public class TxnId extends Timestamp
 {
+    public static final SymmetricComparator<TxnId> COMPARATOR = new SymmetricComparator<>()
+    {
+        @Override public int compare(TxnId id1, TxnId id2) { return id1.compareTo(id2); }
+        @Override public boolean identical(TxnId id1, TxnId id2)
+        {
+            return id1.msb == id2.msb && id1.lsb == id2.lsb && id1.node.id == id2.node.id && id1.getClass() == TxnId.class && id2.getClass() == TxnId.class;
+        }
+        @Override public boolean equalityImpliesIdentity() { return false; }
+    };
+
     public enum FastPath
     {
         Unoptimised,

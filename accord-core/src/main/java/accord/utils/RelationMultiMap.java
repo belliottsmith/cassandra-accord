@@ -89,6 +89,8 @@ public class RelationMultiMap
         // combine two equal keys (or values) that may differ in other respects, e.g. TxnId flags; null keeps the first
         default BiFunction<K, K, K> keyMerger() { return null; }
         default BiFunction<V, V, V> valueMerger() { return null; }
+        default boolean identicalKey(K k1, K k2) { return k1.equals(k2); }
+        default boolean identicalValue(V v1, V v2) { return v1.equals(v2); }
     }
 
     // TODO (desired): cache this object per thread
@@ -641,6 +643,18 @@ public class RelationMultiMap
         return true;
     }
 
+    static <T> boolean arraysIdentical(T[] left, T[] right, int length, SymmetricComparator<T> comparator)
+    {
+        if (left.length < length || right.length < length)
+            return false;
+
+        for (int i=0; i<length; i++)
+            if (!comparator.identical(left[i], right[i]))
+                return false;
+
+        return true;
+    }
+
     // TODO (low priority, efficiency): this method supports merging keyToTxnId OR txnIdToKey; we can perhaps save time
     //  and effort when constructing Deps on remote hosts by only producing txnIdToKey with OrderedCollector and serializing
     //  only this, and merging on the recipient before inverting, so that we only have to invert the final assembled deps
@@ -746,7 +760,9 @@ public class RelationMultiMap
 
                 if (out == null)
                 {
-                    if (leftValuesLength == leftValues.length && arraysEqual())
+                    if (leftValuesLength == leftValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(leftValues, outValues, leftValuesLength, valueComparator)))
+                        return constructor.construct(leftKeys, leftKeysLength, leftValues, leftValuesLength, left, leftLength);
+
                     return constructor.construct(leftKeys, leftKeysLength, outValues, outValuesLength, left, leftLength);
                 }
             }
@@ -817,7 +833,8 @@ public class RelationMultiMap
 
                 if (out == null)
                 {
-                    if (rightValuesLength == )
+                    if (rightValuesLength == rightValues.length && (valueComparator.equalityImpliesIdentity() || arraysIdentical(rightValues, outValues, rightValuesLength, valueComparator)))
+                        return constructor.construct(rightKeys, rightKeysLength, rightValues, rightValuesLength, right, rightLength);
                     return constructor.construct(rightKeys, rightKeysLength, outValues, outValuesLength, right, rightLength);
                 }
             }
