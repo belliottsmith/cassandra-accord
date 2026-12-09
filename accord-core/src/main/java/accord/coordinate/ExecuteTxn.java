@@ -25,6 +25,7 @@ import java.util.function.BiConsumer;
 import javax.annotation.Nullable;
 
 import accord.api.ProtocolModifiers;
+import com.google.common.annotations.VisibleForTesting;
 import org.agrona.collections.IntHashSet;
 
 import accord.api.Data;
@@ -567,6 +568,25 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
                '}';
     }
 
+    /**
+     * whether the next unapplied committed transaction on {@code cfk} after {@code executeAt} (by executeAt) is Stable
+     * and single key: if so, the backlog behind a recovered transaction is executed by its recovery coordinator
+     */
+    @VisibleForTesting
+    public static boolean isNextCommittedStableSingleKey(CommandsForKey cfk, Timestamp executeAt)
+    {
+        int i = cfk.unappliedCommittedIndexOf(executeAt);
+        if (i < 0) i = -1 - i;
+        else ++i;
+
+        if (i >= cfk.committedSize())
+            return false;
+
+        // (an index into committedByExecuteAt, not byId)
+        TxnInfo next = cfk.committedByExecuteAt(i);
+        return next.is(STABLE) && next.is(SingleKey);
+    }
+
     class LocalExecute extends ReadData
     {
         final boolean mayFastExecute;
@@ -610,18 +630,7 @@ public class ExecuteTxn extends ReadCoordinator<Result, ReadReply>
                 SafeCommandsForKey safeCfk = safeStore.ifLoadedAndInitialised(scope.get(0).asRoutingKey());
                 if (safeCfk != null)
                 {
-                    CommandsForKey cfk = safeCfk.current();
-                    int i = cfk.unappliedCommittedIndexOf(executeAt);
-                    if (i < 0) i = -1 -i;
-                    else ++i;
-
-                    boolean executeBacklog = false;
-                    if (i < cfk.committedSize())
-                    {
-                        TxnInfo next = cfk.get(i);
-                        executeBacklog = next.is(STABLE) && next.is(SingleKey);
-                    }
-                    if (executeBacklog) safeCfk.overrideSink(node.executeBacklogSink());
+                    if (isNextCommittedStableSingleKey(safeCfk.current(), executeAt)) safeCfk.overrideSink(node.executeBacklogSink());
                     else safeCfk.overrideSink(null);
                 }
             }

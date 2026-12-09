@@ -413,6 +413,11 @@ public class CommandsForKeyUnreadyTest
             return builder.build(SaveStatus.Stable);
         }
 
+        Command preaccepted(TxnId txnId)
+        {
+            return builder(txnId).executeAt(txnId).build(SaveStatus.PreAccepted);
+        }
+
         Command applied(TxnId txnId, Timestamp executeAt, Deps deps)
         {
             // durable, so that the record is APPLIED_DURABLE and therefore prunable
