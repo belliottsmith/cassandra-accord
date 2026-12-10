@@ -32,6 +32,16 @@ public interface TimeService
     long now();
 
     /**
+     * The unit of {@link #now()}
+     */
+    default TimeUnit nowUnit() { return TimeUnit.MICROSECONDS; }
+
+    /**
+     * {@link #now()} in the specified unit. Unlike {@link #elapsed}, this is (approximately) comparable between nodes.
+     */
+    default long now(TimeUnit unit) { return unit.convert(now(), nowUnit()); }
+
+    /**
      * Return the current time since some arbitrary epoch in the specified time unit. May be simulated time and not
      * real time. This clock should not go backwards, nor should it generally correct for clock skew - it should
      * only track time elapsed between two points.
@@ -46,10 +56,15 @@ public interface TimeService
 
     static TimeService ofNonMonotonic(LongSupplier now, TimeUnit units)
     {
-        return of(now, elapsedWrapperFromNonMonotonicSource(units, now));
+        return of(now, units, elapsedWrapperFromNonMonotonicSource(units, now));
     }
 
     static TimeService of(LongSupplier now, ToLongFunction<TimeUnit> elapsed)
+    {
+        return of(now, TimeUnit.MICROSECONDS, elapsed);
+    }
+
+    static TimeService of(LongSupplier now, TimeUnit nowUnit, ToLongFunction<TimeUnit> elapsed)
     {
         return new TimeService()
         {
@@ -57,6 +72,12 @@ public interface TimeService
             public long now()
             {
                 return now.getAsLong();
+            }
+
+            @Override
+            public TimeUnit nowUnit()
+            {
+                return nowUnit;
             }
 
             @Override

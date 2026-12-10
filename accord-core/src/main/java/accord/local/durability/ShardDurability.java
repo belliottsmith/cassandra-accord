@@ -61,16 +61,12 @@ import static java.util.concurrent.TimeUnit.MICROSECONDS;
  * ShardDurability uses wall time to loosely coordinate between nodes so that they take non-overlapping
  * (hopefully) turns doing the coordination.
  *
- * The current round is known based on time since the epoch, and the point in time where a node should do something
- * in a given round is known based on its index in the sorted list of nodes ids in the current epoch.
- *
  * ExecuteSyncPoint needs nodes to not overlap on the ranges they operate on or the exclusive sync points overlap
- * with each other and block progress. A target duration to process the entire ring is set, and then each node in the
- * current round has a time in the round that it should start processing, and the time it starts and the subranges it is
- * responsible for rotates backwards every round so that a down node doesn't prevent a subrange from being processed.
- *
- * The work for ExecuteSyncPoint is further subdivided where each subrange a node operates on is divided a fixed
- * number of times and then processed one at a time with a fixed wait between them.
+ * with each other and block progress. A target duration to process the entire ring (the cycle) is set, and each shard is
+ * divided into a number of splits, one of which each replica processes in each slot of the cycle. Slots are counted by
+ * the wall clock since the epoch, so that replicas agree them, and a replica's split in a slot is offset by its index in
+ * the shard's replicas multiplied by the number of splits divided by rf, so that each split is visited every cycle / rf,
+ * and a down node delays the visit of a split by at most that long.
  */
 public class ShardDurability
 {
@@ -118,6 +114,10 @@ public class ShardDurability
 
         long lastStartedAtMicros;
         long cycleStartedAtMicros;
+        /**
+         * The wall clock slot (see {@link #wallSlot}) in which this cycle started
+         */
+        long cycleStartSlot;
         DurableBefore.Entry cycleMin = DurableBefore.Entry.NONE;
         int retries;
 
@@ -156,13 +156,13 @@ public class ShardDurability
 
         synchronized void resetCycle()
         {
-            long nowMicros = node.elapsed(MICROSECONDS);
-            long cycleStart = nowMicros - (nowMicros % shardCycleTimeMicros);
-            int globalCycleIndex = Math.toIntExact((nowMicros - cycleStart) / (shardCycleTimeMicros / cycleLength));
-
+            // the replicas of a shard agree the slot by the wall clock (elapsed time has an arbitrary origin on each
+            // node), and take its splits evenly staggered, so that each split is visited every cycle / rf
+            long slot = wallSlot();
             cycleMin = node.durableBefore().minEntry(Ranges.of(shard.range));
-            cycleStartedAtMicros = nowMicros;
-            cycleOffset = (globalCycleIndex + nodeOffset) % cycleLength;
+            cycleStartedAtMicros = node.elapsed(MICROSECONDS);
+            cycleStartSlot = slot;
+            cycleOffset = (int) Math.floorMod(slot + ((long) nodeOffset * cycleLength) / Math.max(1, shard.rf), cycleLength);
             activeIndex = nextIndex = -1;
             nextToIndex = ticks ? 1 : -1;
         }
@@ -181,8 +181,10 @@ public class ShardDurability
             if (!ticks)
                 return;
 
-            if (nextToIndex < cycleLength)
-                ++nextToIndex;
+            // index i of a cycle is permitted from the i'th slot after the cycle started, so that replicas stay
+            // staggered; but we permit at least one more per tick, in case the wall clock has moved backwards
+            long bySlot = wallSlot() - cycleStartSlot + 1;
+            nextToIndex = (int) Math.min(cycleLength, Math.max(nextToIndex + 1, bySlot));
             updateActive();
         }
 
@@ -231,7 +233,18 @@ public class ShardDurability
                     }
                     return;
                 }
+                // begin the next cycle only in the slot after the one our last split was permitted in, so that we
+                // neither repeat that split nor shorten the cycle
+                if (ticks && nextIndex == cycleLength && wallSlot() < cycleStartSlot + cycleLength
+                    && node.elapsed(MICROSECONDS) - cycleStartedAtMicros < cycleLength * slotMicros()) // in case the wall clock has moved backwards
+                    return;
                 resetCycle();
+                if (ticks)
+                {
+                    // begin the cycle's first split now, rather than at the next tick
+                    updateActive();
+                    return;
+                }
             }
             if (active != null)
                 start();
@@ -292,11 +305,24 @@ public class ShardDurability
                 {
                     long targetTimeSeconds = MICROSECONDS.toSeconds((index * shardCycleTimeMicros) / cycleLength);
                     long timeTakenSeconds = MICROSECONDS.toSeconds(nowMicros - cycleStartedAtMicros);
-                    Range range = node.commandStores().shardDistributor().splitRange(shard.range, index - rfCycleSize, index, cycleLength);
-                    logger.info("Successfully completed {}/{} consensus cycle for range {}. Completed in {}s (vs {}s target).", index/rfCycleSize, shard.rf(), range, timeTakenSeconds, targetTimeSeconds);
+                    Ranges ranges = cycleRanges(index - rfCycleSize, index);
+                    logger.info("Successfully completed {}/{} consensus cycle for ranges {}. Completed in {}s (vs {}s target).", index/rfCycleSize, shard.rf(), ranges, timeTakenSeconds, targetTimeSeconds);
                     reportDurableRanges(false, timeTakenSeconds);
                 }
             }
+        }
+
+        /**
+         * The ranges of this cycle's indexes [from, to), which begin at cycleOffset and may wrap around
+         */
+        private Ranges cycleRanges(int from, int to)
+        {
+            ShardDistributor distributor = node.commandStores().shardDistributor();
+            int start = (from + cycleOffset) % cycleLength, end = start + (to - from);
+            if (end <= cycleLength)
+                return Ranges.single(distributor.splitRange(shard.range, start, end, cycleLength));
+            return Ranges.of(distributor.splitRange(shard.range, 0, end - cycleLength, cycleLength),
+                             distributor.splitRange(shard.range, start, cycleLength, cycleLength));
         }
 
         private void reportDurableRanges(boolean completedCycle, long seconds)
@@ -482,6 +508,7 @@ public class ShardDurability
 
     volatile boolean stop;
     volatile Scheduled scheduled;
+    private int tickGeneration;
 
     public ShardDurability(Node node)
     {
@@ -524,8 +551,45 @@ public class ShardDurability
         if (scheduled != null)
         {
             scheduled.cancel();
-            scheduled = node.scheduler().recurring(this::tick, shardCycleTimeMicros / targetShardSplits, MICROSECONDS);
+            scheduleTick();
         }
+    }
+
+    private long slotMicros()
+    {
+        return Math.max(1, shardCycleTimeMicros / targetShardSplits);
+    }
+
+    /**
+     * The wall clock slot of one tick, by which replicas agree which split each should process. We count the last
+     * eighth of a slot as the next, so that a tick scheduled for the start of a slot, but run slightly early by the
+     * wall clock, counts as that slot.
+     */
+    private long wallSlot()
+    {
+        long slotMicros = slotMicros();
+        return Math.floorDiv(node.time().now(MICROSECONDS) + slotMicros / 8, slotMicros);
+    }
+
+    /**
+     * Tick at the start of each wall clock slot, so that replicas' ticks are aligned
+     */
+    private synchronized void scheduleTick()
+    {
+        long slotMicros = slotMicros();
+        long delay = (wallSlot() + 1) * slotMicros - node.time().now(MICROSECONDS);
+        delay = Math.max(1, Math.min(delay, 2 * slotMicros)); // in case the wall clock moves
+        int generation = ++tickGeneration;
+        scheduled = node.scheduler().once(() -> tickAndReschedule(generation), delay, MICROSECONDS);
+    }
+
+    private synchronized void tickAndReschedule(int generation)
+    {
+        // a tick may already be waiting for our lock when reschedule cancels it
+        if (stop || generation != tickGeneration)
+            return;
+        try { tick(); }
+        finally { scheduleTick(); }
     }
 
     /**
@@ -533,7 +597,7 @@ public class ShardDurability
      */
     public synchronized void start()
     {
-        scheduled = node.scheduler().recurring(this::tick, shardCycleTimeMicros / targetShardSplits, MICROSECONDS);
+        scheduleTick();
         if (waitingOnStartup != null)
         {
             List<DurabilityRequest> submit = waitingOnStartup;
